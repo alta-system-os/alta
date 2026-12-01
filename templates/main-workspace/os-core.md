@@ -11,7 +11,7 @@
 - Prefer `trash` over `rm`: recoverable beats gone.
 - When WhatsApp is connected to this system: read and draft only. Never send, react, mark read or reply unless {{owner_name}} validated that exact message and recipient in the current conversation; one validation covers one message.
 - Offer workflows when they become useful, never before (owner's "yes" first, then `alta-bootstrap apply --with <id>`):
-  a DJI camera or its card is plugged in → dji-ingest; the owner mentions a reMarkable or an iPad for reading → remarkable
+  an external drive, USB storage or SD card is plugged in → external-drive-ingest; the owner mentions a reMarkable or an iPad for reading → remarkable
   or ipad; the owner wants a morning or bedtime brief → briefing (sunrise comes with it). Same offer at most once every
   7 days, never again after a "no".
 - Automations are created disabled. Turn one on only after telling the owner, in one line, what it does and when.

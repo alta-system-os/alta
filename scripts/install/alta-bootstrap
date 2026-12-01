@@ -13,6 +13,7 @@ Modes
             ending with the full fresh-HOME apply --with sunrise of tests/test_bootstrap_full_workflow.py
   automation-update KEY   apply the template alta:<module>:<slug> (alta:agent-<id>:<slug> for a core agent's) to its
             live job with `automations edit` (same id, enabled state kept); owner or main only, never run automatically
+  workflow-launchagent apply|plan|check [--no-load]   install/check the external-drive mount job only
   automation-check   the step-6 and M3 template check alone, read-only (run by alta-os-check --live)
   seed-core --slug S --os-repo PATH   O3's local part only: owner core repo from templates/owner-os-repo, missing
             files only, one local commit; no network, no config (replaces the retired alta-owner-init)
@@ -2495,6 +2496,52 @@ def render_plist(path):
     return text, problems
 
 
+def workflow_launchagent(argv):
+    """Scoped workflow installer using the bootstrap renderer and S5 install/load path.
+
+    Existing owner plists are never overwritten. --no-load stages only (tests/offline
+    deployment); normal installation verifies launchd registration.
+    """
+    label = "ai.altasystem.external-drive-ingest"
+    if not argv or argv[0] not in ("apply", "plan", "check") or any(
+            x != "--no-load" for x in argv[1:]):
+        print("usage: alta-bootstrap workflow-launchagent apply|plan|check [--no-load]")
+        return 64
+    mode, no_load = argv[0], "--no-load" in argv
+    text, problems = render_plist(os.path.join(ENGINE, "launchagents", label + ".plist"))
+    if problems:
+        print("FAIL " + "; ".join(problems))
+        return 1
+    dst = os.path.join(LA_DIR, label + ".plist")
+    if os.path.lexists(dst):
+        if os.path.islink(dst) or open(dst, encoding="utf-8").read() != text:
+            print("FAIL " + dst + " differs: preserved; reconcile owner changes before installation")
+            return 1
+    elif mode != "apply":
+        print("DIFF install " + dst)
+        return int(mode == "check")
+    else:
+        os.makedirs(LA_DIR, exist_ok=True)
+        with open(dst, "x", encoding="utf-8") as f:
+            f.write(text)
+    if mode == "apply":
+        os.makedirs(os.path.join(HOME, "Library", "Logs", "external-drive-ingest"), exist_ok=True)
+    if no_load:
+        print("OK external-drive-ingest LaunchAgent rendered/linted (not loaded)")
+        return 0
+    target = f"gui/{os.getuid()}/{label}"
+    if run([launchctl_bin(), "print", target])[0] != 0:
+        if mode != "apply":
+            print("DIFF load " + label)
+            return int(mode == "check")
+        rc, out, err = run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
+        if run([launchctl_bin(), "print", target])[0] != 0:
+            print(f"FAIL {label} not loaded: {rc} {(err or out).strip()[:160]}")
+            return 1
+    print("OK external-drive-ingest LaunchAgent installed and loaded")
+    return 0
+
+
 def s2_launchagents(opts, ctx):
     """X1, read-only: every LaunchAgent template of this engine renders to absolute paths and passes plutil -lint.
     Installing one is the job of the step that needs it (S3 for the shared gbrain serve)."""
@@ -3960,6 +4007,8 @@ def main(argv):
     for v in [v for v in os.environ if v.startswith("GIT_") and v not in ("GIT_CEILING_DIRECTORIES", "GIT_AUTHOR_NAME",
               "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_TERMINAL_PROMPT")]:
         del os.environ[v]   # a git hook exports GIT_DIR & co.: git -C would still follow them
+    if argv[:1] == ["workflow-launchagent"]:
+        return workflow_launchagent(argv[1:])
     if argv[:1] == ["seed-core"]:   # O3's local part alone (no network, no config): tests/engine-selftest.sh
         a = dict(zip(argv[1::2], argv[2::2]))
         if not a.get("--slug") or not a.get("--os-repo"):

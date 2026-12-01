@@ -37,8 +37,6 @@ Maintenance release after the overhaul of 2026-11-30.
 
 - No `catalogue/` in the Engine: optional workflows install from the pinned `alta-system/workflows`
   (`alta-bootstrap --with <id>`); the selection is recorded in the owner core's MANIFEST.
-- Seed pin: `alta-system/workflows` v0.2.0 (971f616: people-digest and cymatics-content ready, packages
-  remarkable v0.2.2 and cymatics v0.1.2).
 - alta-hook resolves hook points of workflow modules from the workflows checkout.
 - Core-agent charters live under `agents/<id>/` (ARCHITECT.md, REVIEWER.md, lifecycle.md, body-map.md);
   `lib/alta_core.py` checks an owner core against the R-059 layout.

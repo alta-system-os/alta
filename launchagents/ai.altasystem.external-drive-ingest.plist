@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>ai.altasystem.external-drive-ingest</string>
+  <key>ProgramArguments</key><array><string>{{OWNER_HOME}}/.local/bin/external-drive-auto.sh</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <key>StartOnMount</key><true/>
+  <key>RunAtLoad</key><true/>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>{{OWNER_HOME}}/Library/Logs/external-drive-ingest/import.log</string>
+  <key>StandardErrorPath</key><string>{{OWNER_HOME}}/Library/Logs/external-drive-ingest/import.log</string>
+</dict></plist>

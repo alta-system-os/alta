@@ -424,17 +424,17 @@
    }
   },
   {
-   "id": "dji-ingest",
+   "id": "external-drive-ingest",
    "layer": "catalogue",
    "source": "owner",
    "kind": "workflow",
    "promote_to": null,
-   "playbook": "modules/dji-ingest.md",
+   "playbook": "modules/external-drive-ingest.md",
    "requires": {},
    "bins": [],
    "src": {
     "file": "catalogue",
-    "key": "modules.dji-ingest"
+    "key": "modules.external-drive-ingest"
    }
   },
   {
