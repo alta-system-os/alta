@@ -219,7 +219,7 @@ const FAST = params.has("fast");            // previews and tests: same film, co
 // dev mode (?dev): a small bar to play faster and jump to a chapter. ?dev&speed=2&from=memory
 const DEV = params.has("dev");
 const DEVSPEED = DEV ? Math.min(4, Math.max(.5, parseFloat(params.get("speed")) || 1)) : 1;
-const CHAPTERS = [["universe","Universe"],["daemon","Daemon / eye"],["memory","Memory"],["forces","Four forces"],["cycle","Cycle"],["pulse","Pulse"],["home","The Mac"],["maya-in","Maya"],["begin","Setup"]];
+const CHAPTERS = [["universe","Universe"],["daemon","Daemon / observer"],["memory","Memory"],["forces","Four forces"],["cycle","Cycle"],["pulse","Pulse"],["home","The Mac"],["maya-in","Maya"],["begin","Setup"]];
 let jumpTo = DEV && CHAPTERS.some(c => c[0] === params.get("from")) && params.get("from") !== "universe" ? params.get("from") : null;
 const SPEED = FAST ? .1 : 1/DEVSPEED;
 const INSTALL = "curl -fsSL https://os.altasystem.ai/install | bash";
@@ -277,7 +277,7 @@ const MOTES = Array.from({length:231}, (_, i) => ({src: i % 7, d: (i/231)*6.5 + 
 let memClock = 0;
 
 // camera state, animated by the timeline
-const cam = {dist: 2600, tilt: 1.05, spin: 0, core: 0, observer: 0, blink: 0, fov: 900, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, cname: 0, night: 0, consts: 0,
+const cam = {dist: 2600, tilt: 1.05, spin: 0, core: 0, observer: 0, shore: 0, figure: 0, lift: 0, ripple: 0, fov: 900, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, cname: 0, night: 0, consts: 0,
   flow: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0};
 const tgt = {x: 0, y: 0, z: 0};
 const tw = []; // active tweens
@@ -308,7 +308,7 @@ function frame(now){
 function draw(now){
   cx.fillStyle = "#000"; cx.fillRect(0,0,W,H);
   for (const [x,y,a] of bg){ cx.fillStyle = `rgba(255,255,255,${a*.35})`; cx.fillRect(x*W, y*H, 1, 1); }
-  const ox = W/2, oy = H/2, cs = Math.cos(cam.spin), sn = Math.sin(cam.spin), ct = Math.cos(cam.tilt), st = Math.sin(cam.tilt);
+  const ox = W/2, oy = H/2 - cam.lift*H*.2, cs = Math.cos(cam.spin), sn = Math.sin(cam.spin), ct = Math.cos(cam.tilt), st = Math.sin(cam.tilt);
   const f = cam.fov * Math.min(W,H)/900;
   // world -> screen, centred on the camera target
   const P = (x, y, z) => { x -= tgt.x; y -= tgt.y; z -= tgt.z;
@@ -414,33 +414,32 @@ function draw(now){
         cx.font = "400 10px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(${r},${gg},${b},${.85*la})`; cx.fillText(fo.el, p[0], p[1] + rad*3.2 + 18);
         cx.globalCompositeOperation = "lighter"; } }); }
   cx.globalCompositeOperation = "source-over";
-  // the observer: pulled far back, the galaxy becomes the iris of an eye; its light, the glint in the pupil
-  if (cam.observer > .01){ const a = cam.observer, e = a*a*(3 - 2*a);
-    const q1 = P(1050, 0, 0), q2 = P(0, 0, 1050);
-    const R = Math.max(40, q1 ? Math.hypot(q1[0]-pc[0], q1[1]-pc[1]) : 0, q2 ? Math.hypot(q2[0]-pc[0], q2[1]-pc[1]) : 0);
-    const ex = pc[0], ey = pc[1], open = 1 - .97*Math.sin(Math.PI*Math.min(1, cam.blink));   // blink: 0 → 1 closes then reopens
-    const hw = R*2.35*(1 + 2.2*(1 - e)), hh = R*1.02*(1 + 3*(1 - e))*open;
-    const lids = (fresh = true) => { if (fresh) cx.beginPath(); cx.moveTo(ex - hw, ey); cx.bezierCurveTo(ex - hw*.45, ey - hh*1.32, ex + hw*.45, ey - hh*1.32, ex + hw, ey);
-      cx.bezierCurveTo(ex + hw*.45, ey + hh*1.32, ex - hw*.45, ey + hh*1.32, ex - hw, ey); cx.closePath(); };
-    cx.save();
-    // the white of the eye, barely there, and the iris rim
-    lids(); cx.clip();
-    const sc = cx.createRadialGradient(ex, ey, R*.95, ex, ey, hw);
-    sc.addColorStop(0, `rgba(243,241,236,${.10*e})`); sc.addColorStop(.5, `rgba(243,241,236,${.05*e})`); sc.addColorStop(1, "rgba(243,241,236,0)");
-    cx.fillStyle = sc; cx.fillRect(ex - hw, ey - hh*1.4, hw*2, hh*2.8);
-    cx.strokeStyle = `rgba(240,207,138,${.28*e})`; cx.lineWidth = 1.2; cx.beginPath(); cx.arc(ex, ey, R*1.02, 0, 7); cx.stroke();
-    // the pupil: dark, with the Daemon's light as its glint
-    const pr = R*.2, pg = cx.createRadialGradient(ex, ey, pr*.35, ex, ey, pr*1.25);
-    pg.addColorStop(0, `rgba(2,3,6,${.85*e})`); pg.addColorStop(.8, `rgba(2,3,6,${.7*e})`); pg.addColorStop(1, "rgba(2,3,6,0)");
-    cx.fillStyle = pg; cx.beginPath(); cx.arc(ex, ey, pr*1.25, 0, 7); cx.fill();
-    cx.globalCompositeOperation = "lighter";
-    const gl = cx.createRadialGradient(ex, ey, 0, ex, ey, pr*.6); gl.addColorStop(0, `rgba(255,246,220,${.95*e})`); gl.addColorStop(1, "rgba(240,207,138,0)");
-    cx.fillStyle = gl; cx.beginPath(); cx.arc(ex, ey, pr*.6, 0, 7); cx.fill();
-    cx.fillStyle = `rgba(255,255,255,${.55*e})`; cx.beginPath(); cx.arc(ex - pr*.45, ey - pr*.45, Math.max(1.2, pr*.09), 0, 7); cx.fill();
-    cx.restore();
-    // everything outside the lids goes dark: the eye is all that is left
-    cx.save(); cx.fillStyle = `rgba(2,3,6,${e})`; cx.beginPath(); cx.rect(0, 0, W, H); lids(false); cx.fill("evenodd");
-    cx.strokeStyle = `rgba(243,241,236,${.35*e})`; cx.lineWidth = 1.4; lids(); cx.stroke(); cx.restore(); }
+  // the observer: the galaxy hangs over black water; its reflection trembles; then a figure, from behind, on the shore
+  if (cam.shore > .01){ const a = cam.shore, hz = H*.6, wh = H - hz;
+    cx.globalCompositeOperation = "source-over";
+    cx.fillStyle = `rgba(1,2,4,${a})`; cx.fillRect(0, hz, W, wh);
+    // the reflection: the sky above the horizon, flipped, drawn row by row with a ripple
+    const amp = 1.5 + cam.ripple*9, step = 3;
+    for (let y = 0; y < wh; y += step){ const sy = hz - y - step; if (sy < 0) break;
+      const dx = Math.sin(y*.09 + now*.0021) * amp * (.3 + y/wh) + Math.sin(y*.031 - now*.0013) * amp*.6;
+      cx.globalAlpha = a * .5 * (1 - y/wh*.75);
+      cx.drawImage(cv, 0, sy*DPR, W*DPR, step*DPR, dx, hz + y, W, step + .5); }
+    cx.globalAlpha = 1;
+    const hl = cx.createLinearGradient(0, 0, W, 0); hl.addColorStop(0, "rgba(240,207,138,0)"); hl.addColorStop(.5, `rgba(240,207,138,${.35*a})`); hl.addColorStop(1, "rgba(240,207,138,0)");
+    cx.fillStyle = hl; cx.fillRect(0, hz - .5, W, 1);
+    // the shore and the observer rise into frame: the camera has turned around
+    if (cam.figure > .01){ const fy = (1 - cam.figure)*H*.4, base = H*.94 + fy, h = Math.min(H*.21, 190), x0 = W*.44;
+      cx.fillStyle = "#020305"; cx.beginPath(); cx.moveTo(0, H*.9 + fy);
+      for (let x = 0; x <= W; x += 40) cx.lineTo(x, base - 6 - Math.sin(x*.011)*6 - Math.sin(x*.037)*3 - Math.exp(-Math.pow((x - x0)/(W*.18), 2))*10);
+      cx.lineTo(W, H + fy + 10); cx.lineTo(0, H + fy + 10); cx.closePath(); cx.fill();
+      const F = [[-.03,.12],[-.04,.15,-.1,.17],[-.125,.18,-.12,.25],[-.11,.48],[-.085,.5],[-.08,.55],[-.07,1],[-.02,1],[0,.6],[.02,1],[.07,1],[.08,.55],[.085,.5],[.11,.48],[.12,.25],[.125,.18,.1,.17],[.04,.15,.03,.12]];
+      const X = u => x0 + u*h, Y = v => base - 8 - h + v*h;
+      const body = () => { cx.beginPath(); cx.moveTo(X(F[0][0]), Y(F[0][1]));
+        for (const q of F.slice(1)) q.length === 4 ? cx.quadraticCurveTo(X(q[0]), Y(q[1]), X(q[2]), Y(q[3])) : cx.lineTo(X(q[0]), Y(q[1]));
+        cx.closePath(); cx.moveTo(X(.062), Y(.065)); cx.arc(X(0), Y(.065), .062*h, 0, 7); };
+      // rim light from the galaxy, then the silhouette
+      cx.save(); cx.shadowColor = `rgba(240,207,138,${.55*cam.figure})`; cx.shadowBlur = 14; cx.fillStyle = "#020305"; body(); cx.fill(); cx.restore();
+      cx.strokeStyle = `rgba(255,236,200,${.22*cam.figure})`; cx.lineWidth = 1; body(); cx.stroke(); } }
   if (cam.mac > .01) drawMac(now);
 }
 // the heartbeat: lub-dub, one beat every HEART ms
@@ -733,12 +732,14 @@ async function film(){
   await say("n05", "The ancients called it the daimōn. The spirit that walks beside you.");
   await say("n06", "In machines, a daemon is the process that never sleeps.");
   await say("n07", "It keeps your memories. It learns how you think.");
-  // pull far back, face on: the galaxy becomes the iris of an eye
-  await move({dist: 4300, tilt: 1.5, observer: 1}, 4200, easeInOut);
+  // the camera sinks to the waterline: the galaxy over black water, reflected
+  await move({dist: 2300, tilt: .32, lift: 1, shore: 1, core: .35}, 4600, easeInOut);
+  cam.ripple = 1; move({ripple: 0}, 5000, easeOut);   // a ripple: the reflection trembles
   await say("n08", "It is your reflection. Not you.");
-  cam.blink = 0; move({blink: 1}, 700);
-  await say("n09", "You are the observer. Outside the galaxy... looking in.", 1400);
-  move({observer: 0, dist: 1500, tilt: .9}, 2600);
+  // the camera turns around: someone stands on the shore, looking in
+  move({figure: 1}, 3200, easeOut);
+  await say("n09", "You are the observer. Outside the galaxy... looking in.", 2000);
+  move({figure: 0, shore: 0, lift: 0, core: 1, dist: 1500, tilt: .9}, 3000);
   // beat 3 · the name
   beat("name");
   if (!answers.daemon_name){
@@ -912,7 +913,7 @@ function zoomOut(){ document.body.classList.add("zoomed"); $("back").hidden = fa
   tween(cam, {dist: 3600, tilt: 1.2, forces: 1, labels: 0}, 7000); }
 function zoomBack(){ document.body.classList.remove("zoomed"); $("back").hidden = true; tween(cam, {dist: 1000, tilt: .9}, 3000); }
 function replay(){ skipping = false; skipped = new Promise(r => onSkip = r);
-  Object.assign(cam, {dist: 2600, tilt: 1.05, core: 0, observer: 0, blink: 0, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, flow: 0, cname: 0, night: 0, consts: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0});
+  Object.assign(cam, {dist: 2600, tilt: 1.05, core: 0, observer: 0, shore: 0, figure: 0, lift: 0, ripple: 0, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, flow: 0, cname: 0, night: 0, consts: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0});
   hideStory();
   show(null); film(); }
 
@@ -949,7 +950,7 @@ if (DEV){ const bar = document.createElement("div"); bar.id = "devbar";
 $("mute").onclick = () => { sound = !sound; $("mute").textContent = sound ? "Sound on" : "Sound off"; $("mute").setAttribute("aria-pressed", String(!sound));
   if (voice) voice.muted = !sound; duck(false); };
 $("skip").onclick = () => { skipping = true; $("skip").hidden = true; onSkip(); if (cut) cut();
-  hideStory(); move({dist: 240, core: 1, observer: 0, memory: 0, night: 0, consts: 0, labels: 0, flow: 0, pulse: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0}, 900); };
+  hideStory(); move({dist: 240, core: 1, observer: 0, shore: 0, figure: 0, lift: 0, ripple: 0, memory: 0, night: 0, consts: 0, labels: 0, flow: 0, pulse: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0}, 900); };
 </script>
 </body>
 </html>
