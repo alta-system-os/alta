@@ -167,7 +167,7 @@ async function play(p, a, shots, prefix = ''){
       // the end: command + Copy clickable at once, then what happens next, then Zoom out / Replay
       const t2 = Date.now(); while (await r.ev('(document.querySelector(".layer.on")||{}).id') !== 'handoff'){ if (Date.now() - t2 > 8000) throw Error('no handoff'); await sleep(50); }
       await sleep(400); await r.click('#copy');
-      if (!/Copied|Selected/.test(await r.ev('document.getElementById("copy").textContent'))) throw Error('Copy did nothing');
+      { const t3 = Date.now(); while (!/Copied|Selected/.test(await r.ev('document.getElementById("copy").textContent'))){ if (Date.now() - t3 > 3000) throw Error('Copy did nothing'); await sleep(50); } }
       const t3 = Date.now(); while (await r.ev('document.body.dataset.beat') !== 'next'){ if (Date.now() - t3 > 8000) throw Error('what-happens-next never finished'); await sleep(50); }
       await sleep(500); shots.push(await r.shot('next-steps'));
       await r.click('#zoomOut'); await sleep(300); await r.click('#back'); await sleep(200);

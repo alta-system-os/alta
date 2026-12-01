@@ -403,14 +403,15 @@ async function film(){
   await say("n11", "It remembers the way you do.", 1100);
   move({dist: 300, tilt: .55}, 9000);
   await say("n12", "By day, it listens. At night, like sleep, it chooses what to keep.", 1100);
-  await say("n13", "Nothing is ever lost. And nothing it hears is an order.", 1500);
+  await say("n13", "Nothing is ever lost.", 1500);
+  await say("n34", "But a mind that only remembers is a library. Yours can also move.", 1200);
   // beat 5 · the four forces, orbiting at their own rhythm; the camera visits each one
   beat("forces");
   move({memory: 0}, 3000);
   await move({dist: 1500, tilt: 1.0, forces: 1}, 4500);
-  await say("n14", "Around it, four forces.", 1200);
+  await say("n14", "Around the core, four forces. Not four tools: four parts of one mind, turning like seasons.", 1200);
   move({labels: 1}, 1500);
-  const lines = [["n15","Wood. The Architect builds."],["n16","Fire. The Operator acts."],["n17","Metal. The Reviewer judges."],["n18","Water. The Guardian protects."]];
+  const lines = [["n15","Wood. The Architect. It notices what you need, sometimes before you do. It draws the plan, and builds the tool."],["n16","Fire. The Operator. It carries the plan into your day. Mail answered. Calendar kept. The task you handed it, done."],["n17","Metal. The Reviewer. It weighs every piece of work. What isn't right goes back. Only what's ready reaches you."],["n18","Water. The Guardian. It watches over everything. Your secrets stay inside. Nothing goes out without your yes."]];
   for (let i=0;i<4;i++){
     if (skipping) break;
     beat("force-" + FORCES[i].el.toLowerCase());
@@ -419,6 +420,12 @@ async function film(){
     await say(lines[i][0], lines[i][1], 900);
   }
   cam.focus = -1;
+  // the cycle closes: water feeds wood; then the fifth element at the centre, the Daemon
+  beat("cycle");
+  move({dist: 1500, tilt: 1.0}, 3500);
+  await say("n35", "And water feeds the wood. What one learns, the next builds on. The circle turns again, and each turn, it knows you a little better.", 1200);
+  move({dist: 700, tilt: .8, core: 1}, 3000);
+  await say("n36", "And at the centre, the fifth: the one you named.", 1400);
   beat("rhythm");
   await move({dist: 1900, tilt: 1.12}, 4000);
   await say("n19", "Each turns at its own rhythm.", 1400);
@@ -523,7 +530,8 @@ $("enter").onclick = () => enter(true);
 $("enterSilent").onclick = () => enter(false);
 // Clipboard API needs a secure context (https or localhost); otherwise select the text and use the legacy copy.
 $("copy").onclick = async () => { const t = $("cmd").textContent; let ok = false;
-  try { await navigator.clipboard.writeText(t); ok = true; } catch {}
+  // a pending permission prompt can leave writeText unsettled: give it 1.5 s, then fall back
+  try { ok = await Promise.race([navigator.clipboard.writeText(t).then(() => true), new Promise(r => setTimeout(() => r(false), 1500))]); } catch {}
   if (!ok){ const r = document.createRange(); r.selectNodeContents($("cmd")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
     try { ok = document.execCommand("copy"); } catch {} }
   $("copy").textContent = ok ? "Copied" : "Selected: press ⌘C"; };

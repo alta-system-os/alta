@@ -30,12 +30,15 @@ page's `say()` calls use the same ids and texts; change both together.
 | n10 | Every daemon has a name. What will you call yours? |
 | n11 | It remembers the way you do. |
 | n12 | By day, it listens. At night, like sleep, it chooses what to keep. |
-| n13 | Nothing is ever lost. And nothing it hears is an order. |
-| n14 | Around it, four forces. |
-| n15 | Wood. The Architect builds. |
-| n16 | Fire. The Operator acts. |
-| n17 | Metal. The Reviewer judges. |
-| n18 | Water. The Guardian protects. |
+| n13 | Nothing is ever lost. |
+| n34 | But a mind that only remembers is a library. Yours can also move. |
+| n14 | Around the core, four forces. Not four tools: four parts of one mind, turning like seasons. |
+| n15 | Wood. The Architect. It notices what you need, sometimes before you do. It draws the plan, and builds the tool. |
+| n16 | Fire. The Operator. It carries the plan into your day. Mail answered. Calendar kept. The task you handed it, done. |
+| n17 | Metal. The Reviewer. It weighs every piece of work. What isn't right goes back. Only what's ready reaches you. |
+| n18 | Water. The Guardian. It watches over everything. Your secrets stay inside. Nothing goes out without your yes. |
+| n35 | And water feeds the wood. What one learns, the next builds on. The circle turns again, and each turn, it knows you a little better. |
+| n36 | And at the centre, the fifth: the one you named. |
 | n19 | Each turns at its own rhythm. |
 | n20 | And your universe has a pulse. |
 | n21 | Seasons to build. Seasons to rest. It moves with yours. |
@@ -65,7 +68,8 @@ page's `say()` calls use the same ids and texts; change both together.
 | daemon | n04-n09 | into the core; the observer ("YOU") appears outside |
 | name | n10 | question: name your Daemon |
 | memory | n11-n13 | close on the core; motes drift in, one in three settles in the lasting ring |
-| forces | n14-n18 | four bodies on their orbits; the camera visits Wood, Fire, Metal, Water |
+| forces | n34, n14-n18 | four bodies on their orbits; the camera visits Wood, Fire, Metal, Water |
+| cycle | n35-n36 | pull back, the circle closes; then close on the core, the fifth element (Earth): your Daemon |
 | rhythm | n19 | pull back, all four orbit at their own speed |
 | pulse | n20-n21 | rings breathe out of the core; colour moves through the four seasons |
 | begin | n22 | wide pull back, title card |
@@ -73,4 +77,4 @@ page's `say()` calls use the same ids and texts; change both together.
 | end | n30 | narrator: "it wakes" |
 | next | n31-n33 | web: install command + Copy, then 1 run it, 2 your Mac builds, 3 hello (app: 2-3, live install status); then Zoom out / Replay / Change my answers |
 
-Length: 33 lines; narration 850 characters, questions 506 characters (ElevenLabs bills per character).
+Length: 36 lines; narration 850 characters, questions 506 characters (ElevenLabs bills per character).
