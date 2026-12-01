@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""Offline tests of views/alta-map (stdlib unittest). Temp folders only; no network, nothing written outside /tmp.
+
+  python3 views/galaxy/tests/test_alta_map.py      # exit 0 when every test passes
+
+Fixtures: a fake OS repo with a MANIFEST (states running / building / degraded / incomplete / available, pending
+module, mock stub) and a demo-only repo (the day-1 case of a new owner: no MANIFEST, one demos/<owner>.toml).
+"""
+import json, os, shutil, subprocess, sys, tempfile, textwrap, unittest
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+TOOL = os.path.join(REPO, "views", "alta-map")
+EXAMPLE = os.path.join(REPO, "views", "galaxy", "examples", "example.toml")
+
+MANIFEST = textwrap.dedent("""\
+    version: 1
+    modules:
+      ok-mod:      {layer: catalogue, phase: run, check: ["true"], requires: {bins: [sh]}}
+      new-mod:     {layer: catalogue, phase: build, phase_since: 2026-11-25}
+      broken-mod:  {layer: catalogue, phase: run, check: ["false"]}
+      needy-mod:   {layer: catalogue, phase: run, requires: {bins: [{name: no-such-bin-xyz, how: "install it"}], devices: [a-device], min_ram_gb: 1}}
+      paused-mod:  {layer: owner, phase: paused}
+    """)
+
+
+def run(*args, env=None):
+    e = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "ALTA_"))}
+    e.update(env or {})
+    e = {k: v for k, v in e.items() if v != ""}
+    r = subprocess.run([sys.executable, "-I", TOOL, *args], capture_output=True, text=True, env=e, timeout=300)
+    return r.returncode, r.stdout, r.stderr
+
+
+def owner_words():
+    """Owner strings the generic page must never hold (lowercased): a home path, plus, when this checkout carries the
+    owner drawing (overlays/galaxy/drawing.json, owner module galaxy-live, never in the Engine), every drawn name,
+    owner, builder and key that the Engine files (base.json, galaxy.html) do not already use. No name is written here."""
+    words = {"/users/"}
+    p = os.path.join(REPO, "overlays", "galaxy", "drawing.json")
+    if not os.path.exists(p):
+        return words
+    engine_text = "".join(open(os.path.join(REPO, "views", "galaxy", "site", f), encoding="utf-8").read()
+                          for f in ("base.json", "galaxy.html")).lower()
+
+    def walk(v):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if k in ("name", "owner", "builder", "key") and isinstance(x, str):
+                    yield x
+                yield from walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                yield from walk(x)
+    for value in walk(json.load(open(p, encoding="utf-8"))):
+        for w in value.replace("\u00b7", " ").replace("/", " ").split():
+            w = w.strip(".,:;()'\"").lower()
+            if len(w) >= 4 and w[0].isalpha() and w not in engine_text:
+                words.add(w)
+    return words
+
+
+class AltaMapTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="alta-map-test-")
+        self.env = {"ALTA_MAP_HOME": os.path.join(self.tmp, "out"), "ALTA_CONFIG_DIR": os.path.join(self.tmp, "cfg"),
+                    "ALTA_SYSTEM_TOML": os.path.join(self.tmp, "cfg", "system.toml"), "ALTA_OS_REPO": "",
+                    "ALTA_OWNER": "", "HOME": self.tmp}
+        # an OS repo with a MANIFEST, under <root>/tester-system/tester-os
+        self.root = os.path.join(self.tmp, "root")
+        self.os_repo = os.path.join(self.root, "tester-system", "tester-os")
+        os.makedirs(os.path.join(self.os_repo, "overlays", "galaxy"))
+        open(os.path.join(self.os_repo, "MANIFEST.yaml"), "w").write(MANIFEST)
+        open(os.path.join(self.os_repo, "overlays", "galaxy", "pending.toml"), "w").write(
+            '[[pending]]\nid = "soon-mod"\nkind = "feature"\nnote = "fixture"\n')
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def collect(self, *extra):
+        rc, out, err = run("collect", "--json", "--alta-root", self.root, *extra, env=self.env)
+        self.assertEqual(rc, 0, err)
+        return json.loads(out)
+
+    def test_states_from_manifest(self):
+        m = self.collect("--os-repo", self.os_repo)
+        self.assertEqual(m["schema"], "alta.map/1")
+        self.assertEqual(m["generated_on"]["owner"], "tester")      # derived from the org folder <owner>-system
+        st = {r["module"]: r["state"] for r in m["installs"]}
+        self.assertEqual(st["ok-mod"], "running")
+        self.assertEqual(st["new-mod"], "building")
+        self.assertEqual(st["broken-mod"], "degraded")
+        self.assertEqual(st["needy-mod"], "incomplete")
+        self.assertEqual(st["paused-mod"], "paused")
+        self.assertEqual(st["soon-mod"], "building")                # pending overlay
+        needy = next(r for r in m["installs"] if r["module"] == "needy-mod")
+        kinds = {(x["kind"], x["ok"]) for x in needy["missing"]}
+        self.assertIn(("bins", False), kinds)
+        self.assertIn(("devices", None), kinds)                    # no probe -> "not checked", never ok
+        self.assertEqual(next(x for x in needy["missing"] if x["kind"] == "bins")["how"], "install it")
+        ok = next(r for r in m["installs"] if r["module"] == "ok-mod")
+        self.assertEqual(ok["prov"], "measured")                    # check ran here
+        self.assertEqual(m["counts"]["mock"], 4)                    # the four core agents: no definition in the fixture
+
+    def test_no_checks_is_declared(self):
+        m = self.collect("--os-repo", self.os_repo, "--no-checks")
+        ok = next(r for r in m["installs"] if r["module"] == "ok-mod")
+        self.assertEqual(ok["prov"], "declared")
+
+    def test_demo_only_system(self):
+        # day 1 of a new owner: no MANIFEST, one demo file; catalogue from a snapshot of the first system
+        rc, out, err = run("catalogue", "--os-repo", self.os_repo, "--out", os.path.join(self.tmp, "cat.json"), env=self.env)
+        self.assertEqual(rc, 0, err)
+        demo_repo = os.path.join(self.tmp, "other", "example-system", "example-core")
+        os.makedirs(os.path.join(demo_repo, "demos"))
+        d = open(EXAMPLE).read().replace('"os-core", "agent-repos", "backup"', '"ok-mod", "needy-mod", "new-mod"')
+        d = d.replace('"briefing", "plaud-pull"', '"broken-mod"')
+        open(os.path.join(demo_repo, "demos", "example.toml"), "w").write(d)
+        m = self.collect("--os-repo", demo_repo, "--catalogue", os.path.join(self.tmp, "cat.json"))
+        self.assertEqual(m["generated_on"]["owner"], "example")
+        st = {r["module"]: r["state"] for r in m["installs"]}
+        self.assertEqual(st["ok-mod"], "running")          # bins/requires probed on this machine
+        self.assertEqual(st["needy-mod"], "incomplete")
+        self.assertEqual(st["new-mod"], "declared")        # selected, no probe available
+        self.assertEqual(st["broken-mod"], "available")    # optional
+        self.assertEqual(st["paused-mod"], "available")    # in the catalogue, not selected
+        self.assertEqual(st["not-a-catalogue-module"], "unknown")
+        stub = next(c for c in m["catalogue"] if c["id"] == "not-a-catalogue-module")
+        self.assertEqual(stub["prov"], "mock")
+        self.assertEqual(m["counts"]["mock"], 5)                    # the stub + the four undefined core agents
+        rc, out, err = run("check", "--os-repo", demo_repo, "--catalogue", os.path.join(self.tmp, "cat.json"),
+                           "--alta-root", self.root, env=self.env)
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("5 MAQUETTE", out)
+        self.assertIn("MOCK catalogue not-a-catalogue-module", out)
+
+    def test_examples_are_marked(self):
+        m = self.collect("--os-repo", self.os_repo, "--no-checks", "--examples")
+        ex = [o for o in m["owners"] if o["slug"] == "example"]
+        self.assertEqual(ex[0]["prov"], "example")
+        self.assertTrue(all(r["prov"] == "example" for r in m["installs"] if r["owner"] == "example"))
+
+    def test_build_and_modules(self):
+        rc, out, err = run("build", "--os-repo", self.os_repo, "--alta-root", self.root, "--no-checks", env=self.env)
+        self.assertEqual(rc, 0, err)
+        page = open(os.path.join(self.env["ALTA_MAP_HOME"], "site", "modules.html")).read()
+        self.assertIn("needy-mod", page)
+        rc, out, err = run("modules", "--os-repo", self.os_repo, "--alta-root", self.root, "--state", "incomplete", env=self.env)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("needy-mod", out)
+        self.assertNotIn("ok-mod", out)
+
+    def write_system_toml(self, body):
+        os.makedirs(os.path.join(self.tmp, "cfg"), exist_ok=True)
+        open(self.env["ALTA_SYSTEM_TOML"], "w").write(body)
+
+    def test_owner_from_system_toml_and_peers_opaque(self):
+        self.write_system_toml('owner = "alice"\nos_repo = "%s"\n\n[peers.bob]\nname = "Bob"\nvia = "alta-exchange"\n'
+                               'modules = ["x"]\nstatus = "running"\n' % self.os_repo)
+        rc, out, err = run("collect", "--json", "--no-checks", "--alta-root", self.root, env=self.env)
+        self.assertEqual(rc, 0, err)
+        m = json.loads(out)
+        self.assertEqual(m["generated_on"]["owner"], "alice")       # system.toml wins over the org folder name
+        self.assertEqual([o["slug"] for o in m["owners"]], ["alice"])
+        self.assertEqual(len(m["peers"]), 1)
+        peer = m["peers"][0]
+        self.assertEqual(set(peer), {"slug", "name", "kind", "via", "src", "prov"})   # no modules, no status
+        self.assertEqual(peer["prov"], "declared")
+        self.assertFalse(any(r["owner"] == "bob" for r in m["installs"]))
+
+    def test_malformed_system_toml_is_an_error(self):
+        self.write_system_toml('owner = \n')
+        rc, out, err = run("collect", "--json", "--no-checks", env=self.env)
+        self.assertEqual(rc, 2, out + err)
+
+    def test_other_owner_demos_not_read(self):
+        os.makedirs(os.path.join(self.os_repo, "demos"))
+        shutil.copy(EXAMPLE, os.path.join(self.os_repo, "demos", "someone.toml"))
+        m = self.collect("--os-repo", self.os_repo, "--no-checks")
+        self.assertEqual([o["slug"] for o in m["owners"]], ["tester"])
+        self.assertFalse(any(r["owner"] != "tester" for r in m["installs"]))
+
+    def test_core_agents_sources_and_holders(self):
+        views = os.path.join(self.os_repo, "architect")
+        os.makedirs(views)
+        open(os.path.join(views, "views.yaml"), "w").write(textwrap.dedent("""\
+            modules: {}
+            holders:
+              run: {element: Fire, holder: "operator", watched_by: {controller: {element: Water, who: "pulse.py"}, mother: {element: Wood, who: "main"}}}
+            """))
+        eng = os.path.join(self.tmp, "engine")
+        os.makedirs(os.path.join(eng, "agents", "operator"))
+        open(os.path.join(eng, ".alta-engine"), "w").close()
+        open(os.path.join(eng, "agents", "operator", "agent.toml"), "w").write(
+            'id = "operator"\nmanifest_module = "agent-operator"\n')
+        m = self.collect("--os-repo", self.os_repo, "--no-checks", "--engine", eng)
+        core = {a["id"]: a for a in m["core_agents"]}
+        self.assertEqual(list(core), ["architect", "operator", "reviewer", "guardian"])
+        self.assertEqual(core["operator"]["element"], "Fire")
+        self.assertEqual(core["operator"]["prov"], "declared")
+        self.assertEqual(core["operator"]["definition"]["where"], "engine")
+        self.assertEqual(core["operator"]["holder"]["watched_by"]["controller"]["who"], "pulse.py")
+        self.assertEqual(core["guardian"]["prov"], "mock")           # no definition, no workspace: MAQUETTE
+        cat = {c["id"]: c for c in m["catalogue"]}
+        self.assertEqual(cat["agent-operator"]["source"], "engine")
+        self.assertEqual(cat["ok-mod"]["source"], "owner")
+        self.assertEqual(m["counts"]["sources"]["engine"], 1)
+
+    def write_layout(self, body):
+        open(os.path.join(self.os_repo, "overlays", "galaxy", "layout.toml"), "w").write(body)
+
+    def test_layout_mock_unless_linked(self):
+        self.write_layout('[[group]]\nid = "co"\nname = "A company"\nkind = "company"\n'
+                          'items = [{name = "Drawn only"}, {name = "Real", module = "ok-mod"}, {name = "Ghost", module = "no-such"}]\n')
+        m = self.collect("--os-repo", self.os_repo, "--no-checks")
+        lay = {e["id"]: e for e in m["layout"]}
+        self.assertEqual(lay["co"]["prov"], "mock")                  # hand-drawn group: MAQUETTE
+        self.assertEqual(lay["co"]["kind"], "company")
+        self.assertEqual(lay["co/0"]["prov"], "mock")
+        self.assertIsNone(lay["co/0"]["src"])
+        self.assertEqual(lay["co/0"]["drawn_from"]["key"], "group[0].items[0]")
+        self.assertEqual(lay["co/1"]["prov"], "declared")             # linked to a catalogue module: real
+        self.assertEqual(lay["co/1"]["state"], "running")
+        self.assertEqual(lay["co/2"]["prov"], "mock")                 # unknown module: stays MAQUETTE, WARN
+        self.assertTrue(any("no-such" in w for w in m["notes"]["warn"]))
+        self.assertEqual(m["counts"]["mock"], 4 + 3)                  # four undefined core agents + three drawn
+        rc, out, err = run("check", "--os-repo", self.os_repo, "--alta-root", self.root, env=self.env)
+        self.assertIn("MOCK layout co/0", out)
+
+    def page_data(self, page):
+        a, b = page.index("/*DATA-START*/") + len("/*DATA-START*/"), page.index("/*DATA-END*/")
+        return json.loads(page[a:b])
+
+    def galaxy_build(self, system_toml=True):
+        if system_toml:
+            self.write_system_toml('owner = "alice"\nos_repo = "%s"\n\n[peers.bob]\nname = "Bob"\nvia = "alta-exchange"\n'
+                                   'modules = ["x"]\nstatus = "running"\n' % self.os_repo)
+        rc, out, err = run("build", "--no-checks", "--alta-root", self.root, env=self.env)
+        self.assertEqual(rc, 0, out + err)
+        site = os.path.join(self.env["ALTA_MAP_HOME"], "site")
+        page = open(os.path.join(site, "index.html")).read()
+        return page, self.page_data(page), site
+
+    def page_data(self, page):
+        a = page.index("/*DATA-START*/const GALAXY = ") + len("/*DATA-START*/const GALAXY = ")
+        b = page.index(";/*DATA-END*/")
+        return json.loads(page[a:b])
+
+    def test_galaxy_page_schema_and_opaque_peer(self):
+        # no owner drawing: generic layout in the schema of the original page; peers are one opaque system each
+        page, d, site = self.galaxy_build()
+        self.assertTrue(os.path.exists(os.path.join(site, "modules.html")))
+        self.assertNotIn("__DATA__", page)
+        self.assertNotIn("__OWNER__", page)
+        self.assertNotIn("__PEER__", page)
+        for k in ("meta", "palette", "types", "station", "galaxies", "shared", "comets", "copy"):
+            self.assertIn(k, d)
+        self.assertEqual(d, json.load(open(os.path.join(site, "galaxy-data.json"))))
+        own, peer = d["galaxies"]
+        self.assertEqual(own["id"], "alice")
+        self.assertEqual(d["meta"]["ownerGalaxy"], "alice")
+        self.assertTrue(peer["opaque"])
+        self.assertEqual(peer["name"], "Bob")
+        self.assertEqual((peer["brain"]["planets"], peer["systems"], peer["cluster"]["devices"]), ([], [], []))
+        self.assertNotIn("running", json.dumps(peer))                    # nothing measured about a peer
+        self.assertEqual(d["shared"], [])                                 # no lane between galaxies: the station links them
+        self.assertEqual(peer["sub"], "peer · via alta-exchange")
+        # every installed module is drawn somewhere with its state; core agents are companion stars
+        drawn = json.dumps(own)
+        for mid in ("ok-mod", "new-mod", "broken-mod", "needy-mod", "paused-mod"):
+            self.assertIn('"%s"' % mid, drawn)
+        self.assertFalse(any(c.get("core") for c in own["brain"]["companions"]))   # not companion stars any more
+        comps = own["brain"]["core"]                                      # their own inner orbit
+        self.assertEqual([c["agent"] for c in comps], ["architect", "operator", "reviewer", "guardian"])
+        self.assertTrue(all(c["copy"] == "core-agent" and c["element"] for c in comps))
+        self.assertLess(own["brain"]["coreOrbit"][0], own["brain"]["orbits"][0][0])      # inside the planets
+        F = own["focus"]                                                  # focus geometry: the galaxy fills the screen
+        self.assertGreater(F["frame"][2] / F["frame"][3], 1.5)
+        self.assertLess(F["brain"]["coreOrbit"][0], F["brain"]["orbits"][0][0])
+        self.assertNotIn("architect", d["station"])                       # the Architect is a core star, not the station
+        self.assertEqual(d["types"]["exchange"]["label"], "alta-exchange")
+        self.assertTrue(all(c["map"].get("mock") for c in comps))         # undefined in the fixture: MAQUETTE
+        self.assertIn("counts", d["meta"])
+        self.assertGreaterEqual(d["meta"]["counts"]["page_mock"], 1)
+
+    def test_galaxy_drawing_bindings(self):
+        # an owner drawing: an element naming a views key takes its modules' state; the rest is MAQUETTE
+        views = os.path.join(self.os_repo, "architect")
+        os.makedirs(views)
+        open(os.path.join(views, "views.yaml"), "w").write(
+            "modules:\n  ok-mod: {galaxy: Brief}\n  new-mod: {galaxy: Brief/night}\n  needy-mod: {galaxy: Brief/day}\n")
+        drawing = {"meta": {"title": "T", "universe": "U", "universeFrame": [24, 146, 1552, 840]},
+                   "galaxies": [{"id": "alice", "name": "Alice", "owner": "Alice", "frame": [36, 178, 654, 650],
+                                 "seed": 1, "sizing": {"k": 115, "base": 24}, "dock": [[716, 470], [690, 470]],
+                                 "cluster": {"name": "Devices", "x": 140, "y": 300, "r": 52, "devices": ["Pad"]},
+                                 "wormhole": {"from": [1, 1], "to": [2, 2], "label": [1, 1]},
+                                 "brain": {"id": "alice-brain", "name": "Alice Brain", "x": 412, "y": 420, "sunR": 20,
+                                           "orbits": [[56, 28], [92, 46], [128, 64]], "label": {"dx": 0, "dy": -90},
+                                           "companionRing": [166, 98], "companions": [],
+                                           "planets": [{"name": "Briefs", "o": 0, "a": 0, "views": "Brief",
+                                                        "moons": [{"name": "night"}]},
+                                                       {"name": "Dream", "o": 1, "a": 90}]},
+                                 "systems": [{"id": "co", "key": "Co", "name": "Co", "x": 300, "y": 700, "alloc": 50,
+                                              "label": {"side": "left", "dy": 0},
+                                              "planets": [{"name": "Sales", "o": 0, "a": 0, "moons": [{"name": "x"}]}]}]}],
+                   "peerSlots": []}
+        open(os.path.join(self.os_repo, "overlays", "galaxy", "drawing.json"), "w").write(json.dumps(drawing))
+        page, d, _ = self.galaxy_build()
+        self.assertEqual(len(d["galaxies"]), 1)                            # no peer slot: peer not drawn
+        pl = {p["name"]: p for p in d["galaxies"][0]["brain"]["planets"]}
+        b = pl["Briefs"]
+        self.assertEqual(sorted(m["id"] for m in b["map"]["modules"]), ["needy-mod", "new-mod", "ok-mod"])
+        self.assertEqual(b["map"]["state"], "incomplete")                # a problem wins over running
+        moons = {m["name"]: m for m in b["moons"]}
+        self.assertEqual(moons["night"]["map"]["modules"][0]["id"], "new-mod")
+        self.assertEqual(moons["day"]["map"]["modules"][0]["id"], "needy-mod")   # added as a moon
+        self.assertTrue(pl["Dream"]["map"]["mock"])                       # no source: MAQUETTE
+        co = d["galaxies"][0]["systems"][0]
+        self.assertTrue(co["map"]["mock"] and co["planets"][0]["map"]["mock"] and co["planets"][0]["moons"][0]["map"]["mock"])
+        self.assertTrue(d["galaxies"][0]["cluster"]["maps"][0]["mock"])
+        self.assertIn("Unplaced", pl)                                       # modules with no views row
+        self.assertNotIn("views", json.dumps(d["galaxies"][0]["brain"]["planets"][0]))
+
+    def test_core_agent_modules_fold_into_the_star(self):
+        # agent-<id> modules and views values ending in /<id> show only in the core star, never as planets
+        views = os.path.join(self.os_repo, "architect")
+        os.makedirs(views)
+        open(os.path.join(views, "views.yaml"), "w").write(
+            "modules:\n  ok-mod: {galaxy: Brain/Operator}\n  new-mod: {galaxy: Architect OS}\n")
+        page, d, _ = self.galaxy_build()
+        b = d["galaxies"][0]["brain"]
+        names = json.dumps(b["planets"])
+        self.assertNotIn("ok-mod", names)
+        self.assertNotIn("new-mod", names)
+        core = {c["agent"]: c for c in b["core"]}
+        self.assertIn("ok-mod", [m["id"] for m in core["operator"]["map"]["modules"]])
+        self.assertIn("new-mod", [m["id"] for m in core["architect"]["map"]["modules"]])
+
+    def test_companion_modules_fold_into_the_companion(self):
+        # views "<brain key>/<companion name>" goes to that companion's panel, never to a planet named after the brain
+        views = os.path.join(self.os_repo, "architect")
+        os.makedirs(views)
+        open(os.path.join(views, "views.yaml"), "w").write("modules:\n  ok-mod: {galaxy: Alice Brain/Healer}\n")
+        drawing = {"meta": {"title": "T", "universe": "U", "universeFrame": [24, 146, 1552, 840]},
+                   "galaxies": [{"id": "alice", "name": "Alice", "owner": "Alice", "frame": [36, 178, 654, 650],
+                                 "seed": 1, "sizing": {"k": 115, "base": 24}, "dock": [[716, 470], [690, 470]],
+                                 "cluster": {"name": "Devices", "x": 140, "y": 300, "r": 52, "devices": ["Pad"]},
+                                 "wormhole": {"from": [1, 1], "to": [2, 2], "label": [1, 1]},
+                                 "brain": {"id": "alice-brain", "name": "Alice Brain", "views": "Alice Brain",
+                                           "x": 412, "y": 420, "sunR": 20,
+                                           "orbits": [[56, 28], [92, 46], [128, 64]], "label": {"dx": 0, "dy": -90},
+                                           "companionRing": [166, 98],
+                                           "companions": [{"name": "Healer", "a": 0, "sunR": 8, "orbits": [[20, 12]],
+                                                           "planets": []}],
+                                           "planets": []},
+                                 "systems": []}],
+                   "peerSlots": []}
+        open(os.path.join(self.os_repo, "overlays", "galaxy", "drawing.json"), "w").write(json.dumps(drawing))
+        page, d, _ = self.galaxy_build()
+        b = d["galaxies"][0]["brain"]
+        self.assertNotIn("ok-mod", json.dumps(b["planets"]))
+        self.assertNotIn("Alice Brain", [p["name"] for p in b["planets"]])
+        self.assertIn("ok-mod", [m["id"] for m in b["companions"][0]["map"]["modules"]])
+
+    def test_page_template_is_generic(self):
+        tpl = open(os.path.join(REPO, "views", "galaxy", "site", "galaxy.html")).read()
+        self.assertNotIn("/Users/", tpl)
+        self.assertNotIn(os.path.expanduser("~"), tpl)
+        self.assertIn("/*DATA-START*/const GALAXY = __DATA__;/*DATA-END*/", tpl)
+        self.assertIn("__OWNER__", tpl)
+        for fn in ("function drawGalaxy(", "function drawSystem(", "function drawStation(", "function drawMaquette(",
+                   "function mapHtml("):
+            self.assertIn(fn, tpl)                                       # the original page code, plus the badge
+        base = open(os.path.join(REPO, "views", "galaxy", "site", "base.json")).read()
+        self.assertNotIn("/Users/", base)
+
+    def test_clean_mac_no_overlays(self):
+        # card 6c896b76: a clean Mac installed from the Engine has no overlays/galaxy/ at all (no drawing.json,
+        # layout.toml or pending.toml). alta-map build still renders the galaxy page from base.json, at the default
+        # path under the (fake) HOME, with no owner string of the reference system and no error for the missing files.
+        shutil.rmtree(os.path.join(self.os_repo, "overlays"))
+        self.write_system_toml('owner = "tester"\nos_repo = "%s"\n' % self.os_repo)
+        env = dict(self.env, ALTA_MAP_HOME="")                         # the job's default output folder
+        rc, out, err = run("build", "--no-checks", env=env)
+        self.assertEqual(rc, 0, out + err)
+        share = os.path.join(self.tmp, ".local", "share", "galaxy")
+        site = os.path.join(share, "site")
+        page = open(os.path.join(site, "index.html"), encoding="utf-8").read()
+        d = self.page_data(page)
+        self.assertNotIn("__DATA__", page)
+        self.assertEqual(d["galaxies"][0]["id"], "tester")             # generic layout, the local owner's galaxy
+        m = json.load(open(os.path.join(share, "system-map.json")))
+        self.assertEqual(m["notes"]["fail"], [])
+        for msg in m["notes"]["warn"] + (out + err).splitlines():
+            self.assertNotRegex(msg.lower(), r"layout\.toml|pending\.toml|drawing\.json|traceback|error")
+        self.assertNotIn("WARN", out + err)                            # no legacy folder named: nothing to warn about
+        words = owner_words()
+        self.assertIn("/users/", words)
+        for name in ("index.html", "galaxy-data.json", "modules.html"):
+            text = open(os.path.join(site, name), encoding="utf-8").read().lower()
+            for w in words:
+                self.assertNotIn(w, text, "%s holds an owner string of the reference drawing" % name)
+
+    def test_secret_values_never_read(self):
+        src = open(TOOL).read()
+        self.assertNotIn('"-w"', src)
+        self.assertNotIn('"-g"', src)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

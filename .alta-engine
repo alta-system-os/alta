@@ -1,0 +1,1 @@
+Alta Engine checkout marker: owner content (MANIFEST.yaml, alta.lock, skills/) never lives here; tools resolve it via ALTA_OS_REPO or ~/.config/alta/system.toml (lib/alta_owner.py).

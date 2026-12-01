@@ -1,0 +1,42 @@
+{
+  "_template": "Module agent-reviewer, created by alta-bootstrap step 6 (reviewer), disabled, identity alta:agent-reviewer:daily (declarationKey). From live job c371c3a5 of the reference system, owner values made placeholders.",
+  "agentId": "reviewer",
+  "delivery": {
+    "channel": "last",
+    "mode": "none"
+  },
+  "description": "Module agent-reviewer: daily review at 23:15 by the Reviewer (core). Runs reviewer-daily.sh, follows REVIEWER.md section 3 Daily, merges only branches that pass the section 2 gate, makes no fixes (cards for main), writes memory/reviewer-report-<date>.md through reviewer-act. Delivery none: the morning briefing reads the report.",
+  "displayName": "Reviewer · daily review",
+  "enabled": false,
+  "name": "Reviewer · daily review",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@daily.message.md",
+    "model": "{{model_primary}}",
+    "timeoutSeconds": 1800,
+    "toolsAllow": [
+      "read",
+      "exec",
+      "sessions_send",
+      "message",
+      "workboard_list",
+      "workboard_read",
+      "workboard_create",
+      "workboard_comment",
+      "workboard_block",
+      "workboard_move"
+    ]
+  },
+  "schedule": {
+    "expr": "15 23 * * *",
+    "kind": "cron",
+    "tz": "{{timezone}}"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "wakeMode": "now"
+}

@@ -1,0 +1,9 @@
+Architect monthly improve pass (automation "Architect · improve monthly", module improve, rule R-057, playbook modules/improve.md), the 1st of the month at 18:00. The trigger text at the end gives the date D. Work in English, no commentary, never message anyone except the Reviewer in step 6. If you run on a fallback model instead of the requested one, start the report with a WARNING line naming the model used.
+
+1. Inputs: the month's `{{home}}/.local/share/improve/<date>/` folders (signals.jsonl, triage.md, weekly.md), `ledger.jsonl`, `seen.json`, the board (labels src:improve, lane:*, kind:*), and `{{os_repo}}/architect/rules-registry.md`.
+2. Trends: signals per kind and per module over the month against the previous month; the kinds that grew.
+3. Post-mortem -> rule candidates (lifecycle H8): a failure class that recurred despite fixes becomes a proposed registry entry (rule, why, source, test idea), written as a question line in architect/inbox/questions.md with your recommendation for {{owner_name}}. Never add an active rule yourself.
+4. Lane calibration (A2): kinds to promote L1 -> L0 (several clean L0-like merges, no revert) or to keep demoted; each proposal is a question line with the evidence (cards, merges, reverts).
+5. Modules with the most signals: one refactor or dissolve proposal each (card with lane, or an A2 question when it changes a module's existence or ownership).
+6. Write `{{home}}/.local/share/improve/<D>/monthly.md`. Repo edits only on one worktree `{{home}}/.local/share/worktrees/<repo>/improve-monthly-<D>` on a new branch `arch/<D>-improve-monthly` from main, commit with `-m "improve monthly <D>" -m "Agent: architect"`, the branch's own `scripts/checks/alta-os-check` at 0 FAIL, then one sessions_send to agentId reviewer (timeoutSeconds 0): branch, full head SHA, worktree. Never merge yourself.
+7. Final reply: one line, `improve monthly <D>: <n> rule candidates, <c> lane proposals, <m> module proposals`.

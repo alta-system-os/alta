@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""package-config apply | check [id...] | print [command...]
+
+Owner settings of the packages linked into ~/.local/bin (card 047c6dae). The packages read their own config files;
+this script keeps those files equal to the owner's sources in this repo, so a caller that sets nothing (an automation,
+the OpenClaw audio model, a skill) gets the same settings the old catalogue copies had built in:
+  plaud-pull  ~/.config/plaud-pull/config  = overlays/plaud-pull/config  (PLAUD_PULL_ROOT = ~/alta_system/data_collection)
+  whisperx    ~/.config/whisperx/config    = overlays/whisperx/config    (WHISPERX_HOOK = gbrain-local-defer.sh, memory guard)
+  local-tts   ~/.config/local-tts/config.json = the voice block named by overlays/local-tts/env
+              (LOCAL_TTS_CONFIG + LOCAL_TTS_CONFIG_KEY, i.e. openclaw.json tts.providers.openai), rendered
+apply   writes the files that are missing or differ (previous copy archived under ~/.local/share/archive/<date>/package-config/)
+check   read-only; FAIL (exit 1) when a file is missing, differs from its source, or the hook is not executable
+print   read-only; the effective settings each linked command gets with an empty environment, resolved the way the
+        package resolves them (environment, else its config file, else its default)
+Environment: HOME, XDG_CONFIG_HOME (as the packages), ALTA_OS_REPO (default: this checkout).
+"""
+import datetime, json, os, re, shutil, sys
+
+HOME = os.path.expanduser("~")
+REPO = os.environ.get("ALTA_OS_REPO") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+XDG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+BIN = os.path.join(HOME, ".local", "bin")
+IDS = ("plaud-pull", "whisperx", "local-tts")
+DEST = {"plaud-pull": os.path.join(XDG, "plaud-pull", "config"),
+        "whisperx": os.path.join(XDG, "whisperx", "config"),
+        "local-tts": os.path.join(XDG, "local-tts", "config.json")}
+# What the old catalogue copies (main:catalogue/workflows/*, removed by card 047c6dae) did with no environment.
+OLD = {"plaud-pull": {"PLAUD_PULL_ROOT": "~/alta_system/data_collection"},
+       "whisperx": {"WHISPERX_HOOK": "~/.local/bin/gbrain-local-defer.sh"},
+       "local-tts": {"LOCAL_TTS_CONFIG": "~/.openclaw/openclaw.json", "LOCAL_TTS_CONFIG_KEY": "tts.providers.openai"}}
+COMMANDS = ("plaud-pull.py", "whisperx-transcribe.sh", "tts-synth.sh", "dji-ingest.sh", "dji-auto.sh", "sunrise.py")
+
+
+def kv(path, keys=None):
+    """KEY=VALUE lines (comments and blanks skipped, quotes stripped), as the packages read them; missing file = {}."""
+    out = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.lstrip().startswith("#"):
+                    continue
+                m = re.match(r"\s*([A-Z_]+)\s*=\s*(.*?)\s*$", line)
+                if m and (keys is None or m[1] in keys):
+                    out[m[1]] = m[2].strip("\"'")
+    except OSError:
+        pass
+    return out
+
+
+def tilde(v):
+    return os.path.join(HOME, v[2:]) if v.startswith("~/") else v
+
+
+def src(pid):
+    return os.path.join(REPO, "overlays", pid, "env" if pid == "local-tts" else "config")
+
+
+def tts_block():
+    """The voice block named by overlays/local-tts/env, reduced to the keys tts-synth.sh reads; (block, error)."""
+    env = kv(src("local-tts"))
+    path, key = tilde(env.get("LOCAL_TTS_CONFIG", "")), env.get("LOCAL_TTS_CONFIG_KEY", "")
+    if not path or not key:
+        return None, f"{src('local-tts')}: LOCAL_TTS_CONFIG and LOCAL_TTS_CONFIG_KEY must both be set"
+    try:
+        with open(path, encoding="utf-8") as f:
+            node = json.load(f)
+        for part in key.split("."):
+            node = node[part]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return None, f"cannot read {key} from {path}: {e.__class__.__name__}"
+    extra = node.get("extraBody") or {}
+    block = {"baseUrl": node.get("baseUrl"), "model": node.get("model"),
+             "extraBody": {k: extra.get(k) for k in ("ref_audio", "ref_text", "lang_code")}}
+    if not block["model"]:
+        return None, f"{path} {key}: no model"
+    return block, None
+
+
+def wanted(pid):
+    """(text the destination must hold, error)."""
+    if pid == "local-tts":
+        block, err = tts_block()
+        return (json.dumps(block, ensure_ascii=False, indent=2) + "\n" if block else None), err
+    try:
+        with open(src(pid), encoding="utf-8") as f:
+            return f.read(), None
+    except OSError as e:
+        return None, f"{src(pid)}: {e.strerror}"
+
+
+def current(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def same(pid, have, want):
+    if have is None:
+        return False
+    if pid == "local-tts":
+        try:
+            return json.loads(have) == json.loads(want)
+        except ValueError:
+            return False
+    return kv_text(have) == kv_text(want)
+
+
+def kv_text(text):
+    return {m[1]: m[2].strip("\"'") for line in text.splitlines() if not line.lstrip().startswith("#")
+            for m in [re.match(r"\s*([A-Z_]+)\s*=\s*(.*?)\s*$", line)] if m}
+
+
+def check(ids):
+    bad = 0
+    for pid in ids:
+        want, err = wanted(pid)
+        if err:
+            print(f"FAIL {pid}: {err}"); bad += 1; continue
+        have = current(DEST[pid])
+        if have is None:
+            print(f"FAIL {pid}: {DEST[pid]} missing (run: package-config apply)"); bad += 1
+        elif not same(pid, have, want):
+            print(f"FAIL {pid}: {DEST[pid]} differs from {os.path.relpath(src(pid), REPO)} (run: package-config apply)"); bad += 1
+        else:
+            print(f"OK {pid}: {DEST[pid]}")
+        if pid == "whisperx":
+            hook = tilde(kv_text(want or "").get("WHISPERX_HOOK", ""))
+            if not hook or not os.access(hook, os.X_OK):
+                print(f"FAIL whisperx: WHISPERX_HOOK not executable: {hook or '(unset)'}"); bad += 1
+        for k, v in OLD[pid].items():   # the setting the old catalogue copy had must stay in the source
+            got = kv(src(pid)).get(k)
+            if got != v:
+                print(f"FAIL {pid}: {os.path.relpath(src(pid), REPO)} {k}={got!r}, the old catalogue copy used {v}"); bad += 1
+    return 1 if bad else 0
+
+
+def apply():
+    rc = 0
+    stamp = datetime.date.today().isoformat()
+    for pid in IDS:
+        want, err = wanted(pid)
+        if err:
+            print(f"FAIL {pid}: {err}"); rc = 1; continue
+        have = current(DEST[pid])
+        if same(pid, have, want):
+            print(f"OK {pid}: {DEST[pid]} unchanged"); continue
+        os.makedirs(os.path.dirname(DEST[pid]), exist_ok=True)
+        if have is not None:
+            arch = os.path.join(HOME, ".local/share/archive", stamp, "package-config")
+            os.makedirs(arch, exist_ok=True)
+            shutil.copy2(DEST[pid], os.path.join(arch, f"{pid}-{os.path.basename(DEST[pid])}"))
+        tmp = DEST[pid] + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(want)
+        os.chmod(tmp, 0o600 if pid == "local-tts" else 0o644)
+        os.replace(tmp, DEST[pid])
+        print(f"WROTE {pid}: {DEST[pid]}")
+    return rc
+
+
+def effective(pid):
+    """Settings the package resolves with no environment: its config file, else its default (as its code does)."""
+    if pid == "plaud-pull":
+        f = kv(os.environ.get("PLAUD_PULL_CONFIG") or DEST[pid], ("PLAUD_PULL_ROOT", "PLAUD_BIN"))
+        return {"config": DEST[pid],
+                "PLAUD_PULL_ROOT": tilde(f.get("PLAUD_PULL_ROOT") or os.path.join(HOME, ".local/share/plaud-pull")),
+                "PLAUD_BIN": f.get("PLAUD_BIN") or "plaud (PATH, /opt/homebrew/bin first)"}
+    if pid == "whisperx":
+        f = kv(os.environ.get("WHISPERX_CONFIG") or DEST[pid])
+        return {"config": DEST[pid], "WHISPERX_HOOK": tilde(f.get("WHISPERX_HOOK", "")) or "(none: no memory guard)",
+                "WHISPERX_BIN": tilde(f.get("WHISPERX_BIN") or os.path.join(HOME, ".local/share/whisperx/.venv/bin/whisperx")),
+                "WHISPERX_MODEL": f.get("WHISPERX_MODEL") or "large-v3"}
+    cfg = os.environ.get("LOCAL_TTS_CONFIG") or DEST[pid]
+    try:
+        with open(tilde(cfg), encoding="utf-8") as fh:
+            node = json.load(fh)
+        for part in filter(None, (os.environ.get("LOCAL_TTS_CONFIG_KEY") or "").split(".")):
+            node = node[part]
+    except (OSError, ValueError, KeyError, TypeError):
+        node = {}
+    extra = node.get("extraBody") or {}
+    return {"config": cfg, "baseUrl": node.get("baseUrl") or "http://127.0.0.1:8791/v1 (default)",
+            "model": node.get("model") or "(none: tts-synth.sh exits 2)", "ref_audio": extra.get("ref_audio") or "(none)",
+            "ref_text": f"{len(extra.get('ref_text') or '')} chars", "lang_code": extra.get("lang_code") or "(server default)"}
+
+
+def show(cmds):
+    uses = {"plaud-pull.py": ["plaud-pull"], "whisperx-transcribe.sh": ["whisperx"], "tts-synth.sh": ["local-tts"],
+            "dji-ingest.sh": [], "dji-auto.sh": ["whisperx", "plaud-pull"], "sunrise.py": []}
+    for c in cmds:
+        link = os.path.join(BIN, c)
+        target = os.path.realpath(link) if os.path.lexists(link) else "(missing)"
+        print(f"== {c} -> {target}")
+        if c == "dji-auto.sh":
+            print("   runs whisperx-transcribe.sh (WX_PRIORITY=batch) and the Plaud pull; inherits:")
+        if c == "sunrise.py":
+            hooks = os.path.join(REPO, "overlays/sunrise/hooks.toml")
+            print(f"   owner params: {hooks} (owner param node); no package config")
+        if c == "dji-ingest.sh":
+            print("   no package config (copies the day's MP4s, extracts audio; paths fixed in the workflow)")
+        for pid in uses[c]:
+            for k, v in effective(pid).items():
+                print(f"   {pid} {k} = {v}")
+    return 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip()); return 0 if argv else 2
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "apply":
+        return apply()
+    if cmd == "check":
+        unknown = [x for x in rest if x not in IDS]
+        if unknown:
+            print(f"usage: package-config check [{'|'.join(IDS)}]..."); return 2
+        return check(rest or IDS)
+    if cmd == "print":
+        return show(rest or COMMANDS)
+    print(__doc__.strip()); return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

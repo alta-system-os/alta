@@ -1,0 +1,8 @@
+# MANIFEST.yaml of the {{OWNER_SLUG}} OS repo (created by alta-bootstrap O3 from the Alta Engine template).
+# One entry per module this owner runs or builds. Alta Engine modules are installed from alta-system/engine and
+# are not listed here until you customise one. Checked by alta-os-check (from the engine, via ~/.config/alta/system.toml).
+version: 1
+owner: {{OWNER_SLUG}}
+bin_link_dir: ~/.local/bin
+
+modules: {}

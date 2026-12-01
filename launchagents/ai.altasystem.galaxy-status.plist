@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Engine LaunchAgent (module galaxy): rebuilds the galaxy page every 15 min with `alta-map build` only.
+     Home paths are literal here; alta-engine-stage turns them into {{OWNER_HOME}} and alta-bootstrap S5 renders them.
+     The legacy status collector is an owner job (ai.altasystem.galaxy-legacy, module galaxy-live). -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>ai.altasystem.galaxy-status</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/sh</string><string>-c</string>
+    <string>python3 {{OWNER_HOME}}/.local/bin/alta-map build; rc=$?; echo "--- $(date '+%F %T') rc=$rc"</string>
+  </array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <key>StartInterval</key><integer>900</integer>
+  <key>RunAtLoad</key><true/>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>{{OWNER_HOME}}/Library/Logs/alta-galaxy/refresh.log</string>
+  <key>StandardErrorPath</key><string>{{OWNER_HOME}}/Library/Logs/alta-galaxy/refresh.log</string>
+</dict></plist>

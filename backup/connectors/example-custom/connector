@@ -1,0 +1,19 @@
+#!/bin/zsh
+# connector <init|backup|verify|restore-test|prune|status> [--deep] : EXAMPLE custom connector (rsync mirror to a NAS share).
+# Contract: read $ALTA_BACKUP_CONFIG (JSON), $ALTA_BACKUP_INCLUDE, $ALTA_BACKUP_EXCLUDE, $ALTA_BACKUP_WORK;
+# print exactly ONE JSON object on stdout; exit 0 ok, 1 failed, 2 target unavailable, 3 misconfigured; never print secrets.
+set -euo pipefail
+verb="${1:-}"
+target=$(/usr/bin/python3 -I -c 'import json,os;print(json.load(open(os.environ["ALTA_BACKUP_CONFIG"]))["target"]["path"])')
+reply() { printf '{"ok": %s, "connector": "example-custom", "verb": "%s", "details": %s}\n' "$1" "$verb" "$2"; exit "$3"; }
+[[ -d "${target:h}" ]] || reply false '{"reason": "target_not_mounted"}' 2
+case "$verb" in
+  init)   mkdir -p "$target"; reply true '{"created": true}' 0 ;;
+  backup) rsync -a --delete --files-from="$ALTA_BACKUP_INCLUDE" --exclude-from="$ALTA_BACKUP_EXCLUDE" / "$target/" >&2 \
+            && reply true '{}' 0 || reply false '{"reason": "rsync_failed"}' 1 ;;
+  verify) [[ -d "$target" ]] && reply true '{}' 0 || reply false '{"reason": "missing"}' 1 ;;
+  restore-test) reply true '{"note": "implement: copy a sample back to $ALTA_BACKUP_WORK and compare checksums"}' 0 ;;
+  prune)  reply true '{"note": "a mirror keeps no history; nothing to prune"}' 0 ;;
+  status) reply true "{\"reachable\": true}" 0 ;;
+  *)      reply false '{"reason": "unknown verb"}' 3 ;;
+esac

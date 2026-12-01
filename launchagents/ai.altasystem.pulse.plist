@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Lifecycle hourly pulse (module lifecycle, plan v2 §3.1): pulse.py in once mode at minute 05 of every hour, no LLM,
+     < 5 s. Writes ~/.local/share/lifecycle/{pulse.jsonl,status.json}; stdout+stderr to pulse.log (rotated by pulse.py
+     at 1 MB). Watched by the "Task board · dispatcher" trigger (PULSE_STALE). Installed copy: ~/Library/LaunchAgents/. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>ai.altasystem.pulse</string>
+  <key>ProgramArguments</key><array>
+    <string>/usr/bin/python3</string><string>-I</string>
+    <string>{{OWNER_HOME}}/.local/bin/pulse.py</string><string>--once</string>
+  </array>
+  <key>StartCalendarInterval</key><dict><key>Minute</key><integer>5</integer></dict>
+  <key>RunAtLoad</key><false/>
+  <key>Nice</key><integer>10</integer>
+  <key>LowPriorityIO</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>{{OWNER_HOME}}/.local/share/lifecycle/pulse.log</string>
+  <key>StandardErrorPath</key><string>{{OWNER_HOME}}/.local/share/lifecycle/pulse.log</string>
+</dict></plist>

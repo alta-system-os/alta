@@ -1,0 +1,22 @@
+# Alta backup connector: S3-compatible object store, configured for Cloudflare R2. Same file works for AWS S3, Backblaze B2 S3,
+# Wasabi, MinIO: change endpoint/region in the machine override ~/.config/alta/backup/r2.yaml.
+name: r2
+type: restic-s3
+description: offsite restic repository in an S3-compatible bucket (Cloudflare R2, no egress fees).
+target:
+  endpoint: ""                  # https://<ACCOUNT_ID>.r2.cloudflarestorage.com (set in the override, A2)
+  bucket: ""                    # e.g. alta-backup-<owner> (set in the override, A2)
+  prefix: restic
+  region: auto
+secret_refs:
+  password: keychain:alta-backup-restic/restic
+  access_key_id: keychain:alta-backup-r2/access-key-id
+  secret_access_key: keychain:alta-backup-r2/secret-access-key
+retention: {keep_daily: 7, keep_weekly: 4, keep_monthly: 12, approved: false}
+schedule_slot: "after local-disk in the 01:00 heavy queue, never in parallel"
+order: 20
+phase: build
+owner: {{OWNER_AGENT_ID}}
+heavy: true
+requires: [network, secrets]
+enabled: true

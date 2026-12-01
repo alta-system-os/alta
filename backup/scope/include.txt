@@ -1,0 +1,9 @@
+# Alta backup scope: what gets backed up (one path or glob per line, ~ expanded). Changing it is A1 (72 h veto).
+~/alta_system
+~/.openclaw
+~/Library/LaunchAgents/ai.altasystem.*
+# database pre-dumps written by `alta-backup dump` just before each backup
+~/.local/share/backup/dumps
+# added 2026-11-24, {{OWNER_NAME}} {{OWNER_MSG_REF}} (item 4): gbrain config (API keys, DB URL; travels encrypted) and machine-local configs
+~/.gbrain
+~/.config/alta

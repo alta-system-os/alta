@@ -1,0 +1,19 @@
+# Alta backup connector: local USB/Thunderbolt disk (e.g. a WD MyBook). Public format: 06-deployment/modules/backup.md.
+# Machine-specific values (real volume name or UUID) go in ~/.config/alta/backup/local-disk.yaml, which overrides this file.
+name: local-disk
+type: restic-local
+description: restic repository in a dedicated folder at the root of an external disk. Never formats, erases or partitions.
+target:
+  volume_name: "My Book"        # default WD name; override with the real name, or set volume_uuid (preferred)
+  volume_uuid: ""
+  repo_dir: alta-backup-restic  # only folder this connector creates on the disk; existing data is left untouched
+secret_refs:
+  password: keychain:alta-backup-restic/restic
+retention: {keep_daily: 7, keep_weekly: 4, keep_monthly: 12, approved: false}   # approval = A2 (owner), in the override
+schedule_slot: "01:00 Liver, first in the heavy queue"
+order: 10
+phase: build
+owner: {{OWNER_AGENT_ID}}
+heavy: true
+requires: [volume_mounted, volume_writable]
+enabled: true

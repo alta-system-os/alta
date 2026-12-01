@@ -1,0 +1,4 @@
+#!/bin/zsh
+# connector <verb> [--deep] : r2 uses the shared restic implementation (type restic-s3) unchanged.
+set -euo pipefail
+exec "${0:A:h}/../../lib/restic-connector" "$@"

@@ -1,0 +1,45 @@
+{
+  "_template": "Module agent-reviewer, created by alta-bootstrap step 6 (reviewer), disabled, identity alta:agent-reviewer:monthly (declarationKey). From live job b1125916 of the reference system, owner values made placeholders.",
+  "agentId": "reviewer",
+  "delivery": {
+    "channel": "last",
+    "mode": "announce",
+    "target": "owner"
+  },
+  "description": "Module agent-reviewer: monthly review (1st, 20:00) by the Reviewer (core) (model {{model_long_review}}, fallback {{model_primary}}). Architecture drift, MANIFEST vs playbook, dependency hot spots, rules registry, retention trend, holders and watchers. Summary delivered to the owner (owner delivery).",
+  "displayName": "Reviewer · monthly review",
+  "enabled": false,
+  "name": "Reviewer · monthly review",
+  "payload": {
+    "fallbacks": [
+      "{{model_primary}}"
+    ],
+    "kind": "agentTurn",
+    "message": "@monthly.message.md",
+    "model": "{{model_long_review}}",
+    "timeoutSeconds": 2400,
+    "toolsAllow": [
+      "read",
+      "exec",
+      "sessions_send",
+      "message",
+      "workboard_list",
+      "workboard_read",
+      "workboard_create",
+      "workboard_comment",
+      "workboard_block",
+      "workboard_move"
+    ]
+  },
+  "schedule": {
+    "expr": "0 20 1 * *",
+    "kind": "cron",
+    "tz": "{{timezone}}"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "wakeMode": "now"
+}

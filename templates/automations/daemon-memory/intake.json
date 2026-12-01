@@ -1,0 +1,42 @@
+{
+  "_template": "Module daemon-memory (the Daemon = main agent + memory), created by alta-bootstrap M3, disabled. Memory owns the intake.",
+  "agentId": "{{main_agent}}",
+  "delivery": {
+    "channel": "last",
+    "mode": "none"
+  },
+  "description": "Module daemon-memory: every 15 min the trigger runs intake-act scan --json and fires only when a collector brought new items (no model call otherwise); the Daemon gets audio/video transcribed, then hands each item to main with its collector and trust level, and marks it seen.",
+  "displayName": "Daemon \u00b7 intake",
+  "enabled": false,
+  "name": "Daemon \u00b7 intake",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@intake.message.md",
+    "model": "{{model_primary}}",
+    "timeoutSeconds": 3600,
+    "toolsAllow": [
+      "exec",
+      "gbrain__remember",
+      "message",
+      "sessions_send",
+      "workboard_block",
+      "workboard_comment",
+      "workboard_create",
+      "workboard_list"
+    ]
+  },
+  "schedule": {
+    "kind": "every",
+    "everyMs": 900000
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "trigger": {
+    "script": "@intake.trigger.js"
+  },
+  "wakeMode": "now"
+}

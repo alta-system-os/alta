@@ -1,0 +1,226 @@
+# Reviewer (core) system agent definition, rendered from alta-system/engine agents/reviewer/ into
+# <owner>-reviewer at creation (schema: playbook modules/agent-repos.md). Placeholders: see README.md here.
+# Core agent (R-048): the display name is fixed, "Reviewer (core)"; it is not a persona the owner renames.
+id = "reviewer"
+display_name = "Reviewer (core)"
+emoji = "⚖️"
+owner = "{{owner_slug}}"
+domain = "reviewer"
+manifest_module = "agent-reviewer"
+workspace = "~/.openclaw/workspace-reviewer"
+template = "alta-system/engine@{{template_ref}}"  # system agent: template in Alta Engine
+
+[model]
+decision = "reviewer-model"            # owner decision-cache id for this choice
+primary = "{{model_primary}}"          # merge reviews and the daily review ({{OWNER_NAME}}'s Brain: anthropic/claude-opus-5-5)
+fallbacks = []
+# Weekly and monthly reviews carry their own payload model in their automation ({{model_long_review}}, fallback
+# {{model_primary}}); a run on the fallback starts its report with a WARNING line.
+
+[channel]
+kind = "telegram"
+session = "agent:reviewer:main"        # own topic in the owner's group; the topic id lives in openclaw.json
+
+[tools]
+# No write/edit/apply_patch: the tool policy cannot scope paths, so every file write goes through agents/reviewer/reviewer-act
+# (report, weekly inbox summary, one inbox line), which can write nothing else (its selftest proves it).
+# sessions_spawn + agents_wait: the review lane fans gate checks out to read-only checker subagents of this same agent
+# and collects them (REVIEWER.md section 2 "Two lanes", card 7823bfb3). Checkers inherit this policy; OpenClaw strips
+# message/sessions_send from them, the rest of their limits is a charter rule (REVIEWER.md section 5).
+allow = ["read", "exec", "sessions_send", "message", "sessions_spawn", "agents_wait", "workboard_list", "workboard_read",
+         "workboard_create", "workboard_comment", "workboard_block", "workboard_move"]
+deny = ["write", "edit", "apply_patch", "process", "browser", "computer", "automations", "gateway", "openclaw", "secrets",
+        "sessions_create", "skill_workshop", "gbrain__remember", "gbrain__forget",
+        "workboard_complete", "canvas", "nodes"]
+
+[tools.exec]                           # allowlist mode, ask = "off": anything else is denied, no prompt (unattended runs)
+# Applied with the exec approvals store (`openclaw approvals allowlist add --agent reviewer ...`), not openclaw.json.
+# An entry matches the resolved executable path; argPattern (ECMAScript, on argv without argv[0], joined by one
+# space) restricts arguments. No path-only entry for git or python3, so unmatched arguments are denied.
+mode = "allowlist"
+ask = "off"
+askFallback = "deny"                   # approvals floor (agents/EXEC-APPROVALS-FLOOR.md): mandatory install step
+
+[[tools.exec.allow]]                   # git, read-only subcommands, always with -C <repo>
+pattern = "/usr/bin/git"
+argPattern = '^-C \S+ (status|log|diff|show|rev-parse|merge-base|ls-files|ls-tree|cat-file|for-each-ref|shortlog|blame|worktree list|branch (--list|--merged|--no-merged|--show-current))( (?!.*--output)(?!.*--ext-diff).*)?$'   # no `grep`: `git grep -O<cmd>` runs a command (architect review); the read tool covers searching
+
+[[tools.exec.allow]]                   # the merge gate: --no-ff merge of the reviewed commit, abort, revert of a merge
+# The merge target is the full 40-hex SHA the Reviewer reviewed, never a branch name, so a commit pushed after the
+# review cannot ride in (card c1e3a431; merge 3dcbe6d carried cb2b9b4). First -m is fixed:
+#   Merge branch '<typed-branch>' (<text>; reviewed by Reviewer at <same 40-hex sha>)   (\2 = the merge target)
+# second -m is exactly "Agent: reviewer". <text> has no parentheses and no " -", so no option (-X, -s, --into...)
+# or a second -m can hide inside it once argv is joined by spaces; a bare extra ref token there would leave a
+# non-ref token ending in "reviewed by Reviewer at <sha>)", which git rejects before merging.
+# Multi-line literal string ('''): the pattern contains single quotes.
+# -C names the OS runtime checkout itself (no other repo); the engine checkout has its own entry below.
+pattern = "/usr/bin/git"
+argPattern = '''^-C {{os_repo}} (merge --no-ff ([0-9a-f]{40}) -m Merge branch '(build|maint|dissolve|arch|mirror|fleet)/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+' \((?:(?! -)[^()\n])+; reviewed by Reviewer at \2\) -m Agent: reviewer|merge --abort|revert --no-edit -m 1 [0-9a-f]{7,40})$'''
+
+[[tools.exec.allow]]                   # the same merge gate in the engine runtime checkout (engine flip plan 2026-11-27)
+# Identical form to the OS entry above, -C fixed to {{engine}}; the Reviewer merges reviewed engine SHAs into the
+# local engine main, which the links point at. Publishing (push, tag) stays main's (R-052): no push here.
+pattern = "/usr/bin/git"
+argPattern = '''^-C {{engine}} (merge --no-ff ([0-9a-f]{40}) -m Merge branch '(build|maint|dissolve|arch|mirror|fleet)/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+' \((?:(?! -)[^()\n])+; reviewed by Reviewer at \2\) -m Agent: reviewer|merge --abort|revert --no-edit -m 1 [0-9a-f]{7,40})$'''
+
+[[tools.exec.allow]]                   # the same merge gate in the alta-system/workflows checkout (2026-11-29)
+# Identical form to the OS entry above, -C fixed to {{workflows}} (~/alta_system/alta-system/workflows). Widened
+# under the owner's standing go of 2026-11-27 after the Reviewer's verdict on card 30381a0d (REVIEWER.md section 2).
+# Publishing (push, tag) stays main's (R-052): no push here.
+pattern = "/usr/bin/git"
+argPattern = '''^-C {{workflows}} (merge --no-ff ([0-9a-f]{40}) -m Merge branch '(build|maint|dissolve|arch|mirror|fleet)/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+' \((?:(?! -)[^()\n])+; reviewed by Reviewer at \2\) -m Agent: reviewer|merge --abort|revert --no-edit -m 1 [0-9a-f]{7,40})$'''
+
+[[tools.exec.allow]]                   # health check, runtime checkout or a branch worktree (read-only by design)
+pattern = "{{engine}}/scripts/checks/alta-os-check"
+[[tools.exec.allow]]
+pattern = "~/.local/bin/alta-os-check"
+[[tools.exec.allow]]
+pattern = "~/.local/share/worktrees/*/*/scripts/checks/alta-os-check"
+
+[[tools.exec.allow]]                   # its only write path: report, weekly summary, inbox line (validates its own args)
+pattern = "~/.local/bin/reviewer-act"
+
+[[tools.exec.allow]]                   # the same binary by its resolved path (allowlist matches the resolved executable)
+pattern = "{{engine}}/agents/reviewer/reviewer-act"
+
+[[tools.exec.allow]]                   # review input collector (refreshes mirrors and commits that refresh only)
+pattern = "~/.local/bin/reviewer-daily.sh"
+
+[[tools.exec.allow]]                   # resolved path of the link above
+pattern = "{{engine}}/agents/reviewer/reviewer-daily.sh"
+
+[[tools.exec.allow]]                   # selftests and read-only checks of scripts on main and on branches
+pattern = "~/.local/bin/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]                   # resolved paths of ~/.local/bin links into the OS repo (folder layout, R-038 point 13)
+pattern = "{{os_repo}}/agents/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]                   # resolved path of links into the engine
+pattern = "{{engine}}/agents/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "{{os_repo}}/scripts/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]                   # resolved path of links into the engine
+pattern = "{{engine}}/scripts/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "{{os_repo}}/tools/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "{{os_repo}}/views/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]                   # resolved path of links into the engine
+pattern = "{{engine}}/views/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "~/.local/share/worktrees/**/agents/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "~/.local/share/worktrees/**/scripts/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "~/.local/share/worktrees/**/tools/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "~/.local/share/worktrees/**/views/*"
+argPattern = '^(selftest|check|--help)$'
+
+[[tools.exec.allow]]                   # repo test scripts (no arguments)
+pattern = "~/.local/share/worktrees/**/tests/*.sh"
+argPattern = '^$'
+[[tools.exec.allow]]
+pattern = "~/.local/share/worktrees/**/scripts/*/*-selftest.sh"
+argPattern = '^$'
+[[tools.exec.allow]]                   # the workflows checkout's offline test run, no arguments (post-merge check)
+# tests/run.sh finds its repo from its own path (${0:A:h:h}), not the cwd, so the exact path plus no arguments is the
+# whole binding. Branch worktrees of that repo are already covered by the worktrees/**/tests/*.sh entry above.
+pattern = "{{workflows}}/tests/run.sh"
+argPattern = '^$'
+
+[[tools.exec.allow]]                   # privacy/secret scan of the workflows checkout's tracked tree (read-only)
+# agent-precommit.sh --scan-tree only lists and reads tracked files; the argument is fixed to that one checkout.
+pattern = "~/.local/bin/agent-precommit.sh"
+argPattern = '^--scan-tree {{workflows}}$'
+[[tools.exec.allow]]                   # resolved path of the link above
+pattern = "{{engine}}/scripts/checks/agent-precommit.sh"
+argPattern = '^--scan-tree {{workflows}}$'
+
+[[tools.exec.allow]]                   # used_by regeneration check (read-only)
+pattern = "python3"
+argPattern = '^-I \S+/scripts/checks/depmap\.py( --json)?$'
+
+[[tools.exec.allow]]                   # decision cache lookups (never writes)
+pattern = "~/.local/bin/decision-cache.py"
+argPattern = '^(lookup|due|check)( .*)?$'
+
+[[tools.exec.allow]]                   # resolved path of the link above
+pattern = "{{engine}}/scripts/run/decision-cache.py"
+argPattern = '^(lookup|due|check)( .*)?$'
+
+[[tools.exec.allow]]                   # agent repo checks (read-only)
+pattern = "~/.local/bin/agent-check.sh"
+
+[[tools.exec.allow]]                   # resolved path of the link above
+pattern = "{{engine}}/scripts/checks/agent-check.sh"
+
+[wake]
+automations = ["Reviewer · daily review", "Reviewer · weekly review", "Reviewer · monthly review"]
+on_card = "status review, or a 'REVIEW branch' line in inbox/questions.md (merge gate)"
+
+[watch]                                 # every holder has two watchers (rule R-043, views.yaml `holders`)
+function = "audit"                      # AUDIT = Metal (lifecycle.md §1)
+controller = "operator"                 # Fire controls Metal: checks each review ran, re-queues a missed one as a card
+mother = "reviewer-report-<date>.md"    # Earth feeds Metal: the morning briefing reads it and flags its absence
+watches = ["build", "reserve"]          # Metal controls Wood (merge gate); Metal feeds Water (pulse_fresh, ledgers)
+
+[link]
+files = ["SOUL.md", "IDENTITY.md", "AGENTS.md"]
+
+[instance]
+paths = ["memory/*"]                    # working notes: instance data, never committed
+
+# Hook points (R-053 amendment 2026-11-28, plan architect/plans/2026-11-28-core-agent-overlays-and-hooks.md).
+# The owner fills them in <core>/agents/reviewer/hooks.toml (+ addenda/, automations/); alta-bootstrap step 1 renders
+# this template plus the fillers into the workspace. A filler never removes template text, re-allows a denied tool,
+# changes the display name or resolves outside core: that is an Engine change.
+[hooks.charter-addendum]
+when = "render"
+kind = "addendum"
+target = "AGENTS.md"                   # block <!-- alta-engine:hook:charter-addendum BEGIN ref=... --> ... END
+max_lines = 80
+contract = 1
+doc = "Owner-specific rules appended to the agent's AGENTS.md (never replaces template text)."
+
+[hooks.extra-tools]
+when = "render"
+kind = "extend"
+field = "tools.allow"                  # merged into the Gateway entry (step 3); [tools].deny always wins
+contract = 1
+doc = "Extra tools allowed for this agent."
+
+[hooks.extra-exec]
+when = "render"
+kind = "extend"
+field = "tools.exec.allow"             # each entry resolves into the owner's core repo
+contract = 1
+doc = "Extra exec allowlist entries (owner hook commands in core)."
+
+[hooks.extra-automations]
+when = "render"
+kind = "extend"
+field = "automations"                  # agents/reviewer/automations/<slug>.json, declarationKey alta:agent-reviewer-owner:<slug>
+contract = 1
+doc = "Owner automations run by this agent (created disabled, never overwritten)."
+
+[hooks.pre-merge-checks]               # run time: reviewer-act premerge <branch> <sha>, before every merge
+when = "run"
+kind = "record"
+args = ["{branch}", "{sha}"]
+timeout_s = 120
+contract = 1
+doc = "Owner checks before a merge: OK/STATUS/ALERT/FAIL lines; a FAIL line stops the merge."
+
+[placeholders]
+branch = { pattern = '^(build|maint|dissolve|arch|mirror|fleet)/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+$' }
+sha = { pattern = '^[0-9a-f]{40}$' }

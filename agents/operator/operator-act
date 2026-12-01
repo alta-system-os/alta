@@ -1,0 +1,960 @@
+#!/usr/bin/env python3
+"""operator-act <action> [target] [--dry-run] [--json]   (module agent-operator: the Operator's only hands)
+
+The Operator agent (RUN owner, Fire) changes nothing except through this script. Each subcommand is one runbook action
+with a fixed target pattern; anything else is refused. Deterministic, stdlib only, no model call, no secrets read.
+
+Read-only
+  status [--checks] [--json]        pulse status.json (age, exit, anomalies), idle readings, holds; --checks adds
+                                    `alta-os-check --live --quiet` (FAIL lines only)
+  anomalies [--json]                current pulse anomalies mapped to runbooks: KIND target runbook. While the pulse
+                                    reports the Operator over its activity budget (status.json escalation.budget.over,
+                                    module lifecycle), no anomaly is marked new (`suppressed` in --json, a SKIP line in
+                                    text), so the wake trigger does not fire; main holds the incidents meanwhile
+  probe gateway|tailnet             one health probe -> OK / DOWN line
+  launchagent-status <label>        installed, loaded, pid, last exit of one <prefix>* LaunchAgent
+  audit-check [--json]              which AUDIT reviews (Reviewer daily, weekly, monthly) are missed now (runbook audit-run-missed)
+  attempts [--json]                 repair attempts in the last 24 h per (action, target)
+  check                             read-only module check (config parses, state dir, dependencies resolve)
+  selftest                          offline unit tests
+
+Acting (each takes --dry-run; each is logged; the 4th attempt on the same action+target within 24 h is refused: ESCALATE)
+  launchagent-kickstart <label>     `launchctl kickstart gui/<uid>/<label>`: only an installed AND loaded <prefix>* agent;
+                                    never -k, bootout, unload or load
+  hold-builds [reason]              write the build hold marker (<state>/holds/builds.json). The marker is written
+                                    but not yet read by any consumer: it takes effect once `alta-protocol tick` and
+                                    task-dispatch.py read it; until then the Alta Protocol RAM start gate is the guard
+  release-builds                    remove the build hold marker written by the Operator
+  brake                             firm R-016 brake: SIGSTOP the Alta Protocol local-llm runner jobs (with the
+                                    .stopped marker, so `alta-protocol tick` resumes them when idle) + unload Ollama models
+  requeue-card <job-id>             one Workboard card "Rerun <automation name>" for the job's agent, idempotent per job
+                                    and day; only an enabled job whose last run failed, or a never-run job whose
+                                    nextRunAtMs is overdue; R-042: a job that reaches a third party is created blocked
+  audit-missed <daily|weekly|monthly> [--date YYYY-MM-DD]
+                                    re-queue a missed AUDIT review as one Workboard card for the reviewer agent,
+                                    idempotent per review and date; refuses when the review is not missed
+
+Markers: OK, DRY, DONE, SKIP, REFUSE, ESCALATE, FAIL. Exit: 0 done/ok/skip, 1 failure, 2 refused or usage, 3 escalate.
+
+Alta Engine code: no owner values here. Optional config ~/.config/alta/lifecycle.json (or $ALTA_LIFECYCLE_CONFIG), key
+"operator" (defaults in DEFAULTS below: owner wait label, LaunchAgent prefix, review automation names, report path,
+third-party keywords, Alta Protocol run dir). State: $ALTA_LIFECYCLE_DIR or ~/.local/share/lifecycle (status.json is
+written by pulse.py; this script writes only operator/actions.jsonl and holds/builds.json there).
+Card text never carries raw error strings (they can hold account names): only the reason class.
+"""
+import json, os, re, signal, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+LIFE = os.environ.get("ALTA_LIFECYCLE_DIR") or os.path.join(HOME, ".local/share/lifecycle")
+CONFIG_PATH = os.environ.get("ALTA_LIFECYCLE_CONFIG") or os.path.join(HOME, ".config/alta/lifecycle.json")
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+ENV = dict(os.environ, PATH=f"{HOME}/.local/bin:{HOME}/.openclaw/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+DEFAULTS = {
+    "launchagent_prefix": "ai.altasystem.",
+    "owner_wait_label": "wait:owner",
+    "max_attempts_24h": 3,
+    "status_stale_min": 70,
+    "alta_protocol_run_dir": "~/.local/share/alta-protocol/run",
+    "ollama_host": "127.0.0.1:11434",
+    "third_party_keywords": ["whatsapp", "email", "e-mail", "gmail", "sms", "send to", "post to", "publish", "tweet",
+                             "linkedin", "instagram", "facebook", "client", "customer", "deploy"],
+    "third_party_jobs": [],
+    "requeue_labels": ["src:operator"],
+    "audit": {
+        "agent": "reviewer",
+        "module": "agent-reviewer",
+        "grace_min": 60,
+        "report_dir": "~/.openclaw/workspace/memory",
+        "reviews": {
+            "daily": {"automation": "Reviewer · daily review", "due": "23:15", "report": "reviewer-report-{date}.md"},
+            "weekly": {"automation": "Reviewer · weekly review", "due": "sun 20:00", "report": None},
+            "monthly": {"automation": "Reviewer · monthly review", "due": "1st 20:00", "report": None},
+        },
+    },
+}
+LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+JOB_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{3,63}$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+REASON_RE = re.compile(r"[^A-Za-z0-9 .,:;()/_-]")
+ACTING = {"launchagent-kickstart", "hold-builds", "release-builds", "brake", "requeue-card", "audit-missed"}
+KINDS = {  # pulse anomaly prefix -> (runbook kind, runbook file)
+    "ram-low": ("ram_low", "ram-pressure"), "heavy-overlap": ("heavy_overlap", "ram-pressure"),
+    "launchagent": ("launchagent_down", "launchagent-down"), "gateway-down": ("gateway_unhealthy", "gateway-or-tailnet"),
+    "tailnet": ("tailnet_down", "gateway-or-tailnet"), "automation-failing": ("automation_failed", "automation-failed"),
+    "automation-overdue": ("automation_failed", "automation-failed"), "check-fail": ("check_fail", "module-check-fail"),
+    "audit-missed": ("audit_missed", "audit-run-missed"), "dispatcher-stale": ("dispatcher_stale", None),
+    "disk-low": ("disk_low", None), "idle-unreadable": ("probe_failed", None),
+    "automations-unreadable": ("probe_failed", None), "operator-run-missing": ("operator_run_missing", None),
+    "operator-over-budget": ("operator_over_budget", None),
+}
+
+
+# ---------- helpers ----------
+def merge(base, over):
+    out = dict(base)
+    for k, v in (over or {}).items():
+        out[k] = merge(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+    return out
+
+
+def cfg(path=None):
+    try:
+        c = (json.load(open(path or CONFIG_PATH)) or {}).get("operator") or {}
+    except (OSError, ValueError):
+        c = {}
+    return merge(DEFAULTS, c)
+
+
+def xp(p):
+    return os.path.expanduser(p) if p else p
+
+
+def run(cmd, timeout=20):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=ENV)
+        return r.returncode, r.stdout, r.stderr
+    except FileNotFoundError:
+        return 127, "", "not-found"
+    except subprocess.TimeoutExpired:
+        return 124, "", "timeout"
+
+
+def js(out):
+    if not out or "{" not in out:
+        return None
+    try:
+        return json.loads(out[out.index("{"):])
+    except ValueError:
+        return None
+
+
+def say(marker, text, data=None, as_json=False):
+    if as_json:
+        print(json.dumps(dict({"marker": marker, "text": text}, **(data or {})), ensure_ascii=False))
+    else:
+        print(f"{marker} {text}")
+
+
+def gdir():
+    return os.path.join(LIFE, "operator")
+
+
+def ledger_path():
+    return os.path.join(gdir(), "actions.jsonl")
+
+
+def log_action(action, target, result, dry, extra=None, now_s=None):
+    if dry:
+        return
+    os.makedirs(gdir(), exist_ok=True)
+    rec = dict({"ts_s": int(now_s or time.time()), "action": action, "target": target, "result": result}, **(extra or {}))
+    with open(ledger_path(), "a") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+def attempts(action, target, now_s=None, path=None):
+    now_s = now_s or time.time()
+    n = 0
+    try:
+        for line in open(path or ledger_path()):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("action") == action and r.get("target") == target and now_s - r.get("ts_s", 0) < 86400 \
+                    and r.get("result") in ("done", "fail"):
+                n += 1
+    except OSError:
+        pass
+    return n
+
+
+def gate(c, action, target, now_s=None, path=None):
+    """None when allowed; else the ESCALATE text (attempt cap of the runbooks, rule: 3 in 24 h)."""
+    n = attempts(action, target, now_s, path)
+    if n >= c["max_attempts_24h"]:
+        return f"{action} {target}: {n} attempts in 24 h (max {c['max_attempts_24h']}); stop repairing, escalate"
+    return None
+
+
+def clean_reason(text, n=80):
+    return REASON_RE.sub("", (text or "").strip())[:n] or "unspecified"
+
+
+def load_status():
+    try:
+        return json.load(open(os.path.join(LIFE, "status.json")))
+    except (OSError, ValueError):
+        return None
+
+
+def automations_list():
+    code, out, _ = run(["openclaw", "automations", "list", "--json"], 30)
+    d = js(out) if code == 0 else None
+    return None if d is None else (d.get("jobs") or [])
+
+
+def workboard_cards():
+    code, out, _ = run(["openclaw", "workboard", "list", "--json", "--include-archived"], 30)
+    d = js(out) if code == 0 else None
+    if d is None:
+        return None
+    return d.get("cards") if isinstance(d, dict) else d
+
+
+def classify(err):
+    """Reason class of a failed run (runbook automation-failed): quota, account, network, timeout, other."""
+    e = (err or "").lower()
+    if not e:
+        return "other"
+    if re.search(r"quota|rate.?limit|usage limit|weekly limit|429|too many requests|credit", e):
+        return "quota"
+    if re.search(r"inference account|no recorded .*account|auth|unauthori[sz]ed|401|403|api key|credential|login", e):
+        return "account"
+    if re.search(r"timed? ?out|timeout|deadline", e):
+        return "timeout"
+    if re.search(r"network|enotfound|econnrefused|econnreset|dns|unreachable|offline|socket|fetch failed", e):
+        return "network"
+    return "other"
+
+
+def third_party(job, c):
+    if job.get("id") in c["third_party_jobs"] or job.get("name") in c["third_party_jobs"]:
+        return True
+    p = job.get("payload") or {}
+    blob = " ".join(str(x) for x in (job.get("name"), job.get("description"), p.get("message"), p.get("text"))
+                    if x).lower()
+    return any(k in blob for k in c["third_party_keywords"])
+
+
+def find_card(cards, key):
+    for card in cards or []:
+        if f"operator-key: {key}" in (card.get("notes") or ""):
+            return card
+    return None
+
+
+def create_card(title, agent, labels, notes, priority, status, dry):
+    cmd = ["openclaw", "workboard", "create", "--json", "--agent", agent, "--labels", ",".join(labels),
+           "--notes", notes, "--priority", priority, "--status", status, title]
+    if dry:
+        return 0, {"dry_run_cmd": cmd[:2] + ["create", "..."]}
+    code, out, err = run(cmd, 30)
+    d = js(out) or {}
+    return code, d.get("card") or d
+
+
+# ---------- read-only ----------
+def map_anomaly(a):
+    prefix = a.split("(", 1)[0]
+    target = a[len(prefix) + 1:-1] if "(" in a and a.endswith(")") else ""
+    for k, (kind, rb) in KINDS.items():
+        if prefix == k or prefix.startswith(k + "-") or (k == "tailnet" and prefix.startswith("tailnet-")):
+            if k == "launchagent" and ":" in target:
+                target = target.split(":", 1)[0]
+            if k == "tailnet":
+                target = prefix[len("tailnet-"):]
+            return {"anomaly": a, "kind": kind, "target": target, "runbook": rb}
+    return {"anomaly": a, "kind": "unknown", "target": target, "runbook": None}
+
+
+def over_budget(st):
+    """The pulse's Operator activity budget when it is over (status.json escalation.budget), else None."""
+    b = ((st or {}).get("escalation") or {}).get("budget") or {}
+    return b if b.get("over") is True else None
+
+
+def cmd_anomalies(args):
+    st = load_status()
+    if not st:
+        say("FAIL", "no status.json (pulse not running?)", as_json="--json" in args)
+        return 1
+    rows = [map_anomaly(a) for a in st.get("anomalies") or []]
+    budget = over_budget(st)
+    new = set() if budget else set(st.get("new_anomalies") or [])
+    if "--json" in args:
+        out = {"ts": st.get("ts"), "anomalies": [dict(r, new=r["anomaly"] in new) for r in rows]}
+        if budget:
+            out["suppressed"] = {"reason": "operator-over-budget", "budget": budget}
+        print(json.dumps(out, ensure_ascii=False))
+        return 0
+    if budget:
+        say("SKIP", f"Operator over its activity budget ({budget.get('count')}/{budget.get('max')} wakes in 24 h): "
+                    "no anomaly marked new, main holds the incidents")
+    if not rows:
+        say("OK", f"no anomaly in the last pulse ({st.get('ts')})")
+    for r in rows:
+        print(f"{r['kind'].upper()} {r['target'] or '-'} runbook={r['runbook'] or 'none'}"
+              f"{' new' if r['anomaly'] in new else ''}")
+    return 0
+
+
+def holds():
+    p = os.path.join(LIFE, "holds", "builds.json")
+    try:
+        return json.load(open(p))
+    except (OSError, ValueError):
+        return None
+
+
+def cmd_status(args, c):
+    as_json = "--json" in args
+    st = load_status()
+    out = {"pulse": None, "idle": None, "hold_builds": holds(), "checks": None}
+    if st:
+        age = int(time.time() - (st.get("ts_s") or 0))
+        out["pulse"] = {"ts": st.get("ts"), "age_min": age // 60, "exit": st.get("exit"),
+                        "stale": age > c["status_stale_min"] * 60, "anomalies": st.get("anomalies") or [],
+                        "new_anomalies": st.get("new_anomalies") or [], "warnings": st.get("warnings") or [],
+                        "budget": (st.get("escalation") or {}).get("budget")}
+    code, o, _ = run(["alta-protocol", "idle", "--json"], 15)
+    i = js(o) or {}
+    if i:
+        out["idle"] = {k: i.get(k) for k in ("idle", "reasons", "mem_free_pct", "heavy", "night")}
+    if "--checks" in args:
+        code, o, _ = run(["alta-os-check", "--live", "--quiet"], 300)
+        out["checks"] = {"exit": code, "fail": [l for l in (o or "").splitlines() if l.startswith("FAIL")][:30]}
+    if as_json:
+        print(json.dumps(out, ensure_ascii=False))
+        return 0
+    p = out["pulse"]
+    if p:
+        say("OK" if not p["stale"] and p["exit"] == 0 else "WARN",
+            f"pulse {p['ts']} age {p['age_min']} min exit {p['exit']} anomalies {len(p['anomalies'])}"
+            f" new {len(p['new_anomalies'])}")
+        for a in p["anomalies"]:
+            print(f"ANOMALY {a}")
+        b = p["budget"]
+        if b:
+            print(f"BUDGET wakes {b.get('count')}/{b.get('max')} tokens {b.get('tokens')}/{b.get('max_tokens') or '-'}"
+                  f" in {b.get('window_h')} h{' OVER' if b.get('over') else ''}")
+    else:
+        say("WARN", "pulse: no status.json")
+    if out["idle"]:
+        x = out["idle"]
+        print(f"IDLE idle={x['idle']} mem_free={x['mem_free_pct']}% heavy={','.join(x['heavy'] or []) or '-'}"
+              f" reasons={','.join(x['reasons'] or []) or '-'}")
+    else:
+        print("WARN idle readings unavailable")
+    print(f"HOLD builds={'on since ' + str(out['hold_builds'].get('since')) if out['hold_builds'] else 'off'}")
+    if out["checks"] is not None:
+        print(f"CHECKS exit {out['checks']['exit']} fail {len(out['checks']['fail'])}")
+        for l in out["checks"]["fail"]:
+            print(l)
+    return 0
+
+
+def cmd_probe(args):
+    what = args[0] if args else ""
+    if what == "gateway":
+        code, out, _ = run(["openclaw", "gateway", "health", "--json"], 20)
+        ok = bool((js(out) or {}).get("ok"))
+        say("OK" if ok else "DOWN", f"gateway health exit {code}")
+        return 0
+    if what == "tailnet":
+        code, out, _ = run(["tailscale", "status", "--json"], 15)
+        d = js(out) or {}
+        state = d.get("BackendState") or ("not-found" if code == 127 else f"exit-{code}")
+        say("OK" if state == "Running" else "DOWN", f"tailnet {state}")
+        return 0
+    say("REFUSE", "probe target must be gateway or tailnet")
+    return 2
+
+
+def la_state(label, c):
+    if not (LABEL_RE.match(label or "") and label.startswith(c["launchagent_prefix"])):
+        return None
+    plist = os.path.join(HOME, "Library/LaunchAgents", label + ".plist")
+    code, out, _ = run(["/bin/launchctl", "list"], 10)
+    st = {"label": label, "installed": os.path.exists(plist), "loaded": False, "pid": None, "last_exit": None}
+    for line in (out or "").splitlines()[1:]:
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[2] == label:
+            st.update(loaded=True, pid=None if parts[0] == "-" else parts[0], last_exit=parts[1])
+    return st
+
+
+def cmd_la_status(args, c):
+    st = la_state(args[0] if args else "", c)
+    if st is None:
+        say("REFUSE", f"label must match {c['launchagent_prefix']}<name>")
+        return 2
+    say("OK" if st["loaded"] and (st["pid"] or st["last_exit"] in ("0", "-")) else "DOWN",
+        f"{st['label']} installed={st['installed']} loaded={st['loaded']} pid={st['pid'] or '-'}"
+        f" last_exit={st['last_exit'] or '-'}")
+    return 0
+
+
+def due_time(kind, spec, date_s):
+    """Due epoch for a review of `kind` on date `date_s`, or None when that date is not a due date."""
+    tm = time.strptime(date_s, "%Y-%m-%d")
+    hhmm = spec.split()[-1]
+    if kind == "weekly" and tm.tm_wday != 6:
+        return None
+    if kind == "monthly" and tm.tm_mday != 1:
+        return None
+    return time.mktime(time.strptime(f"{date_s} {hhmm}", "%Y-%m-%d %H:%M"))
+
+
+def last_due_date(kind, spec, now_s):
+    for back in range(0, 32):
+        d = time.strftime("%Y-%m-%d", time.localtime(now_s - back * 86400))
+        t = due_time(kind, spec, d)
+        if t is not None and t <= now_s:
+            return d, t
+    return None, None
+
+
+def audit_state(kind, c, now_s, jobs, date_s=None):
+    a = c["audit"]
+    r = a["reviews"].get(kind)
+    if r is None:
+        return None
+    if date_s:
+        due = due_time(kind, r["due"], date_s)
+    else:
+        date_s, due = last_due_date(kind, r["due"], now_s)
+    res = {"kind": kind, "date": date_s, "due_s": due, "missed": False, "reason": None, "job_id": None,
+           "class": None, "report": None}
+    if due is None:
+        res["reason"] = "not-a-due-date"
+        return res
+    job = next((j for j in jobs or [] if j.get("name") == r["automation"]), None)
+    st = (job or {}).get("state") or {}
+    res["job_id"] = (job or {}).get("id")
+    if job is not None and (job.get("createdAtMs") or 0) / 1000 > due:
+        res["reason"] = "created-after-due"
+        return res
+    if r.get("report"):
+        res["report"] = os.path.join(xp(a["report_dir"]), r["report"].format(date=date_s))
+        if os.path.exists(res["report"]):
+            res["reason"] = "report-present"
+            return res
+    ran = (st.get("lastRunAtMs") or 0) / 1000 >= due and (st.get("lastRunStatus") or st.get("lastStatus")) == "ok"
+    if ran and not r.get("report"):
+        res["reason"] = "run-ok"
+        return res
+    if st.get("runningAtMs"):
+        res["reason"] = "run-in-progress"
+        return res
+    if now_s < due + a["grace_min"] * 60:
+        res["reason"] = "within-grace"
+        return res
+    res["missed"] = True
+    failed = (st.get("lastRunAtMs") or 0) / 1000 >= due and (st.get("lastRunStatus") or st.get("lastStatus")) == "error"
+    res["reason"] = "run-failed" if failed else ("no-automation" if job is None else "no-run")
+    res["class"] = classify(st.get("lastError")) if failed else ("other" if job is None else "no-run")
+    return res
+
+
+def cmd_audit_check(args, c, now_s=None, jobs=None):
+    now_s = now_s or time.time()
+    jobs = automations_list() if jobs is None else jobs
+    if jobs is None:
+        say("FAIL", "automations list unreadable")
+        return 1
+    rows = [audit_state(k, c, now_s, jobs) for k in c["audit"]["reviews"]]
+    if "--json" in args:
+        print(json.dumps({"reviews": rows}, ensure_ascii=False))
+        return 0
+    for r in rows:
+        say("MISSED" if r["missed"] else "OK", f"{r['kind']} {r['date']} {r['reason']}"
+            + (f" class={r['class']}" if r["missed"] else ""))
+    return 0
+
+
+def cmd_attempts(args, c):
+    now_s = time.time()
+    seen = {}
+    try:
+        for line in open(ledger_path()):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if now_s - r.get("ts_s", 0) < 86400 and r.get("result") in ("done", "fail"):
+                k = (r.get("action"), r.get("target"))
+                seen[k] = seen.get(k, 0) + 1
+    except OSError:
+        pass
+    if "--json" in args:
+        print(json.dumps([{"action": a, "target": t, "n": n} for (a, t), n in seen.items()]))
+        return 0
+    if not seen:
+        say("OK", "no repair attempt in 24 h")
+    for (a, t), n in sorted(seen.items()):
+        print(f"{'ESCALATE' if n >= c['max_attempts_24h'] else 'ATTEMPTS'} {a} {t} n={n}")
+    return 0
+
+
+# ---------- acting ----------
+def act_kickstart(args, c, dry):
+    label = args[0] if args else ""
+    st = la_state(label, c)
+    if st is None:
+        say("REFUSE", f"label must match {c['launchagent_prefix']}<name>")
+        return 2
+    if not st["installed"] or not st["loaded"]:
+        say("REFUSE", f"{label} installed={st['installed']} loaded={st['loaded']}: kickstart only restarts an installed,"
+                      " loaded agent (loading is not a Operator action)")
+        return 2
+    esc = gate(c, "launchagent-kickstart", label)
+    if esc:
+        say("ESCALATE", esc)
+        return 3
+    cmd = ["/bin/launchctl", "kickstart", f"gui/{os.getuid()}/{label}"]
+    if dry:
+        say("DRY", " ".join(cmd))
+        return 0
+    code, _, err = run(cmd, 30)
+    log_action("launchagent-kickstart", label, "done" if code == 0 else "fail", dry, {"exit": code})
+    say("DONE" if code == 0 else "FAIL", f"kickstart {label} exit {code}")
+    return 0 if code == 0 else 1
+
+
+def act_hold(args, c, dry, release=False):
+    p = os.path.join(LIFE, "holds", "builds.json")
+    cur = holds()
+    if release:
+        if not cur:
+            say("SKIP", "no build hold")
+            return 0
+        if cur.get("by") != "operator":
+            say("REFUSE", f"build hold set by {cur.get('by')!r}, not by the Operator")
+            return 2
+        if dry:
+            say("DRY", f"remove {p}")
+            return 0
+        os.remove(p)
+        log_action("release-builds", "builds", "done", dry)
+        say("DONE", "build hold released")
+        return 0
+    reason = clean_reason(" ".join(args))
+    if cur:
+        say("SKIP", f"build hold already on since {cur.get('since')} by {cur.get('by')}")
+        return 0
+    esc = gate(c, "hold-builds", "builds")
+    if esc:
+        say("ESCALATE", esc)
+        return 3
+    rec = {"by": "operator", "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "since_s": int(time.time()),
+           "reason": reason}
+    if dry:
+        say("DRY", f"write {p} {json.dumps(rec)}")
+        return 0
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(rec, f)
+    os.replace(tmp, p)
+    log_action("hold-builds", "builds", "done", dry, {"reason": reason})
+    say("DONE", f"build hold on ({reason})")
+    return 0
+
+
+def local_llm_jobs(run_dir):
+    out = []
+    if not os.path.isdir(run_dir):
+        return out
+    for f in sorted(os.listdir(run_dir)):
+        if not f.endswith(".pid"):
+            continue
+        p = os.path.join(run_dir, f)
+        try:
+            pid, runner, *_ = open(p).read().split()
+            pid = int(pid)
+        except (OSError, ValueError):
+            continue
+        if runner != "local-llm":
+            continue
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            continue
+        except PermissionError:
+            pass
+        out.append({"file": p, "pid": pid, "name": f[:-4], "stopped": os.path.exists(p + ".stopped")})
+    return out
+
+
+def ollama_models(host):
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://{host}/api/ps", timeout=3) as r:
+            return [m.get("name") for m in json.load(r).get("models", []) if m.get("name")]
+    except Exception:
+        return None
+
+
+def ollama_unload(host, name):
+    import urllib.request
+    req = urllib.request.Request(f"http://{host}/api/generate", method="POST",
+                                 data=json.dumps({"model": name, "keep_alive": 0}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            r.read()
+        return True
+    except Exception:
+        return False
+
+
+def act_brake(args, c, dry):
+    esc = gate(c, "brake", "local")
+    if esc:
+        say("ESCALATE", esc)
+        return 3
+    jobs = [j for j in local_llm_jobs(xp(c["alta_protocol_run_dir"])) if not j["stopped"]]
+    host = c["ollama_host"]
+    if not re.match(r"^(127\.0\.0\.1|localhost|\[::1\]):\d{2,5}$", host):
+        say("REFUSE", "ollama_host must be a loopback address")
+        return 2
+    models = ollama_models(host)
+    if dry:
+        for j in jobs:
+            say("DRY", f"SIGSTOP pgid {j['pid']} ({j['name']}) + {j['file']}.stopped")
+        say("DRY", f"unload ollama models: {', '.join(models) if models else 'none' if models is not None else 'ollama not answering'}")
+        return 0
+    paused, unloaded, fails = [], [], 0
+    for j in jobs:
+        try:
+            os.killpg(j["pid"], signal.SIGSTOP)
+            with open(j["file"] + ".stopped", "w") as f:
+                f.write(time.strftime("%Y-%m-%dT%H:%M:%S%z") + " operator-brake\n")
+            paused.append(j["name"])
+        except OSError:
+            fails += 1
+    for m in models or []:
+        if ollama_unload(host, m):
+            unloaded.append(m)
+        else:
+            fails += 1
+    log_action("brake", "local", "fail" if fails else "done", dry,
+               {"paused": paused, "unloaded": len(unloaded), "fails": fails})
+    say("FAIL" if fails else "DONE", f"brake: paused {len(paused)} local job(s) {','.join(paused) or '-'};"
+        f" unloaded {len(unloaded)} model(s); failures {fails} (alta-protocol tick resumes paused jobs when idle)")
+    return 1 if fails else 0
+
+
+def requeue(c, dry, key, title, agent, labels, priority, notes, blocked, cards):
+    if cards is None:
+        say("FAIL", "workboard list unreadable (idempotency cannot be checked; nothing created)")
+        return 1, None
+    found = find_card(cards, key)
+    if found:
+        say("SKIP", f"card already exists for {key}: {found.get('id')} ({found.get('status')})")
+        return 0, found
+    status = "blocked" if blocked else "todo"
+    if blocked:
+        labels = labels + [c["owner_wait_label"]]
+    code, card = create_card(title, agent, labels, notes + f"\noperator-key: {key}", priority, status, dry)
+    if dry:
+        say("DRY", f"create card {title!r} agent={agent} status={status} priority={priority} labels={','.join(labels)}")
+        return 0, None
+    if code != 0 or not (card or {}).get("id"):
+        say("FAIL", f"workboard create exit {code}")
+        return 1, None
+    say("DONE", f"card {card['id']} {title!r} status={status}")
+    return 0, card
+
+
+def act_requeue_card(args, c, dry, jobs=None, cards=None, now_s=None):
+    job_id = args[0] if args else ""
+    if not JOB_RE.match(job_id):
+        say("REFUSE", "job id must be an automation id")
+        return 2
+    jobs = automations_list() if jobs is None else jobs
+    job = next((j for j in jobs or [] if j.get("id") == job_id), None)
+    if job is None:
+        say("REFUSE" if jobs is not None else "FAIL", f"automation {job_id} not found")
+        return 2 if jobs is not None else 1
+    st = job.get("state") or {}
+    if job.get("enabled") is not True:
+        say("REFUSE", f"automation {job_id} is disabled: nothing to re-queue")
+        return 2
+    last = st.get("lastRunStatus") or st.get("lastStatus")
+    failed = bool(st.get("consecutiveErrors")) or last == "error"
+    if not failed and last is None:  # never run: only when its next run is already overdue
+        nxt = st.get("nextRunAtMs") or job.get("nextRunAtMs")
+        if not nxt or nxt / 1000 >= (now_s or time.time()):
+            say("REFUSE", f"automation {job_id} never ran and is not overdue: nothing to re-queue")
+            return 2
+    elif not failed:
+        say("REFUSE", f"automation {job_id} last run is {last}: nothing to re-queue")
+        return 2
+    esc = gate(c, "requeue-card", job_id, now_s)
+    if esc:
+        say("ESCALATE", esc)
+        return 3
+    day = time.strftime("%Y-%m-%d", time.localtime(now_s or time.time()))
+    cls = classify(st.get("lastError"))
+    agent = job.get("effectiveAgentId") or job.get("agentId") or "main"
+    blocked = third_party(job, c)
+    name = clean_reason(job.get("name"), 80)
+    notes = (f"Source: operator-act requeue-card (runbook automation-failed), {day}. Automation {job_id} \"{name}\";"
+             f" last run failed, reason class {cls}, consecutive errors {st.get('consecutiveErrors', 0)}."
+             f" Rerun its prompt once{' after the quota reset' if cls == 'quota' else ''}; do not edit the automation."
+             + (" R-042: this job reaches a third party, so it waits for the owner." if blocked else ""))
+    cards = workboard_cards() if cards is None and not dry else cards
+    code, _ = requeue(c, dry, f"requeue:{job_id}:{day}", f"Rerun {name}", agent,
+                      list(c["requeue_labels"]) + [f"reason:{cls}"], "high", notes, blocked,
+                      cards if cards is not None else ([] if dry else None))
+    log_action("requeue-card", job_id, "done" if code == 0 else "fail", dry, {"class": cls, "blocked": blocked})
+    return code
+
+
+def act_audit_missed(args, c, dry, jobs=None, cards=None, now_s=None):
+    kind = args[0] if args else ""
+    if kind not in c["audit"]["reviews"]:
+        say("REFUSE", "kind must be one of " + ", ".join(c["audit"]["reviews"]))
+        return 2
+    date_s = None
+    if "--date" in args:
+        i = args.index("--date")
+        date_s = args[i + 1] if i + 1 < len(args) else ""
+        if not DATE_RE.match(date_s):
+            say("REFUSE", "--date must be YYYY-MM-DD")
+            return 2
+    now_s = now_s or time.time()
+    jobs = automations_list() if jobs is None else jobs
+    if jobs is None:
+        say("FAIL", "automations list unreadable")
+        return 1
+    s = audit_state(kind, c, now_s, jobs, date_s)
+    if not s["missed"]:
+        say("REFUSE" if s["reason"] in ("not-a-due-date",) else "SKIP", f"{kind} review {s['date']}: {s['reason']}")
+        return 2 if s["reason"] == "not-a-due-date" else 0
+    target = f"{kind}:{s['date']}"
+    esc = gate(c, "audit-missed", target, now_s)
+    if esc:
+        say("ESCALATE", esc)
+        return 3
+    a = c["audit"]
+    notes = (f"Source: operator-act audit-missed (runbook audit-run-missed, rule R-043: Fire controls Metal). The"
+             f" Reviewer {kind} review due {time.strftime('%Y-%m-%d %H:%M', time.localtime(s['due_s']))} did not"
+             f" complete: {s['reason']}, reason class {s['class']}. Automation {s['job_id'] or 'not found'}."
+             f" Rerun the review once{' after the quota reset' if s['class'] == 'quota' else ''}; the report notes"
+             f" that it is a late rerun. The Operator never runs the review itself.")
+    cards = workboard_cards() if cards is None and not dry else cards
+    code, _ = requeue(c, dry, f"audit:{kind}:{s['date']}", f"Rerun Reviewer {kind} review {s['date']}", a["agent"],
+                      list(c["requeue_labels"]) + [f"module:{a['module']}", f"reason:{s['class']}"], "high", notes,
+                      False, cards if cards is not None else ([] if dry else None))
+    log_action("audit-missed", target, "done" if code == 0 else "fail", dry, {"class": s["class"]})
+    return code
+
+
+# ---------- check / selftest ----------
+def cmd_check():
+    fails = []
+    try:
+        c = cfg()
+    except Exception as e:
+        print(f"FAIL operator config: {e.__class__.__name__}")
+        return 1
+    if os.path.exists(CONFIG_PATH):
+        try:
+            json.load(open(CONFIG_PATH))
+        except ValueError:
+            fails.append("config is not valid JSON")
+    for k in ("daily", "weekly", "monthly"):
+        r = c["audit"]["reviews"].get(k)
+        if r and not re.match(r"^(\S+ )?\d{2}:\d{2}$", r.get("due", "")):
+            fails.append(f"audit.{k}.due malformed")
+    if not c["launchagent_prefix"].endswith("."):
+        fails.append("launchagent_prefix must end with '.'")
+    for f in fails:
+        print("FAIL operator " + f)
+    if fails:
+        return 1
+    st = load_status()
+    if c["owner_wait_label"] == DEFAULTS["owner_wait_label"]:
+        print(f"WARN operator owner_wait_label is the default {DEFAULTS['owner_wait_label']!r}: set operator.owner_wait_label"
+              f" in {CONFIG_PATH}")
+    hold = holds()
+    print(f"OK operator-act config ok; pulse status {'present' if st else 'absent'}; build hold {'on' if hold else 'off'};"
+          f" attempts ledger {'present' if os.path.exists(ledger_path()) else 'absent'}")
+    return 0
+
+
+def selftest():
+    import tempfile, io, contextlib
+    global LIFE
+    fails = []
+
+    def expect(n, got, want):
+        if got != want:
+            fails.append(f"{n}: got {got!r} want {want!r}")
+
+    c = merge(DEFAULTS, {"owner_wait_label": "wait:x"})
+    expect("merge nested", c["audit"]["grace_min"], 60)
+    expect("merge override", c["owner_wait_label"], "wait:x")
+    expect("class quota", classify("You hit the Claude weekly limit"), "quota")
+    expect("class account", classify("Automation has no recorded inference account. user@x"), "account")
+    expect("class timeout", classify("Run timed out after 600s"), "timeout")
+    expect("class network", classify("fetch failed ENOTFOUND"), "network")
+    expect("class other", classify("boom"), "other")
+    expect("map ram", map_anomaly("ram-low(12%)")["kind"], "ram_low")
+    expect("map la", map_anomaly("launchagent(ai.altasystem.pulse:exit-1)")["target"], "ai.altasystem.pulse")
+    expect("map tail", map_anomaly("tailnet-Stopped")["kind"], "tailnet_down")
+    expect("map auto", map_anomaly("automation-failing(Morning X)")["runbook"], "automation-failed")
+    expect("map unknown", map_anomaly("weird")["runbook"], None)
+    expect("third party kw", third_party({"name": "Send WhatsApp digest"}, c), True)
+    expect("third party no", third_party({"name": "Reviewer · daily review"}, c), False)
+    expect("label ok", bool(LABEL_RE.match("ai.altasystem.pulse")), True)
+    expect("label bad", bool(LABEL_RE.match("ai.x; rm -rf /")), False)
+    expect("job bad", bool(JOB_RE.match("../x")), False)
+    expect("clean reason", clean_reason("a$b`c"), "abc")
+    # due dates (local time): 2026-11-22 is a Sunday, 2026-12-01 is the 1st
+    expect("weekly due sun", due_time("weekly", "sun 20:00", "2026-11-22") is not None, True)
+    expect("weekly not mon", due_time("weekly", "sun 20:00", "2026-11-23"), None)
+    expect("monthly 1st", due_time("monthly", "1st 20:00", "2026-12-01") is not None, True)
+    with tempfile.TemporaryDirectory() as td:
+        old = LIFE
+        LIFE = td
+        try:
+            led = os.path.join(td, "operator", "actions.jsonl")
+            for i in range(3):
+                log_action("brake", "local", "done", False, now_s=1000 + i)
+            expect("attempts", attempts("brake", "local", 2000), 3)
+            expect("gate escalates", bool(gate(c, "brake", "local", 2000)), True)
+            expect("gate after 24h", gate(c, "brake", "local", 1000 + 86401 + 3), None)
+            expect("dry not logged", (log_action("x", "y", "done", True), attempts("x", "y", 1001))[1], 0)
+            rd = os.path.join(td, "reports")
+            os.makedirs(rd)
+            ca = merge(c, {"audit": {"report_dir": rd}})
+            due = due_time("daily", "23:15", "2026-11-24")
+            jobs = [{"id": "c371c3a5-0000", "name": "Reviewer · daily review",
+                     "state": {"lastRunAtMs": int((due + 60) * 1000), "lastRunStatus": "error",
+                               "lastError": "weekly limit reached"}}]
+            s = audit_state("daily", ca, due + 30 * 60, jobs, "2026-11-24")
+            expect("audit grace", (s["missed"], s["reason"]), (False, "within-grace"))
+            s = audit_state("daily", ca, due + 2 * 3600, jobs, "2026-11-24")
+            expect("audit missed", (s["missed"], s["reason"], s["class"]), (True, "run-failed", "quota"))
+            open(os.path.join(rd, "reviewer-report-2026-11-24.md"), "w").close()
+            s = audit_state("daily", ca, due + 2 * 3600, jobs, "2026-11-24")
+            expect("audit report present", (s["missed"], s["reason"]), (False, "report-present"))
+            os.remove(os.path.join(rd, "reviewer-report-2026-11-24.md"))
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                rc = act_audit_missed(["daily", "--date", "2026-11-24"], ca, True, jobs, [], due + 2 * 3600)
+            expect("audit dry rc", rc, 0)
+            expect("audit dry text", "Rerun Reviewer daily review 2026-11-24" in buf.getvalue(), True)
+            cards = [{"id": "k1", "status": "todo", "notes": "x\noperator-key: audit:daily:2026-11-24"}]
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                rc = act_audit_missed(["daily", "--date", "2026-11-24"], ca, True, jobs, cards, due + 2 * 3600)
+            expect("audit idempotent", "SKIP" in buf.getvalue(), True)
+            s = audit_state("daily", ca, due + 2 * 3600, [], "2026-11-23")
+            expect("audit no automation", (s["missed"], s["reason"]), (True, "no-automation"))
+            s = audit_state("monthly", ca, due, [dict(jobs[0], name="Reviewer · monthly review", state={},
+                                                      createdAtMs=int(due * 1000))], "2026-11-01")
+            expect("audit created after due", s["reason"], "created-after-due")
+            with contextlib.redirect_stdout(io.StringIO()):
+                expect("audit bad kind", act_audit_missed(["hourly"], ca, True, jobs, []), 2)
+                expect("audit bad date", act_audit_missed(["daily", "--date", "x"], ca, True, jobs, []), 2)
+            j2 = [{"id": "abcd-1234", "name": "Send email digest", "agentId": "main", "enabled": True,
+                   "state": {"lastRunStatus": "error", "consecutiveErrors": 2, "lastError": "no recorded inference account"},
+                   "payload": {"message": "x"}}]
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                rc = act_requeue_card(["abcd-1234"], c, True, j2, [], 5000)
+            expect("requeue blocked", "status=blocked" in buf.getvalue() and "wait:x" in buf.getvalue(), True)
+            with contextlib.redirect_stdout(io.StringIO()):
+                expect("requeue bad id", act_requeue_card(["../etc"], c, True, j2, []), 2)
+                j3 = [{"id": "ok-0000", "name": "Fine", "enabled": True, "state": {"lastRunStatus": "ok", "consecutiveErrors": 0}}]
+                expect("requeue healthy refused", act_requeue_card(["ok-0000"], c, True, j3, []), 2)
+                j4 = [dict(j2[0], id="dis-0001", enabled=False)]
+                expect("requeue disabled refused", act_requeue_card(["dis-0001"], c, True, j4, [], 5000), 2)
+                j5 = [{"id": "new-0001", "name": "One shot", "enabled": True, "state": {"nextRunAtMs": 9_000_000}}]
+                expect("requeue future one-shot refused", act_requeue_card(["new-0001"], c, True, j5, [], 5000), 2)
+                j6 = [{"id": "new-0002", "name": "Overdue", "enabled": True, "state": {"nextRunAtMs": 1_000_000}}]
+                expect("requeue overdue never-run accepted", act_requeue_card(["new-0002"], c, True, j6, [], 5000), 0)
+                expect("kickstart bad label", act_kickstart(["com.apple.x"], c, True), 2)
+                expect("probe bad", cmd_probe(["x"]), 2)
+            # hold markers
+            with contextlib.redirect_stdout(io.StringIO()):
+                expect("hold", act_hold(["ram 22%"], c, False), 0)
+                expect("hold twice", act_hold([], c, False), 0)
+                json.dump({"by": "owner"}, open(os.path.join(td, "holds", "builds.json"), "w"))
+                expect("release foreign", act_hold([], c, False, release=True), 2)
+                json.dump({"by": "operator"}, open(os.path.join(td, "holds", "builds.json"), "w"))
+                expect("release", act_hold([], c, False, release=True), 0)
+            expect("hold gone", holds(), None)
+            # activity budget: the trigger fires only on rows with new=true (<owner>-operator/automation trigger)
+            def fresh_rows(budget):
+                st = {"ts": "t", "anomalies": ["ram-low(9%)", "operator-over-budget(13/12)"],
+                      "new_anomalies": ["ram-low(9%)", "operator-over-budget(13/12)"],
+                      "escalation": {"target": "main", "budget": budget}}
+                json.dump(st, open(os.path.join(td, "status.json"), "w"))
+                with contextlib.redirect_stdout(io.StringIO()) as buf:
+                    cmd_anomalies(["--json"])
+                d = json.loads(buf.getvalue())
+                with contextlib.redirect_stdout(io.StringIO()) as tbuf:
+                    cmd_anomalies([])
+                return [r["anomaly"] for r in d["anomalies"] if r["new"]], d.get("suppressed"), tbuf.getvalue()
+            new, sup, txt = fresh_rows({"count": 5, "max": 12, "over": False})
+            expect("budget under: anomalies new", (len(new), sup, "SKIP" in txt), (2, None, False))
+            new, sup, txt = fresh_rows({"count": 12, "max": 12, "over": True})
+            expect("budget at cap: suppressed", (new, sup and sup["reason"], txt.startswith("SKIP")),
+                   ([], "operator-over-budget", True))
+            new, sup, txt = fresh_rows({"count": 13, "max": 12, "over": True})
+            expect("budget over: no fresh anomaly", (new, sup["budget"]["count"]), ([], 13))
+            new, sup, txt = fresh_rows({"count": 3, "max": 12, "over": False})
+            expect("budget recovered: anomalies new again", (len(new), sup), (2, None))
+            new, sup, txt = fresh_rows(None)
+            expect("no budget field: unchanged", len(new), 2)
+            expect("map over budget", map_anomaly("operator-over-budget(13/12)")["kind"], "operator_over_budget")
+            # brake finds only live local-llm jobs
+            rdir = os.path.join(td, "run")
+            os.makedirs(rdir)
+            open(os.path.join(rdir, "a.pid"), "w").write(f"{os.getpid()} local-llm x")
+            open(os.path.join(rdir, "b.pid"), "w").write(f"{os.getpid()} claude x")
+            open(os.path.join(rdir, "c.pid"), "w").write("999999 local-llm x")
+            expect("llm jobs", [j["name"] for j in local_llm_jobs(rdir)], ["a"])
+        finally:
+            LIFE = old
+    for f in fails:
+        print("FAIL " + f)
+    print("OK selftest" if not fails else f"FAIL selftest {len(fails)}")
+    return 1 if fails else 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    act, rest = argv[0], argv[1:]
+    dry = "--dry-run" in rest
+    rest = [a for a in rest if a != "--dry-run"]
+    if act == "selftest":
+        return selftest()
+    if act == "check":
+        return cmd_check()
+    c = cfg()
+    if act == "status":
+        return cmd_status(rest, c)
+    if act == "anomalies":
+        return cmd_anomalies(rest)
+    if act == "probe":
+        return cmd_probe(rest)
+    if act == "launchagent-status":
+        return cmd_la_status(rest, c)
+    if act == "audit-check":
+        return cmd_audit_check(rest, c)
+    if act == "attempts":
+        return cmd_attempts(rest, c)
+    if act == "launchagent-kickstart":
+        return act_kickstart(rest, c, dry)
+    if act == "hold-builds":
+        return act_hold(rest, c, dry)
+    if act == "release-builds":
+        return act_hold(rest, c, dry, release=True)
+    if act == "brake":
+        return act_brake(rest, c, dry)
+    if act == "requeue-card":
+        return act_requeue_card(rest, c, dry)
+    if act == "audit-missed":
+        return act_audit_missed(rest, c, dry)
+    say("REFUSE", f"unknown action {act!r} (see --help)")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

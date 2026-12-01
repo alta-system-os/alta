@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""alta-mode get [--json] | set <build|launch|prod|debug|rest> [--by WHO] [--reason TEXT] | list
+
+The system mode (five phases, see lib/alta_mode.py). The owner changes it by asking main; main runs `alta-mode set`.
+Every core agent reads `alta-mode get` on each wake; task-dispatch applies the slots and start rules."""
+import json, os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib"))
+import alta_mode as M
+
+
+def main(a):
+    js = "--json" in a
+    a = [x for x in a if x != "--json"]
+    if not a or a[0] == "get":
+        m = M.get()
+        print(json.dumps(m) if js else f"{m['mode']} ({m['element']}): {m['says']}" +
+              (f"  [since {m['since']} by {m['by']}{': ' + m['reason'] if m.get('reason') else ''}]" if m.get("since") else "  [default]"))
+        return 0
+    if a[0] == "list":
+        for k, v in M.MODES.items():
+            print(f"{k:7} {v['element']:5} {v['says']}")
+        return 0
+    if a[0] == "set" and len(a) >= 2:
+        by = a[a.index("--by") + 1] if "--by" in a else "owner"
+        reason = a[a.index("--reason") + 1] if "--reason" in a else ""
+        try:
+            m = M.set_mode(a[1], by, reason)
+        except ValueError as e:
+            print(f"FAIL {e}"); return 2
+        print(f"OK mode {m['mode']} ({m['element']}): {m['says']}")
+        return 0
+    print(__doc__); return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,11 @@
+#!/usr/bin/env -S /usr/bin/python3 -I
+"""alta-git-host: host-neutral git hosting helper (R-035). CLI of lib/alta_git_host.py; `alta-git-host --help`."""
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib"))
+import alta_git_host  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(alta_git_host.main(sys.argv[1:]))

@@ -1,0 +1,30 @@
+#!/bin/zsh
+# pre-push (OS repo guard profile, plan foundation step 1.6, enforced from day 1, fails closed):
+# refuses the push when any commit it would send, or the tip tree, adds, changes, renames or deletes a path under
+# private/ ({{OWNER_NAME}}'s local-only drafts; .gitignore keeps them out, `git add -f` does not). Paths only, never content.
+# Installed with the other hooks: git config core.hooksPath hooks (development worktrees and runtime checkouts only,
+# never in state or publish clones, plan 6.3). Git calls it as: pre-push <remote name> <url>, refs on stdin.
+set -uo pipefail
+Z=0000000000000000000000000000000000000000
+fail=0
+refuse() { echo "pre-push: BLOCKED $*" >&2; fail=1; }
+while read -r lref lsha rref rsha; do
+  [[ -z "${lsha:-}" ]] && continue
+  [[ "$lsha" == "$Z" ]] && continue   # branch deletion sends no content
+  if [[ "${rsha:-$Z}" == "$Z" ]] || ! git cat-file -e "$rsha^{commit}" 2>/dev/null; then
+    range=("$lsha" --not --remotes)     # new branch (or unknown remote tip): everything not yet on a remote
+  else
+    range=("$rsha..$lsha")
+  fi
+  commits=$(git rev-list "${range[@]}" 2>/dev/null) || { refuse "cannot list commits for $lref (fails closed)"; continue; }
+  for c in ${(f)commits}; do
+    paths=$(git diff-tree --no-commit-id --name-only -r --root -m "$c" 2>/dev/null) \
+      || { refuse "cannot read commit ${c:0:12} (fails closed)"; continue; }
+    hit=$(print -r -- "$paths" | grep -E '^private(/|$)' | head -3)
+    [[ -n "$hit" ]] && refuse "commit ${c:0:12} on $lref touches private/: ${(f)hit}"
+  done
+  tip=$(git ls-tree -r --name-only "$lsha" -- private 2>/dev/null | head -3)
+  [[ -n "$tip" ]] && refuse "tip of $lref tracks files under private/: ${(f)tip}"
+done
+(( fail )) && echo "pre-push: push refused. private/ stays local (plan foundation 6.3, I-3). Remove the files from history (new branch without those commits) before pushing." >&2
+exit $fail

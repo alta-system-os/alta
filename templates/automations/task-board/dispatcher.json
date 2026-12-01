@@ -1,0 +1,49 @@
+{
+  "_template": "Module task-board, created by alta-bootstrap M2 (templates/automations/<module>/<slug>.json, same format as step 6), disabled, identity alta:task-board:dispatcher (declarationKey). Placeholders: {{main_agent}}, {{owner_name}}, {{owner_slug}}, {{language}}, {{os_repo}}, {{engine}}, {{model_primary}}. Delivery: the final reply goes to the owner (target owner); every path but P5 replies NO_REPLY, which stays silent.",
+  "agentId": "{{main_agent}}",
+  "delivery": {
+    "bestEffort": true,
+    "channel": "last",
+    "mode": "announce",
+    "target": "owner"
+  },
+  "description": "Module task-board: every 5 min, task-dispatch.py next decides (no model call on NONE/SKIP without a REVIEW); on REVIEW hands the due review cards to the Reviewer in one message (R-054), on OK claims the card and spawns a worker, on PULSE_STALE runs the pulse watchdog runbook. The P5 owner alert is the run's only non-silent reply (owner delivery). Playbook modules/task-board.md.",
+  "displayName": "Task board · dispatcher",
+  "enabled": false,
+  "name": "Task board · dispatcher",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@dispatcher.message.md",
+    "model": "{{model_primary}}",
+    "timeoutSeconds": 900,
+    "toolsAllow": [
+      "exec",
+      "process",
+      "read",
+      "sessions_spawn",
+      "sessions_send",
+      "workboard_dispatch",
+      "workboard_claim",
+      "workboard_read",
+      "workboard_comment",
+      "workboard_release",
+      "workboard_block",
+      "workboard_create",
+      "message"
+    ]
+  },
+  "schedule": {
+    "everyMs": 300000,
+    "kind": "every"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "trigger": {
+    "script": "@dispatcher.trigger.js"
+  },
+  "wakeMode": "now"
+}

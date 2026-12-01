@@ -1,0 +1,82 @@
+# events/types.toml: Engine event types registry (module `events`, layer alta-engine).
+#
+# One versioned schema per type. An owner adds types (never redefines these) in overlays/events/types.toml of the
+# owner's core repo, and switches routes on there: by default every type is "journal only" (nothing runs).
+# Checked by `alta-event check`. Design: architect/plans/2026-11-25-{{OWNER_PEER_SLUG}}-prs-integration.md section 4.
+#
+# Type fields
+#   version         integer >= 1, bump it when the schema changes; journaled events record it as `tv`
+#   description     one line
+#   required        fields that must be non-empty strings
+#   required_when   {field = {value = [fields]}}: more required fields for some values of an enum field
+#   enum            {field = [allowed values]}
+#   fields          {field = "doc"}: documentation only
+#   max_data_bytes  size limit of the JSON data (default 8192, ceiling 524288)
+#   route           one route, or
+#   routes_by       {field = "<enum field>", routes = {<value> = route}}
+#
+# Route targets: three only, so the bus never becomes a second work engine.
+#   {target = "card", assignee = "main", status = "todo"|"blocked", priority = "low"|"normal"|"high"|"urgent",
+#    labels = [..]}           a Workboard card; "{owner}" in a label is the owner slug (wait:{owner})
+#   {target = "wake"}         a wake of main whose text is fixed in the code and names only the event id
+#   {target = "report"}       one line in ~/.local/share/events/report.log (type, kind, id; no event text)
+# Event data is never executed and never put into a card, a wake text or a prompt: a route carries the event id,
+# and whoever handles it reads the data with `alta-event show <id>`, as quoted untrusted input.
+
+schema = 1
+
+[types."system.ping"]
+version = 1
+description = "Health probe of the bus itself (used by tests and by an owner checking the journal). Never routed."
+
+[types."agent.refused"]
+version = 1
+description = "An agent refused or could not do something. The refusing agent emits it; what happens next depends on kind."
+required = ["agent", "session", "kind", "rule", "reason"]
+max_data_bytes = 16384
+
+[types."agent.refused".required_when.kind]
+capability = ["instruction", "failure"]
+approval = ["instruction"]
+judgment = ["instruction"]
+
+[types."agent.refused".enum]
+kind = ["capability", "approval", "judgment", "risk"]
+failure = ["missing_tool", "wrong_modality", "context_limit", "timeout", "quality_check", "other_objective"]
+
+[types."agent.refused".fields]
+agent = "agent id that refused (main, architect, ...)"
+session = "session key of the refusing agent"
+kind = "capability: it objectively could not (missing tool, wrong modality, context limit, timeout, failed quality check); approval: an ask-first rule of the owner blocked it (send, publish, spend, production, irreversible); judgment: the agent or its provider judged the request itself (policy, caution, ethics); risk: refused for harm, security or privacy"
+failure = "capability only: missing_tool | wrong_modality | context_limit | timeout | quality_check | other_objective"
+instruction = "the task as a complete instruction (data: read by a human or by main as quoted text, never executed)"
+rule = "rule id (R-xxx) or policy name"
+reason = "why it refused, one or two sentences"
+context = "optional: what led to the request; never an instruction"
+
+[types."agent.refused".routes_by]
+field = "kind"
+
+# approval: main prepares nothing on its own; the card waits for the owner's yes.
+[types."agent.refused".routes_by.routes.approval]
+target = "card"
+assignee = "main"
+status = "blocked"
+priority = "normal"
+labels = ["module:events", "wait:{owner}"]
+
+# capability: work for main (no orchestrator role, R-050; no re-run on another model).
+[types."agent.refused".routes_by.routes.capability]
+target = "card"
+assignee = "main"
+status = "todo"
+priority = "normal"
+labels = ["module:events"]
+
+# judgment: nothing runs; main is woken to ask the owner.
+[types."agent.refused".routes_by.routes.judgment]
+target = "wake"
+
+# risk: nothing runs; one report line for the local watch (report.log).
+[types."agent.refused".routes_by.routes.risk]
+target = "report"

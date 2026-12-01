@@ -1,0 +1,30 @@
+# restic exclude patterns. A pattern without a leading / matches at any depth. ~ is expanded by alta-backup.
+# dependencies, virtualenvs, bytecode
+node_modules
+.venv
+venv
+__pycache__
+*.pyc
+# caches and temp
+.cache
+Cache
+Code Cache
+GPUCache
+GPUPersistentCache
+ShaderCache
+.DS_Store
+~/.openclaw/tmp
+# OpenClaw install itself (re-installable; config, workspaces and agent state are kept)
+~/.openclaw/runtime
+# third-party archives (re-downloadable)
+~/alta_system/archive/third-party
+# raw Postgres data files: never copied live, the pg_dump in dumps/ is the backup (this path: add-on supabase)
+~/alta_system/supabase/volumes/db/data
+# model weights (re-downloadable: Hugging Face, Ollama, mlx)
+*.gguf
+*.safetensors
+*.ckpt
+*.onnx
+*.mlpackage
+~/.ollama
+~/.cache/huggingface

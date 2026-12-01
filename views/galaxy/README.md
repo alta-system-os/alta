@@ -1,0 +1,154 @@
+# alta-map: the system map (Alta Engine, module `galaxy`)
+
+`alta-map` builds one file per machine, `~/.local/share/galaxy/system-map.json`, from the repos of your system, and
+shows the **Modules list**: what you have, what is building, what is incomplete and what is missing, and how to install
+it. Every element says where it comes from; an element with no source is a **mock** (`MAQUETTE`) and is counted.
+
+Design: plan `galaxy-consolidation` (2026-11-25), schema `alta.map/1`. Since step M2 the Galaxy, Body and Cycles
+views read the same file: `alta-map build` renders `site/index.html` from the template `site/galaxy.html` (this folder)
+with the map inlined.
+
+The map shows **your own system only** ({{OWNER_NAME}}, 2026-11-25). Modules carry their source: `engine` (MANIFEST layer
+`alta-engine`, or `agents/<id>/` of the Engine checkout) or `owner` (your OS repo). The four core agents around the Daemon
+(Architect, Operator, Reviewer, Guardian (core); the Daemon, the main agent, holds the memory at the centre) are listed with their element and the `holders` / `watched_by`
+matrix of `architect/views.yaml`. Another owner's system appears only as a **peer**: one name, declared in
+`[peers]` of `~/.config/alta/system.toml`, reachable via alta-exchange. Nothing about a peer is read or measured.
+
+## Quick start on a fresh machine (only your demo file and agent.toml)
+
+Requirements: macOS, `python3` >= 3.11 (`brew install python`; the system python 3.9 is too old). No network, no
+server, no account, no secret value is ever read.
+
+```sh
+cd <your OS repo>                       # e.g. the folder holding agent.toml and demos/<you>.toml
+python3 <alta-engine>/views/alta-map modules --fresh     # the Modules list in the terminal
+python3 <alta-engine>/views/alta-map build --open        # the same list as an offline page (works on a phone)
+python3 <alta-engine>/views/alta-map check               # counts: measured / declared / MAQUETTE, and every mock
+python3 <alta-engine>/views/alta-map selftest            # offline tests in a temp HOME
+```
+
+What you will see on day 1:
+- Your owner name and org come from `demos/<you>.toml` (or `agent.toml`), never from the tool.
+- Modules listed in `[core] on` are probed on your machine (their commands, required paths, secret *names*,
+  RAM). Result: `running` (all present), `incomplete` (something missing; each missing item has a "how" line), or
+  `declared` (selected, nothing to probe).
+- Modules in `[core] optional`, and every other module of the catalogue, are `available`, with their requirements and
+  playbook page.
+- A module named in your demo that no catalogue knows is `unknown` and counted as **mock** until it gets a module id.
+
+The catalogue comes from `views/galaxy/catalogue.json` shipped next to the tool (module ids, layers, requirements and
+playbook page names; no descriptions, no owner data). Use `--catalogue FILE` to read another snapshot.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `alta-map collect [--no-checks] [--examples]` | writes `system-map.json` (runs each MANIFEST module's read-only `check` unless `--no-checks`) |
+| `alta-map build [--open]` | collect + writes `site/index.html` (Galaxy, Body, Cycles, Modules tabs) and `site/modules.html` (offline files) |
+| `alta-map check [--quiet]` | read-only: sources parse, views rows, `requires` keys, LaunchAgent copies, catalogue snapshot, provenance counts; WARN per mock |
+| `alta-map modules [--owner X] [--state S] [--fresh]` | the Modules list in the terminal (reads `system-map.json`, `--fresh` recollects) |
+| `alta-map catalogue --out FILE` | generic catalogue snapshot from a MANIFEST |
+| `alta-map selftest` | offline tests in a temp HOME, inherited `GIT_*` / `ALTA_*` variables dropped |
+
+Where the system is found (through `lib/alta_owner.py`, like every Engine tool): `--os-repo DIR`, else
+`ALTA_OS_REPO`, else top-level `os_repo` in `~/.config/alta/system.toml` (`ALTA_SYSTEM_TOML` overrides the path),
+else the current folder (or a parent) holding `MANIFEST.yaml`, `demos/` or a core `agent.toml`, else the checkout
+holding the tool (never an Engine checkout). A malformed `system.toml` is an error (exit 2), never "absent".
+Template: `templates/system.toml.example`.
+
+```toml
+owner = "<you>"
+os_repo = "~/path/to/<you>-operating-system"
+engine = "~/path/to/alta-engine"          # optional: agents/<id>/agent.toml become Engine modules
+
+[peers.otherowner]                        # optional: one opaque peer system (name only)
+name = "Other Owner"
+via = "alta-exchange"
+```
+
+## States and provenance
+
+| State | Meaning |
+|---|---|
+| running | installed, phase run (or probes all ok), check ok |
+| building | phase idea / design / build, or a module still on its branch (`overlays/galaxy/pending.toml`) |
+| degraded | installed, its check fails |
+| incomplete | installed or selected, at least one requirement is missing |
+| paused / dormant / archived | phase |
+| available | in the catalogue, not installed here |
+| declared | selected in your demo file with nothing to probe |
+| unknown | named somewhere, no catalogue entry |
+
+Provenance (derived, never typed; plan §4.3): `measured` (probed here, fresh), `stale` (probed, too old), `declared`
+(read from a repo or config file: MANIFEST, agent.toml, views.yaml, system.toml), `example` (fixture in
+`views/galaxy/examples/`, opt-in `--examples`), `mock` (no source, shown as **MAQUETTE**). Elements without a source
+stay on the map, marked MAQUETTE ({{OWNER_NAME}}, 2026-11-25). Other owners' demo files are not read.
+
+## `requires` (MANIFEST field, optional)
+
+```yaml
+requires: {modules: [os-core], bins: [{name: restic, how: "brew install restic"}], paths: ["~/some/dir"],
+           secrets: ["keychain:<service>", "file:<path>", "env:<NAME>"], params: ["system.toml:section.key"],
+           devices: [...], accounts: [...], min_ram_gb: 16}
+```
+Devices and accounts have no probe yet: they are listed as "not checked", never as ok.
+
+## Tests
+
+`alta-map selftest` (or `python3 views/galaxy/tests/test_alta_map.py`; offline, temp folders only).
+
+## On a clean Mac installed from the Engine (card 6c896b76)
+
+`alta-bootstrap apply` step **S5 galaxy** (after the owner phase: it needs the `alta-map` link from S4 and the owner
+OS repo from O3/O4) renders `launchagents/ai.altasystem.galaxy-status.plist` with the owner's home, creates
+`~/Library/Logs/alta-galaxy/`, runs `alta-map build` once, checks `~/.local/share/galaxy/site/index.html`, then loads
+the job (`alta-map build` every 15 min, one `--- <date> rc=N` line per run in `refresh.log`). No owner file is
+needed: without `overlays/galaxy/` (no drawing.json, layout.toml or pending.toml) the page uses the generic layout of
+`base.json`, and the test `test_clean_mac_no_overlays` proves it holds no owner string. The legacy status collector
+of the reference system is a separate owner job (`ai.altasystem.galaxy-legacy`, module galaxy-live).
+
+## The galaxy page (`site/galaxy.html`, step M2)
+
+The page **is the original interactive galaxy** (the hand-built page of 2026-11-22..25: universe, galaxies, solar
+systems, station, panels, Quick/Advanced, search, legend, animations). Its code moved here unchanged as the
+template; only its data source changed (M2 redo, {{OWNER_NAME}} 2026-11-25: "keep the design, swap the data"). Changes to
+the code: owner values replaced by `__OWNER__` / `__PEER__` (and the owner galaxy id read from the data), the data
+block `/*DATA-START*/const GALAXY = __DATA__;/*DATA-END*/`, a small MAQUETTE tag (hatched, amber) on every element
+without a source, a "Modules (alta-map)" section in the side panel, and two guards so an opaque peer draws no
+devices or lanes. Canvas 2D, vanilla JS, no network.
+
+`alta-map build` writes `site/index.html` and `site/galaxy-data.json` through `views/galaxy/galaxy_data.py`:
+
+| Input | Gives |
+|---|---|
+| `system-map.json` (this tool) | states, provenance, views keys, core agents, peers, counts |
+| `overlays/galaxy/drawing.json` of the OS repo (owner module galaxy-live, optional) | positions, sizes and texts of the hand-drawn galaxy, `peerSlots` |
+| `views/galaxy/site/base.json` (Engine) | vocabulary, palette, station and generic texts; a generic layout when there is no drawing |
+| `legacy.dir` named by the drawing (optional, read-only) | `live` (status.json), talents / machine room / fleet blocks and their sub-pages, until M3/M4 |
+
+Rules (`galaxy_data.py`):
+- A drawn element with `views` (an `architect/views.yaml` galaxy value) or `module(s)` takes the state of those
+  modules (`map`: modules, state, provenance); its moons take the sub keys (`Briefings/morning` -> moon `morning`);
+  extra sub keys become moons. Accounts and devices bind to the modules whose `requires` names them (declared,
+  not probed). Every other drawn element keeps its place and gets `map.mock`: tagged MAQUETTE (one tag per mock
+  subtree) and labelled in the panel.
+- Modules no element shows become planets of the brain on its outer orbit (grouped by views key; `Unplaced` when
+  there is no views row), devices under `Personal devices/...` join the cluster.
+- Core agents (R-048, R-050), all five including the Architect, sit on their own orbit, the closest to the sun
+  (`brain.core`, `brain.coreOrbit`, first angle chosen away from the first-orbit planets), drawn as a hexagon in the
+  element colour (Wood green, Fire red, Earth ochre, Metal silver-white, Water blue) with a thin ring and a short
+  label. Their modules (`agent-<id>`, views values ending in `/<id>`, and for the Architect the `Architect OS` views
+  key) are folded into the agent's panel and never drawn again as planets. The station has no Architect object.
+- Focus layout: the owner galaxy carries `focus`, sparse overrides of its geometry (a frame with the screen's aspect,
+  anchors spread with it, larger brain orbits, inputs and memory). While the galaxy is isolated the page interpolates
+  towards it, so the galaxy fills the screen; the universe view keeps the drawn geometry. Label levels are corrected
+  for the larger world size. Tune with `focusLayout` in the drawing (width, height, inputs, memory, companies).
+- Peers (`[peers]` of system.toml): one opaque galaxy each in a `peerSlots` frame: a sun with the name, an
+  "peer · via alta-exchange" under its name, nothing inside. No lane is drawn between galaxies (the station already
+  links them; {{OWNER_NAME}} 2026-11-25); the page still supports lanes of type `exchange` if a drawing adds them.
+- Counts are computed: galaxy subtitle (modules, running, building, core agents) and the header line (elements
+  from sources vs MAQUETTE, map counts).
+
+URL parameters of the original page work as before (`?view=universe|galaxy-<id>|station|<object id>`, `panel=`,
+`paused=1`, `t=`, `mode=advanced`, `dock=legend`). Owner drawing in the OS repo; no owner value in this module
+(`alta-map selftest` checks the template).

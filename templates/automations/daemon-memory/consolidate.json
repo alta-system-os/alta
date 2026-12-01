@@ -1,0 +1,22 @@
+{
+  "_template": "Module daemon-memory (the Daemon = main agent + memory), created by alta-bootstrap M3, disabled. The night pass: like sleep, it decides what goes to long-term memory.",
+  "agentId": "{{main_agent}}",
+  "delivery": {"channel": "last", "mode": "none"},
+  "description": "Module daemon-memory: nightly at 02:30 (Water, the night window), the trigger runs intake-act consolidate --json and fires only when something can be promoted to long-term memory; the Daemon stores the promoted facts with their provenance, marks them consolidated; quarantine items older than 30 days go to the archive (long-term storage), habits become preferences and offers.",
+  "displayName": "Daemon · night consolidation",
+  "enabled": false,
+  "name": "Daemon · night consolidation",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@consolidate.message.md",
+    "model": "{{model_primary}}",
+    "timeoutSeconds": 900,
+    "toolsAllow": ["exec", "gbrain__remember"]
+  },
+  "schedule": {"expr": "30 2 * * *", "kind": "cron", "tz": "{{timezone}}"},
+  "scheduledToolPolicy": {"mode": "trusted", "version": 1},
+  "sessionTarget": "isolated",
+  "trigger": {"script": "@consolidate.trigger.js"},
+  "wakeMode": "now"
+}

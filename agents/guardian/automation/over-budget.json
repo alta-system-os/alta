@@ -1,0 +1,41 @@
+{
+  "_proposal": "Definition to create with `openclaw automations create` at cutover (step 6 of architect/plans/2026-11-25-guardian-water-cutover.md). trigger.script = over-budget.trigger.js with {{home}} rendered. enabled is decided by main.",
+  "agentId": "guardian",
+  "delivery": {
+    "channel": "last",
+    "mode": "none"
+  },
+  "description": "Module agent-guardian: every 10 min, trigger runs guardian-act status --json --no-board and fires only when pulse.py reports the Operator over its activity budget (status.json escalation.budget.over), 6 h dedupe; no model call otherwise. Guardian (core) reads why and may tune operator.* caps within the bounds coded in guardian-act. The cap itself is enforced by pulse.py whether or not this fires. Source: <owner>-guardian/automation/.",
+  "displayName": "Guardian · operator over budget",
+  "enabled": false,
+  "name": "Guardian · operator over budget",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@over-budget.message.md",
+    "model": "{{model_primary}}",
+    "timeoutSeconds": 600,
+    "toolsAllow": [
+      "exec",
+      "message",
+      "sessions_send",
+      "workboard_list",
+      "workboard_read",
+      "workboard_create",
+      "workboard_comment"
+    ]
+  },
+  "schedule": {
+    "everyMs": 600000,
+    "kind": "every"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "trigger": {
+    "script": "@over-budget.trigger.js"
+  },
+  "wakeMode": "now"
+}

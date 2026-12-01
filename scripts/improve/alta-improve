@@ -1,0 +1,833 @@
+#!/usr/bin/env -S /usr/bin/python3 -I
+"""alta-improve collect [--date D] [--json] | decide <signal-id> <decision> | status [--json] | check | selftest
+
+Self-improvement loop, Engine module `improve` (plan architect/plans/2026-11-27-improve-loop-and-catalogue-taxonomy.md
+part A, rule R-057). Deterministic, no LLM, read-only everywhere except its own state directory.
+
+collect   Records what happened on day D (default today, local time) as signals, one JSON line each:
+          {id, kind, source, ref, module, fingerprint, count_7d, first_seen, detail, decided}.
+          The fingerprint (= id) is stable across days: a recurring problem is one signal whose count_7d rises.
+          Kinds and sources (all local, never message content or transcripts):
+            check_fail        Reviewer input section 3 (alta-os-check --live FAIL lines); pulse anomalies (not automation)
+            automation_error  pulse anomalies automation-*(<job name>) (failing, overdue, disabled ...)
+            budget            pulse warnings (RAM, heavy-job overlap, BUILD slots)
+            revert            `git log --grep ^Revert` in the OS repo, the engine checkout and alta.lock clones; a reverted
+                              commit (or merged branch) carrying the trailer `Improve-Kind: <k>` demotes kind <k> to
+                              lane 1 for 30 days
+            sendback          Workboard cards moved review -> todo/running/blocked on day D
+            friction          blocked cards with wait:* untouched > 3 days; inbox questions open > 7 days (one
+                              aggregate signal); Reviewer input TIP-MOVED lines; NO-REVIEW-SHA lines (one aggregate)
+            repeat_manual     the same normalised exec command run 3+ times in 7 days by one agent, from an exec audit
+                              JSONL with the command text (ALTA_IMPROVE_EXEC_AUDIT). The Gateway audit
+                              (`openclaw audit`) is metadata_only (no command text), so without that file collect
+                              prints `WARN source missing: exec audit` and the kind stays empty
+            install_new/_gone alta-inventory.sh NEW/GONE lines (replaces the Deployment playbook watcher's trigger)
+            idea_new          `- [ ]` lines added to architect/inbox/ideas.md since the last run (first run: lines
+                              dated D or D-1)
+          Writes <state>/<D>/signals.jsonl and signals.md, updates <state>/seen.json. Exit 0 always (a broken source
+          is a WARN line). --json prints one object: {"date", "signals": <undecided>, "new": <undecided first seen
+          on D>, "total": <all>, "warns": [...]}. The daily trigger fires only when signals > 0.
+
+decide <signal-id> drop --why "<reason>"
+decide <signal-id> merge <card-id>
+decide <signal-id> card --lane 0|1|2 --module <id> --kind <k> [--paths p1,p2]
+decide <signal-id> link <card-id>          records the card created after an ACCEPT
+          One decision per signal, appended to <state>/ledger.jsonl. `card` prints ACCEPT and the card spec (status,
+          labels, schedule) or REFUSE <reason> (exit 3, refusal also ledgered):
+            - lane 0 for a demoted kind (an L0 change of that kind was reverted in the last 30 days);
+            - lane lower than .alta/policy.toml rates one of --paths (strictest wins; the Architect may raise a lane,
+              never lower it);
+            - caps: 3 lane-0 cards per night (day D) and 5 new cards per day in total. A refused signal stays open in
+              seen.json with its count rising and competes again the next day.
+          Lanes = autonomy levels (ARCHITECT.md section 3): L0 auto = A0, L1 veto = A1 (72 h), L2 owner go = A2.
+          Every lane still goes through the Reviewer merge gate.
+
+status    Last collect, open signals, today's cap use, active demotions.
+check     Read-only health: FAIL when ledger.jsonl does not parse, or when the expected daily signals file is
+          missing (today's after 22:00, else yesterday's) once the loop has run at least once; WARN before the
+          first run.
+selftest  Runs tests/improve/selftest.sh of this checkout (offline, temp HOME and state).
+
+State (owner machine, never in a repo): ~/.local/share/improve/ (ALTA_IMPROVE_STATE).
+Overrides (tests): ALTA_IMPROVE_NOW (epoch s), ALTA_IMPROVE_REPOS (colon list), ALTA_IMPROVE_BOARD_JSON (file),
+ALTA_IMPROVE_PULSE, ALTA_IMPROVE_REVIEWER_DIR, ALTA_IMPROVE_INVENTORY (command or "none"), ALTA_IMPROVE_IDEAS,
+ALTA_IMPROVE_QUESTIONS, ALTA_IMPROVE_EXEC_AUDIT, ALTA_IMPROVE_POLICY, ALTA_IMPROVE_OWNER (wait:<owner> label).
+"""
+import datetime as dt
+import glob
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.realpath(__file__))
+ENGINE = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(ENGINE, "lib"))
+try:
+    import alta_owner  # noqa: E402
+    OS_REPO = alta_owner.os_repo(ENGINE)
+except SystemExit:
+    raise
+except Exception:   # a copy without lib/: the checkout itself
+    alta_owner, OS_REPO = None, ENGINE
+
+HOME = os.path.expanduser("~")
+ENV = os.environ
+STATE = ENV.get("ALTA_IMPROVE_STATE") or os.path.join(HOME, ".local", "share", "improve")
+DEMOTE_DAYS = 30
+CAP_L0, CAP_TOTAL = 3, 5
+VETO_H = 72
+NIGHT_START = "23:00"           # R-042 night window start (L0 cards are scheduled for it)
+FINAL = ("drop", "merge", "card", "link")
+KINDS = ("check_fail", "automation_error", "budget", "revert", "sendback", "friction", "repeat_manual",
+         "install_new", "install_gone", "idea_new")
+
+
+# ------------------------------------------------------------------ time and io
+def now_ts():
+    return float(ENV.get("ALTA_IMPROVE_NOW") or time.time())
+
+
+def now_dt():
+    return dt.datetime.fromtimestamp(now_ts())
+
+
+def today():
+    return now_dt().date().isoformat()
+
+
+def day_bounds(d):
+    a = dt.datetime.combine(dt.date.fromisoformat(d), dt.time())
+    return a.timestamp(), (a + dt.timedelta(days=1)).timestamp()
+
+
+def days_before(d, n):
+    return (dt.date.fromisoformat(d) - dt.timedelta(days=n)).isoformat()
+
+
+def read_json(p, default):
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+    except Exception:
+        return default
+
+
+def write_json(p, obj):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, indent=1, sort_keys=True, ensure_ascii=False)
+    os.replace(tmp, p)
+
+
+# git hooks export GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE, which override `git -C <repo>`: never pass them on
+CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
+def run(argv, timeout=120, cwd=None):
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=CLEAN_ENV)
+        return r.returncode, r.stdout, r.stderr
+    except Exception as e:   # missing binary, timeout
+        return 127, "", str(e)
+
+
+def ledger_path():
+    return os.path.join(STATE, "ledger.jsonl")
+
+
+def read_ledger(strict=False):
+    out = []
+    try:
+        with open(ledger_path(), encoding="utf-8") as f:
+            for n, line in enumerate(f, 1):
+                if not line.strip():
+                    continue
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    if strict:
+                        raise ValueError(f"ledger.jsonl line {n} does not parse")
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def append_ledger(entry):
+    os.makedirs(STATE, exist_ok=True)
+    entry = dict(entry, at=int(now_ts()), date=today())
+    with open(ledger_path(), "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, sort_keys=True, ensure_ascii=False) + "\n")
+    return entry
+
+
+# ------------------------------------------------------------------ fingerprint
+_NORM = [(re.compile(r"\b[0-9a-f]{7,40}\b"), "<sha>"), (re.compile(r"\d{4}-\d{2}-\d{2}([T ][\d:.]+)?"), "<date>"),
+         (re.compile(r"\b\d+(\.\d+)?\b"), "<n>"), (re.compile(r"\s+"), " ")]
+
+
+def norm(text):
+    t = str(text).strip().lower()
+    for rx, rep in _NORM:
+        t = rx.sub(rep, t)
+    return t
+
+
+def fingerprint(kind, ref):
+    return hashlib.sha1(f"{kind}|{norm(ref)}".encode()).hexdigest()[:12]
+
+
+def signal(kind, source, ref, module="unknown", detail=""):
+    return {"kind": kind, "source": source, "ref": str(ref)[:300], "module": module or "unknown",
+            "detail": str(detail)[:500], "fingerprint": fingerprint(kind, ref)}
+
+
+# ------------------------------------------------------------------ sources
+class Ctx:
+    def __init__(self, date):
+        self.date = date
+        self.t0, self.t1 = day_bounds(date)
+        self.warns = []
+        self._board = None
+
+    def warn(self, msg):
+        self.warns.append(msg)
+
+    def board(self):
+        if self._board is None:
+            p = ENV.get("ALTA_IMPROVE_BOARD_JSON")
+            if p:
+                d = read_json(p, None)
+            else:
+                rc, out, err = run(["openclaw", "workboard", "list", "--json"], timeout=90)
+                try:
+                    d = json.loads(out[out.index("{"):]) if rc == 0 else None
+                except ValueError:
+                    d = None
+            if d is None:
+                self.warn("source unreadable: workboard list (sendback, friction cards skipped)")
+                self._board = []
+            else:
+                self._board = d.get("cards", []) if isinstance(d, dict) else d
+        return self._board
+
+
+def card_module(c):
+    for lab in c.get("labels") or []:
+        if lab.startswith("module:"):
+            return lab[7:]
+    return "unknown"
+
+
+def src_board(ctx):
+    out = []
+    for c in ctx.board():
+        title = str(c.get("title") or "")[:120]
+        for e in c.get("events") or []:
+            at = (e.get("at") or 0) / 1000.0
+            if e.get("kind") == "moved" and e.get("fromStatus") == "review" and \
+                    e.get("toStatus") in ("todo", "running", "blocked") and ctx.t0 <= at < ctx.t1:
+                out.append(signal("sendback", "workboard", f"card:{c['id'][:8]} {title}", card_module(c),
+                                  f"review -> {e.get('toStatus')}"))
+                break
+        if c.get("status") == "blocked":
+            waits = [x for x in c.get("labels") or [] if x.startswith("wait:")]
+            upd = (c.get("updatedAt") or 0) / 1000.0
+            if waits and ctx.t1 - upd > 3 * 86400:
+                age = int((ctx.t1 - upd) // 86400)
+                out.append(signal("friction", "workboard", f"{waits[0]} card:{c['id'][:8]} {title}", card_module(c),
+                                  f"blocked, untouched {age} d"))
+    return out
+
+
+def latest_reviewer_input(ctx):
+    d = ENV.get("ALTA_IMPROVE_REVIEWER_DIR") or os.path.join(HOME, ".local", "share", "reviewer")
+    cands = sorted(p for p in glob.glob(os.path.join(d, "*", "input.md"))
+                   if re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(p)))
+                   and os.path.basename(os.path.dirname(p)) <= ctx.date)
+    return cands[-1] if cands else None
+
+
+def src_reviewer(ctx):
+    p = latest_reviewer_input(ctx)
+    if not p:
+        ctx.warn("source missing: reviewer input (check_fail from alta-os-check, TIP-MOVED skipped)")
+        return []
+    out, sec, mod, noreview = [], None, None, []
+    for line in open(p, encoding="utf-8", errors="replace"):
+        line = line.rstrip("\n")
+        m = re.match(r"^## (\d+)\.", line)
+        if m:
+            sec = m.group(1)
+            continue
+        if sec == "3":
+            m = re.match(r"^(OK|WARN|FAIL)\s+(\S+)", line)
+            if m:
+                mod = m.group(2)
+                continue
+            m = re.match(r"^\s+FAIL (.+)", line) or re.match(r"^\s+fail (.+)", line)
+            if m:
+                out.append(signal("check_fail", "alta-os-check", f"{mod}: {m.group(1)}", mod))
+        m = re.match(r"^TIP-MOVED (\S+)", line)
+        if m:
+            out.append(signal("friction", "reviewer-input", f"TIP-MOVED {m.group(1)}", "unknown", line[:300]))
+        m = re.match(r"^NO-REVIEW-SHA (\S+)", line)
+        if m:
+            noreview.append(m.group(1))
+    if noreview:
+        out.append(signal("friction", "reviewer-input", "NO-REVIEW-SHA branches in the merge gate queue", "task-board",
+                          f"{len(noreview)} branches: " + ", ".join(noreview[:15])))
+    return out
+
+
+_AUTO_RX = re.compile(r"^automation-[a-z-]+\((.*)\)$")
+
+
+def src_pulse(ctx):
+    p = ENV.get("ALTA_IMPROVE_PULSE") or os.path.join(HOME, ".local", "share", "lifecycle", "pulse.jsonl")
+    if not os.path.exists(p):
+        ctx.warn("source missing: pulse.jsonl (check_fail, automation_error, budget skipped)")
+        return []
+    seen, out = set(), []
+    for line in open(p, encoding="utf-8", errors="replace"):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        ts = d.get("ts_s") or 0
+        if not ts and d.get("ts"):
+            try:
+                ts = dt.datetime.fromisoformat(str(d["ts"]).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                ts = 0
+        if not (ctx.t0 <= float(ts) < ctx.t1):
+            continue
+        for a in d.get("anomalies") or []:
+            a = str(a)
+            m = _AUTO_RX.match(a)
+            s = signal("automation_error", "pulse", a, "unknown") if m else \
+                signal("check_fail", "pulse", re.sub(r"\(.*", "", a), "lifecycle", a)
+            if s["fingerprint"] not in seen:
+                seen.add(s["fingerprint"])
+                out.append(s)
+        for w in d.get("warnings") or []:
+            s = signal("budget", "pulse", re.sub(r"\(.*", "", str(w)), "lifecycle", w)
+            if s["fingerprint"] not in seen:
+                seen.add(s["fingerprint"])
+                out.append(s)
+    return out
+
+
+def repos():
+    if ENV.get("ALTA_IMPROVE_REPOS"):
+        return [p for p in ENV["ALTA_IMPROVE_REPOS"].split(":") if p]
+    out = [OS_REPO, ENGINE]
+    lock = os.path.join(OS_REPO, "alta.lock")
+    if os.path.exists(lock):
+        for m in re.finditer(r'^path\s*=\s*"([^"]+)"', open(lock, encoding="utf-8").read(), re.M):
+            out.append(os.path.expanduser(m.group(1)))
+    res, commons = [], set()
+    for p in out:
+        rp = os.path.realpath(p)
+        if not os.path.isdir(rp):
+            continue
+        rc, common, _ = run(["git", "-C", rp, "rev-parse", "--path-format=absolute", "--git-common-dir"], timeout=10)
+        common = common.strip() if rc == 0 else rp
+        if common not in commons:   # worktrees of one repo share history: read it once
+            commons.add(common)
+            res.append(rp)
+    return res
+
+
+def repo_name(repo):
+    rc, common, _ = run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"], timeout=10)
+    common = common.strip().rstrip("/")
+    if rc == 0 and common.endswith("/.git"):
+        return os.path.basename(os.path.dirname(common))
+    return os.path.basename(repo)
+
+
+def improve_kind_of(repo, sha):
+    """Improve-Kind trailer of the reverted commit; for a merge, of any commit of the merged branch."""
+    rc, out, _ = run(["git", "-C", repo, "log", "-1", "--format=%P%n%B", sha], timeout=30)
+    if rc != 0:
+        return None
+    parents, body = out.split("\n", 1) if "\n" in out else (out, "")
+    m = re.search(r"^Improve-Kind:\s*([a-z0-9][a-z0-9_-]*)\s*$", body, re.M | re.I)
+    if m:
+        return m.group(1).lower()
+    ps = parents.split()
+    if len(ps) >= 2:
+        rc, out, _ = run(["git", "-C", repo, "log", "--format=%B", f"{ps[0]}..{ps[1]}"], timeout=30)
+        m = re.search(r"^Improve-Kind:\s*([a-z0-9][a-z0-9_-]*)\s*$", out, re.M | re.I)
+        if m:
+            return m.group(1).lower()
+    return None
+
+
+def src_reverts(ctx):
+    out, demote = [], []
+    since = dt.datetime.fromtimestamp(ctx.t0).strftime("%Y-%m-%d %H:%M:%S")
+    until = dt.datetime.fromtimestamp(ctx.t1).strftime("%Y-%m-%d %H:%M:%S")
+    for repo in repos():
+        name = repo_name(repo)
+        rc, txt, err = run(["git", "-C", repo, "log", "--all", f"--since={since}", f"--until={until}",
+                            "-E", "--grep=^Revert", "--format=%H%x1f%s%x1f%b%x1e"], timeout=60)
+        if rc != 0:
+            ctx.warn(f"source unreadable: git log in {repo}")
+            continue
+        for rec in txt.split("\x1e"):
+            if not rec.strip():
+                continue
+            sha, subj, body = (rec.strip("\n").split("\x1f") + ["", ""])[:3]
+            out.append(signal("revert", "git", f"{name}: {subj}", "unknown", sha[:12]))
+            m = re.search(r"This reverts commit ([0-9a-f]{7,40})", body)
+            k = improve_kind_of(repo, m.group(1)) if m else None
+            if k:
+                demote.append((k, sha[:12], name))
+    return out, demote
+
+
+def src_inventory(ctx):
+    cmd = ENV.get("ALTA_IMPROVE_INVENTORY")
+    if cmd == "none":
+        return []
+    if not cmd:
+        cand = [os.path.join(ENGINE, "scripts", "checks", "alta-inventory.sh"),
+                os.path.join(HOME, ".local", "bin", "alta-inventory.sh")]
+        cmd = next((c for c in cand if os.path.exists(c)), None)
+        if not cmd:
+            ctx.warn("source missing: alta-inventory.sh (install_new/install_gone skipped)")
+            return []
+    rc, txt, err = run(["/bin/zsh", "-c", cmd] if " " in cmd else ["/bin/zsh", cmd], timeout=180)
+    if rc != 0:
+        ctx.warn(f"source unreadable: alta-inventory.sh exit {rc}")
+        return []
+    out = []
+    for line in txt.splitlines():
+        m = re.match(r"^(NEW|GONE) (\S.*)$", line.strip())
+        if m:
+            k = "install_new" if m.group(1) == "NEW" else "install_gone"
+            out.append(signal(k, "alta-inventory", m.group(2), "inventory"))
+    return out
+
+
+_ITEM = re.compile(r"^- \[ \] (\d{4}-\d{2}-\d{2}) · ([^·]+?) · (.+)$")
+
+
+def src_ideas(ctx, state):
+    p = ENV.get("ALTA_IMPROVE_IDEAS") or alta_owner.records_path(OS_REPO, "inbox", "ideas.md")
+    if not os.path.exists(p):
+        ctx.warn("source missing: architect/inbox/ideas.md (idea_new skipped)")
+        return []
+    known = state.setdefault("ideas_seen", None)
+    first = known is None
+    known = set(known or [])
+    out = []
+    for line in open(p, encoding="utf-8", errors="replace"):
+        m = _ITEM.match(line.strip())
+        if not m:
+            continue
+        h = hashlib.sha1(line.strip().encode()).hexdigest()[:12]
+        if h in known:
+            continue
+        known.add(h)
+        if first and m.group(1) < days_before(ctx.date, 1):
+            continue
+        out.append(signal("idea_new", "ideas.md", f"{m.group(1)} {m.group(2).strip()}: {m.group(3)[:200]}",
+                          "architect-os", h))
+    state["ideas_seen"] = sorted(known)
+    return out
+
+
+def src_questions(ctx):
+    p = ENV.get("ALTA_IMPROVE_QUESTIONS") or alta_owner.records_path(OS_REPO, "inbox", "questions.md")
+    if not os.path.exists(p):
+        return []
+    old = [m.group(1) for m in (_ITEM.match(l.strip()) for l in open(p, encoding="utf-8", errors="replace"))
+           if m and m.group(1) < days_before(ctx.date, 7)]
+    if not old:
+        return []
+    return [signal("friction", "questions.md", "inbox questions open longer than 7 days", "architect-os",
+                   f"{len(old)} open, oldest {min(old)}")]
+
+
+def normalise_cmd(c):
+    toks = str(c).strip().split()
+    if not toks:
+        return ""
+    head = os.path.basename(toks[0])
+    rest = [t for t in toks[1:3] if not t.startswith("-") and "/" not in t]
+    return norm(" ".join([head] + rest))
+
+
+def src_exec_audit(ctx):
+    p = ENV.get("ALTA_IMPROVE_EXEC_AUDIT")
+    if not p or not os.path.exists(p):
+        ctx.warn("source missing: exec audit (the Gateway audit is metadata_only, no command text): "
+                 "repeat_manual stays empty")
+        return []
+    lo = ctx.t1 - 7 * 86400
+    counts = {}
+    for line in open(p, encoding="utf-8", errors="replace"):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        at = float(d.get("at") or 0)
+        at = at / 1000.0 if at > 1e11 else at
+        if not (lo <= at < ctx.t1) or d.get("automated"):
+            continue
+        key = (str(d.get("agentId") or "?"), normalise_cmd(d.get("command") or ""))
+        if key[1]:
+            counts[key] = counts.get(key, 0) + 1
+    return [signal("repeat_manual", "exec-audit", f"{a}: {c}", "unknown", f"{n} runs in 7 days")
+            for (a, c), n in sorted(counts.items()) if n >= 3]
+
+
+# ------------------------------------------------------------------ demotions and decisions
+def demotions(ledger=None):
+    """{kind: until_ts} for active demotions (ledger action demote)."""
+    now, out = now_ts(), {}
+    for e in ledger if ledger is not None else read_ledger():
+        if e.get("action") == "demote" and e.get("kind"):
+            until = float(e.get("until") or 0)
+            if until > now:
+                out[e["kind"]] = max(out.get(e["kind"], 0), until)
+    return out
+
+
+def decisions(ledger=None):
+    """{fingerprint: last final decision entry}."""
+    out = {}
+    for e in ledger if ledger is not None else read_ledger():
+        if e.get("action") in FINAL and e.get("signal"):
+            if e["action"] == "link" and e["signal"] in out:
+                out[e["signal"]] = dict(out[e["signal"]], card=e.get("card"))
+            else:
+                out[e["signal"]] = e
+    return out
+
+
+# ------------------------------------------------------------------ collect
+def collect(date, as_json):
+    ctx = Ctx(date)
+    seen_p = os.path.join(STATE, "seen.json")
+    seen = read_json(seen_p, {})
+    meta = seen.pop("_meta", {})
+    sigs = []
+    for fn in (src_reviewer, src_pulse, src_board, src_questions, src_inventory, src_exec_audit):
+        try:
+            sigs += fn(ctx)
+        except Exception as e:   # one broken source never stops the others
+            ctx.warn(f"source error: {fn.__name__[4:]}: {type(e).__name__}: {str(e)[:120]}")
+    try:
+        rv, demote = src_reverts(ctx)
+        sigs += rv
+    except Exception as e:
+        demote = []
+        ctx.warn(f"source error: reverts: {type(e).__name__}: {str(e)[:120]}")
+    try:
+        sigs += src_ideas(ctx, meta)
+    except Exception as e:
+        ctx.warn(f"source error: ideas: {type(e).__name__}: {str(e)[:120]}")
+
+    ledger = read_ledger()
+    active = demotions(ledger)
+    done_demote = {(e.get("kind"), e.get("revert")) for e in ledger if e.get("action") == "demote"}
+    for kind, rsha, repo in demote:
+        if (kind, rsha) not in done_demote:
+            until = day_bounds(date)[0] + DEMOTE_DAYS * 86400
+            append_ledger({"action": "demote", "kind": kind, "revert": rsha, "repo": repo, "until": int(until),
+                           "why": f"L0 change of kind {kind} reverted ({repo} {rsha}): lane 1 for {DEMOTE_DAYS} days"})
+            active[kind] = until
+    dec = decisions(read_ledger())
+
+    uniq = {}
+    for s in sigs:
+        uniq.setdefault(s["fingerprint"], s)
+    lo7 = days_before(date, 6)
+    lo30 = days_before(date, 30)
+    rows = []
+    for fp, s in uniq.items():
+        e = seen.get(fp) or {"kind": s["kind"], "ref": s["ref"], "first_seen": date, "days": []}
+        e["days"] = sorted({d for d in e.get("days", []) if d >= lo30} | {date})
+        e["first_seen"] = min(e.get("first_seen") or date, date)
+        e["last_seen"] = max(e.get("last_seen") or date, date)
+        e["ref"] = s["ref"]
+        seen[fp] = e
+        d = dec.get(fp)
+        row = dict(s, id=fp, count_7d=sum(1 for x in e["days"] if lo7 <= x <= date), first_seen=e["first_seen"],
+                   decided=(f"{d['action']}" + (f" {d.get('card')}" if d.get("card") else "") + f" ({d.get('date')})")
+                   if d else None)
+        rows.append(row)
+    # prune entries not seen for 30 days
+    seen = {k: v for k, v in seen.items() if (v.get("last_seen") or "") >= lo30}
+    seen["_meta"] = meta
+    write_json(seen_p, seen)
+    if not os.path.exists(ledger_path()):   # the ledger exists from the first collect on (templates name it)
+        open(ledger_path(), "a").close()
+
+    rows.sort(key=lambda r: (r["decided"] is not None, KINDS.index(r["kind"]) if r["kind"] in KINDS else 99,
+                             -r["count_7d"], r["ref"]))
+    outdir = os.path.join(STATE, date)
+    os.makedirs(outdir, exist_ok=True)
+    with open(os.path.join(outdir, "signals.jsonl"), "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n")
+    open_rows = [r for r in rows if not r["decided"]]
+    new = [r for r in open_rows if r["first_seen"] == date]
+    write_md(os.path.join(outdir, "signals.md"), date, rows, open_rows, new, ctx.warns, active)
+    res = {"date": date, "signals": len(open_rows), "new": len(new), "total": len(rows), "warns": ctx.warns}
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False))
+    else:
+        for w in ctx.warns:
+            print(f"WARN {w}")
+        print(f"COLLECTED {date}: {len(open_rows)} open ({len(new)} new), {len(rows)} total -> {outdir}/signals.md")
+    return 0
+
+
+def write_md(p, date, rows, open_rows, new, warns, active):
+    L = [f"# Improve signals {date}", "",
+         f"{len(open_rows)} open ({len(new)} first seen today), {len(rows)} total. One `alta-improve decide` per open "
+         "signal: drop --why, merge <card>, or card --lane --module --kind (then link <card>).", ""]
+    if warns:
+        L += ["## Source warnings", ""] + [f"- WARN {w}" for w in warns] + [""]
+    if active:
+        L += ["## Demoted kinds (lane 0 refused)", ""]
+        L += [f"- {k} until {dt.datetime.fromtimestamp(u).date().isoformat()}" for k, u in sorted(active.items())] + [""]
+    L += ["## Open", ""]
+    if not open_rows:
+        L.append("- none")
+    for r in open_rows:
+        L.append(f"- `{r['id']}` {r['kind']} [{r['module']}] {r['ref']}"
+                 + (f" ({r['detail']})" if r["detail"] else "") + f" · 7d {r['count_7d']} · since {r['first_seen']}")
+    dec = [r for r in rows if r["decided"]]
+    if dec:
+        L += ["", "## Already decided (still happening)", ""]
+        L += [f"- `{r['id']}` {r['kind']} {r['ref'][:120]} · 7d {r['count_7d']} · {r['decided']}" for r in dec]
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("\n".join(L) + "\n")
+
+
+# ------------------------------------------------------------------ decide
+def policy_lane(paths):
+    """(strictest lane over paths, note). .alta/policy.toml: [[path]] glob = "...", level = "A0|A1|A2"."""
+    p = ENV.get("ALTA_IMPROVE_POLICY") or os.path.join(OS_REPO, ".alta", "policy.toml")
+    if not paths:
+        return 0, None
+    if not os.path.exists(p):
+        return 0, "no .alta/policy.toml: lane taken as given"
+    import fnmatch
+    rules, cur = [], {}
+    for line in open(p, encoding="utf-8"):
+        line = line.split("#", 1)[0].strip()
+        if line == "[[path]]":
+            if cur:
+                rules.append(cur)
+            cur = {}
+            continue
+        m = re.match(r'^(glob|level)\s*=\s*"([^"]*)"$', line)
+        if m:
+            cur[m.group(1)] = m.group(2)
+    if cur:
+        rules.append(cur)
+    lane, hit = 0, None
+    for path in paths:
+        for r in rules:
+            if r.get("glob") and fnmatch.fnmatch(path, r["glob"]):
+                lv = int(re.sub(r"\D", "", r.get("level", "A0")) or 0)
+                if lv > lane:
+                    lane, hit = lv, f"{path} is {r.get('level')} ({r['glob']})"
+    return lane, hit
+
+
+def card_spec(lane, module, kind, fp):
+    owner = ENV.get("ALTA_IMPROVE_OWNER") or (alta_owner.owner(OS_REPO) if alta_owner else "owner")
+    labels = ["src:improve", f"module:{module}", f"kind:{kind}", f"lane:{lane}"]
+    n = now_dt()
+    spec = {"labels": labels, "notes_footer": f"improve signal {fp}; lane L{lane}; commits carry the trailers "
+            f"`Improve-Kind: {kind}` and `Improve-Lane: {lane}` (a revert of an L0 change demotes its kind)."}
+    if lane == 0:
+        night = dt.datetime.combine(n.date(), dt.time.fromisoformat(NIGHT_START))
+        if n >= night:
+            night = n
+        spec.update(status="todo", scheduledAt=night.strftime("%Y-%m-%dT%H:%M"),
+                    flow="night window, built by the dispatcher under R-042, merged by the Reviewer")
+    elif lane == 1:
+        dl = n + dt.timedelta(hours=VETO_H)
+        spec.update(status="scheduled", scheduledAt=dl.strftime("%Y-%m-%dT%H:%M"),
+                    flow=f"72 h veto window: the owner's no -> done 'vetoed'; explicit go -> built the same day")
+        spec["labels"].append(f"veto:{dl.strftime('%Y-%m-%dT%H:%M')}")
+    else:
+        spec.update(status="blocked", flow="owner go (A2): one inbox question with a recommendation")
+        spec["labels"].append(f"wait:{owner}")
+    return spec
+
+
+def decide(argv):
+    if len(argv) < 2:
+        print("usage: alta-improve decide <signal-id> drop --why TEXT | merge <card> | link <card> | "
+              "card --lane 0|1|2 --module ID --kind K [--paths a,b]", file=sys.stderr)
+        return 2
+    sid, verb, rest = argv[0], argv[1], argv[2:]
+    seen = read_json(os.path.join(STATE, "seen.json"), {})
+    if sid not in seen or sid == "_meta":
+        print(f"REFUSE unknown signal {sid} (run collect first; ids are in <state>/<date>/signals.md)")
+        return 3
+    sig = seen[sid]
+
+    def opt(name, default=None):
+        return rest[rest.index(name) + 1] if name in rest and rest.index(name) + 1 < len(rest) else default
+    ledger = read_ledger()
+    if verb == "drop":
+        why = opt("--why")
+        if not why:
+            print("REFUSE drop needs --why \"<reason>\"")
+            return 3
+        append_ledger({"action": "drop", "signal": sid, "kind_signal": sig.get("kind"), "why": why})
+        print(f"OK dropped {sid}")
+        return 0
+    if verb in ("merge", "link"):
+        if not rest or rest[0].startswith("-"):
+            print(f"REFUSE {verb} needs a card id")
+            return 3
+        if verb == "link" and not any(e.get("action") == "card" and e.get("signal") == sid for e in ledger):
+            print(f"REFUSE link: no accepted card decision for {sid}")
+            return 3
+        append_ledger({"action": verb, "signal": sid, "card": rest[0], "kind_signal": sig.get("kind")})
+        print(f"OK {verb} {sid} -> {rest[0]}")
+        return 0
+    if verb != "card":
+        print(f"REFUSE unknown decision {verb}")
+        return 2
+    try:
+        lane = int(opt("--lane", ""))
+        assert lane in (0, 1, 2)
+    except (ValueError, AssertionError):
+        print("REFUSE card needs --lane 0|1|2")
+        return 3
+    module, kind = opt("--module"), opt("--kind")
+    if not module or not kind or not re.match(r"^[a-z0-9][a-z0-9_-]*$", kind):
+        print("REFUSE card needs --module <id> and --kind <k> (lowercase, [a-z0-9_-])")
+        return 3
+    paths = [x for x in (opt("--paths") or "").split(",") if x]
+
+    def refuse(reason):
+        append_ledger({"action": "refuse", "signal": sid, "lane": lane, "module": module, "kind": kind, "why": reason})
+        print(f"REFUSE {reason}")
+        return 3
+    dem = demotions(ledger)
+    if lane == 0 and kind in dem:
+        until = dt.datetime.fromtimestamp(dem[kind]).date().isoformat()
+        return refuse(f"kind {kind} is demoted to lane 1 until {until} (an L0 change of this kind was reverted)")
+    pl, note = policy_lane(paths)
+    if pl > lane:
+        return refuse(f"policy rates {note}: use --lane {pl} or higher")
+    d = today()
+    todays = [e for e in ledger if e.get("action") == "card" and e.get("date") == d]
+    if len(todays) >= CAP_TOTAL:
+        return refuse(f"cap: {CAP_TOTAL} new cards already opened today; the signal stays open for tomorrow")
+    if lane == 0 and sum(1 for e in todays if e.get("lane") == 0) >= CAP_L0:
+        return refuse(f"cap: {CAP_L0} lane-0 cards already scheduled tonight; the signal stays open for tomorrow")
+    spec = card_spec(lane, module, kind, sid)
+    append_ledger({"action": "card", "signal": sid, "lane": lane, "module": module, "kind": kind,
+                   "kind_signal": sig.get("kind"), "spec": spec, "note": note})
+    print("ACCEPT " + json.dumps(spec, ensure_ascii=False))
+    print(f"NEXT workboard_create with this spec, then `alta-improve decide {sid} link <card-id>`")
+    return 0
+
+
+# ------------------------------------------------------------------ status, check
+def collect_dates():
+    return sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(STATE, "*", "signals.jsonl")))
+
+
+def last_collect():
+    ds = collect_dates()
+    return ds[-1] if ds else None
+
+
+def status(as_json):
+    ledger = read_ledger()
+    d, last = today(), last_collect()
+    rows = []
+    if last:
+        rows = [json.loads(l) for l in open(os.path.join(STATE, last, "signals.jsonl"), encoding="utf-8") if l.strip()]
+    todays = [e for e in ledger if e.get("action") == "card" and e.get("date") == d]
+    res = {"last_collect": last, "open": sum(1 for r in rows if not r.get("decided")), "total": len(rows),
+           "cards_today": len(todays), "l0_today": sum(1 for e in todays if e.get("lane") == 0),
+           "caps": {"total": CAP_TOTAL, "l0": CAP_L0},
+           "demoted": {k: dt.datetime.fromtimestamp(u).date().isoformat() for k, u in demotions(ledger).items()}}
+    if as_json:
+        print(json.dumps(res))
+    else:
+        print(f"last collect {last or 'never'} · {res['open']} open / {res['total']} · cards today "
+              f"{res['cards_today']}/{CAP_TOTAL} (L0 {res['l0_today']}/{CAP_L0}) · demoted: "
+              + (", ".join(f"{k} until {u}" for k, u in res["demoted"].items()) or "none"))
+    return 0
+
+
+def check():
+    fails, warns = [], []
+    try:
+        read_ledger(strict=True)
+    except ValueError as e:
+        fails.append(str(e))
+    last = last_collect()
+    n = now_dt()
+    expect = n.date().isoformat() if n.hour >= 22 else days_before(n.date().isoformat(), 1)
+    if not last:
+        warns.append(f"no collect yet in {STATE} (the daily pass has not run)")
+    elif expect < collect_dates()[0]:
+        pass   # the loop started after the expected day
+    elif not os.path.exists(os.path.join(STATE, expect, "signals.jsonl")):
+        fails.append(f"{expect}/signals.jsonl missing (daily collect did not run; last {last})")
+    for w in warns:
+        print(f"WARN {w}")
+    for f in fails:
+        print(f"FAIL {f}")
+    if not fails:
+        print(f"OK alta-improve check (last collect {last or 'never'})")
+    return 1 if fails else 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "collect":
+        date = rest[rest.index("--date") + 1] if "--date" in rest else today()
+        try:
+            dt.date.fromisoformat(date)
+        except ValueError:
+            print(f"bad --date {date}", file=sys.stderr)
+            return 2
+        return collect(date, "--json" in rest)
+    if cmd == "decide":
+        return decide(rest)
+    if cmd == "status":
+        return status("--json" in rest)
+    if cmd == "check":
+        return check()
+    if cmd == "selftest":
+        t = os.path.join(ENGINE, "tests", "improve", "selftest.sh")
+        if not os.path.exists(t):
+            print(f"FAIL selftest missing: {t}")
+            return 1
+        return subprocess.call(["/bin/zsh", t])
+    print(f"unknown command {cmd}\n" + __doc__.splitlines()[0], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

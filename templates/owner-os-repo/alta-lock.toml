@@ -1,0 +1,10 @@
+# alta.lock: shared repos this system pins (alta-lock status / check). Add one [[repo]] table per pinned repo.
+schema = 1
+
+[[repo]]
+name = "alta-system/workflows"   # optional workflows a client turns on with alta-bootstrap --with <id> (INTERFACE.md v1)
+path = "~/alta_system/alta-system/workflows"
+mode = "pinned"            # detached at the tag's commit; moving it is a maint/ change of the owner's alta.lock
+tag = "v0.2.1"             # annotated release of workflows main
+commit = "917a65b3dec964a4ab0b32b8365faf31c8097c8d"
+used_by = ["workflows"]

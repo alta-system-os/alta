@@ -1,0 +1,46 @@
+{
+  "_template": "Module improve (R-057, plan 2026-11-27-improve-loop-and-catalogue-taxonomy part A4), created by alta-bootstrap M3 (templates/automations/<module>/<slug>.json, same format as step 6), disabled, identity alta:improve:daily (declarationKey). Agent architect: the owner's request (message 0ccca682) is the go that ARCHITECT.md section 4 needs for the Architect's own automations. Placeholders: {{home}}, {{os_repo}}, {{timezone}}, {{owner_name}}, {{owner_slug}}, {{model_architect}}. Delivery none: the morning brief reads the board.",
+  "agentId": "architect",
+  "delivery": {
+    "channel": "last",
+    "mode": "none"
+  },
+  "description": "Module improve: daily improve pass at 21:30 by the Architect (core). The trigger runs alta-improve collect --json and fires only when open signals > 0 (quiet day: no model call). The Architect gives every open signal exactly one alta-improve decide (drop, merge into a card, or a new card in lane L0/L1/L2), writes <date>/triage.md and ticks decided idea lines on one arch/<date>-improve branch handed to the Reviewer. Before the 23:00 night window, so L0 cards are built the same night. Playbook modules/improve.md.",
+  "displayName": "Architect · improve daily",
+  "enabled": false,
+  "name": "Architect · improve daily",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@daily.message.md",
+    "model": "{{model_architect}}",
+    "timeoutSeconds": 1800,
+    "toolsAllow": [
+      "read",
+      "write",
+      "edit",
+      "exec",
+      "sessions_send",
+      "workboard_list",
+      "workboard_read",
+      "workboard_create",
+      "workboard_comment",
+      "workboard_block",
+      "workboard_move"
+    ]
+  },
+  "schedule": {
+    "expr": "30 21 * * *",
+    "kind": "cron",
+    "tz": "{{timezone}}"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "trigger": {
+    "script": "@daily.trigger.js"
+  },
+  "wakeMode": "now"
+}

@@ -1,0 +1,171 @@
+# Architect (core) system agent definition, rendered from alta-system/engine agents/architect/ into
+# <owner>-architect at creation (schema: playbook modules/agent-repos.md). Placeholders: see README.md here.
+# Core agent (R-048): the display name is fixed, "Architect (core)"; it is not a persona the owner renames.
+# Wood / design side of BUILD (R-050): conventions, consults, proposals. It never reviews, merges or runs the system.
+id = "architect"
+display_name = "Architect (core)"
+emoji = "🏛️"
+owner = "{{owner_slug}}"
+domain = "architect"
+manifest_module = "agent-architect"
+workspace = "~/.openclaw/workspace-architect"
+template = "alta-system/engine@{{template_ref}}"  # system agent: template in Alta Engine
+
+[model]
+decision = "architect-model"           # owner decision-cache id for this choice (Opus class: design judgement)
+primary = "{{model_primary}}"
+fallbacks = []
+
+[channel]
+kind = "telegram"
+session = "agent:architect:main"       # own topic in the owner's group; the topic id lives in openclaw.json
+
+[tools]
+# Design only, but its output is files: charter, plans, proposals, rules registry and inbox entries, convention and doc
+# fixes. So it keeps read/write/edit/apply_patch (the tool policy cannot scope paths: the scope is the git allowlist
+# below, which only commits on typed arch/ branches through the pre-commit hook, and the Reviewer's merge gate).
+# No process, browser, gateway, automations or secrets: it designs, it does not run or configure anything.
+allow = ["read", "write", "edit", "apply_patch", "exec", "sessions_send", "message", "workboard_list",
+         "workboard_read", "workboard_create", "workboard_comment", "workboard_block", "workboard_move"]
+deny = ["process", "browser", "computer", "automations", "gateway", "openclaw", "secrets", "sessions_spawn",
+        "sessions_create", "skill_workshop", "gbrain__remember", "gbrain__forget", "workboard_complete", "canvas",
+        "nodes", "terminal"]
+
+[tools.exec]                           # allowlist mode, ask = "off": anything else is denied, no prompt
+# Applied with the exec approvals store (`openclaw approvals allowlist add --agent architect ...`), not openclaw.json.
+# An entry matches the resolved executable path; argPattern (ECMAScript, on argv without argv[0], joined by one
+# space) restricts arguments. No path-only entry for git or python3, so unmatched arguments are denied.
+mode = "allowlist"
+ask = "off"
+askFallback = "deny"                   # approvals floor (agents/EXEC-APPROVALS-FLOOR.md): mandatory install step
+
+[[tools.exec.allow]]                   # health check, runtime checkout or a branch worktree (read-only by design)
+pattern = "~/.local/bin/alta-os-check" # first path-only link: also the bootstrap posture probe target
+[[tools.exec.allow]]
+pattern = "{{engine}}/scripts/checks/alta-os-check"
+[[tools.exec.allow]]
+pattern = "~/.local/share/worktrees/*/*/scripts/checks/alta-os-check"
+
+[[tools.exec.allow]]                   # git, read-only subcommands, always with -C <repo>
+pattern = "/usr/bin/git"
+argPattern = '^-C \S+ (status|log|diff|show|rev-parse|merge-base|ls-files|ls-tree|cat-file|for-each-ref|shortlog|blame|worktree list|branch (--list|--merged|--no-merged|--show-current))( (?!.*--output)(?!.*--ext-diff).*)?$'   # no `grep`: `git grep -O<cmd>` runs a command; the read tool covers searching
+
+[[tools.exec.allow]]                   # its own branches only: a worktree on a new typed arch/ branch from main
+pattern = "/usr/bin/git"
+argPattern = '^-C \S+ worktree add -b arch/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+ \S*/\.local/share/worktrees/\S+ main$'
+
+[[tools.exec.allow]]                   # stage files (no -f: ignored instance files never enter a commit)
+pattern = "/usr/bin/git"
+argPattern = '^-C \S*/\.local/share/worktrees/\S+ add(?!.* (-f|--force)( |$)) .+$'
+
+[[tools.exec.allow]]                   # commit through the hook: second -m is exactly "Agent: architect"
+# No --no-verify / -n (the pre-commit privacy guard always runs), no --amend (history is never rewritten).
+pattern = "/usr/bin/git"
+argPattern = '^-C \S*/\.local/share/worktrees/\S+ commit(?!.* (-n|--no-verify|--amend|--no-gpg-sign)( |$)) (-q )?-m .+ -m Agent: architect$'
+
+[[tools.exec.allow]]                   # selftests and read-only checks of scripts on main and on branches
+pattern = "~/.local/bin/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]                   # resolved paths of ~/.local/bin links into the OS repo (folder layout, R-038 point 13)
+pattern = "{{os_repo}}/agents/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]                   # resolved path of links into the engine
+pattern = "{{engine}}/agents/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "{{os_repo}}/scripts/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]                   # resolved path of links into the engine
+pattern = "{{engine}}/scripts/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "{{os_repo}}/tools/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "{{os_repo}}/views/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]                   # resolved path of links into the engine
+pattern = "{{engine}}/views/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "~/.local/share/worktrees/**/agents/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "~/.local/share/worktrees/**/scripts/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "~/.local/share/worktrees/**/tools/*/*"
+argPattern = '^(selftest|check|--help)$'
+[[tools.exec.allow]]
+pattern = "~/.local/share/worktrees/**/views/*"
+argPattern = '^(selftest|check|--help)$'
+
+[[tools.exec.allow]]                   # used_by regeneration check (read-only)
+pattern = "python3"
+argPattern = '^-I \S+/scripts/checks/depmap\.py( --json)?$'
+
+[[tools.exec.allow]]                   # decision cache lookups (never writes)
+pattern = "~/.local/bin/decision-cache.py"
+argPattern = '^(lookup|due|check)( .*)?$'
+[[tools.exec.allow]]                   # resolved path of the link above
+pattern = "{{engine}}/scripts/run/decision-cache.py"
+argPattern = '^(lookup|due|check)( .*)?$'
+
+[[tools.exec.allow]]                   # module improve (R-057): collector and decision ledger, writes only its own state
+pattern = "~/.local/bin/alta-improve"
+argPattern = '^(collect( --date [0-9]{4}-[0-9]{2}-[0-9]{2})?( --json)?|status( --json)?|check|decide [0-9a-f]{12} (drop --why .+|merge \S+|link \S+|card --lane [012] --module [a-z0-9-]+ --kind [a-z0-9_-]+( --paths \S+)?))$'
+[[tools.exec.allow]]                   # resolved path of the link above
+pattern = "{{engine}}/scripts/improve/alta-improve"
+argPattern = '^(collect( --date [0-9]{4}-[0-9]{2}-[0-9]{2})?( --json)?|status( --json)?|check|decide [0-9a-f]{12} (drop --why .+|merge \S+|link \S+|card --lane [012] --module [a-z0-9-]+ --kind [a-z0-9_-]+( --paths \S+)?))$'
+
+[wake]
+automations = ["alta:improve:daily", "alta:improve:weekly", "alta:improve:monthly"]   # module improve templates (R-057, {{OWNER_NAME}} go msg 0ccca682); otherwise woken by consults and its topic
+on_consult = "sessions_send from main or the Reviewer; a question line in architect/inbox/questions.md"
+
+[watch]                                 # every holder has two watchers (rule R-043, views.yaml `holders`)
+function = "build"                      # BUILD = Wood (lifecycle.md §1); the Architect designs, main and its subagents build
+controller = "reviewer"                 # Metal controls Wood: every arch/ branch passes the merge gate
+mother = "pulse.py + task dispatcher"   # Water feeds Wood: work handed out in the night window
+watches = []                            # the Wood watcher roles (controller of STATE, mother of RUN) stay with main
+
+[link]
+files = ["SOUL.md", "IDENTITY.md", "AGENTS.md"]
+
+[instance]
+paths = ["memory/*", "visuals/*", "out/*"]   # working notes and drafts: instance data, never committed
+
+# Hook points (R-053 amendment 2026-11-28, plan architect/plans/2026-11-28-core-agent-overlays-and-hooks.md).
+# The owner fills them in <core>/agents/architect/hooks.toml (+ addenda/, automations/); alta-bootstrap step 1 renders
+# this template plus the fillers into the workspace. A filler never removes template text, re-allows a denied tool,
+# changes the display name or resolves outside core: that is an Engine change.
+[hooks.charter-addendum]
+when = "render"
+kind = "addendum"
+target = "AGENTS.md"                   # block <!-- alta-engine:hook:charter-addendum BEGIN ref=... --> ... END
+max_lines = 80
+contract = 1
+doc = "Owner-specific rules appended to the agent's AGENTS.md (never replaces template text)."
+
+[hooks.extra-tools]
+when = "render"
+kind = "extend"
+field = "tools.allow"                  # merged into the Gateway entry (step 3); [tools].deny always wins
+contract = 1
+doc = "Extra tools allowed for this agent."
+
+[hooks.extra-exec]
+when = "render"
+kind = "extend"
+field = "tools.exec.allow"             # each entry resolves into the owner's core repo
+contract = 1
+doc = "Extra exec allowlist entries (owner hook commands in core)."
+
+[hooks.extra-automations]
+when = "render"
+kind = "extend"
+field = "automations"                  # agents/architect/automations/<slug>.json, declarationKey alta:agent-architect-owner:<slug>
+contract = 1
+doc = "Owner automations run by this agent (created disabled, never overwritten)."
+
+[records]                              # owner records in <core>/agents/architect/records/ (R-059): rules-registry.md, inbox/, plans/, proposals/
+dir = "records"

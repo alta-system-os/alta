@@ -1,0 +1,17 @@
+# EXAMPLE for clients: a custom connector (not restic). Copy this folder to backup/connectors/<your-name>/, set
+# `example: false`, and implement the six verbs in ./connector. alta-backup never runs a connector with example: true.
+name: example-custom
+type: custom
+description: Template showing the public connector contract (rsync to a mounted NAS share). Not enabled.
+example: true
+target:
+  path: /Volumes/nas-share/alta-backup
+secret_refs: {}                 # names only, e.g. {password: "keychain:my-service/my-account"}
+retention: {keep_daily: 7, keep_weekly: 4, keep_monthly: 12, approved: false}
+schedule_slot: "after the built-in connectors"
+order: 90
+phase: build
+owner: client
+heavy: false
+requires: [volume_mounted]
+enabled: false

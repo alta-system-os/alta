@@ -1,0 +1,38 @@
+#!/bin/zsh
+# pre-commit: block commits when alta-os-check reports a FAIL, or when staged files look like secrets.
+# Installed with: git config core.hooksPath hooks
+set -u
+ROOT=$(git rev-parse --show-toplevel) || exit 1
+# Git keeps a linked worktree's index beside its private HEAD, not in the
+# common .git directory. Never silently commit another checkout's staged files.
+# Keep Git's temporary index for --only/-a (index.lock / next-index-*).
+GIT_PRIVATE_DIR=$(git rev-parse --absolute-git-dir) || exit 1
+COMMIT_INDEX=${GIT_INDEX_FILE:-$GIT_PRIVATE_DIR/index}
+if [[ "${COMMIT_INDEX:A:h}" != "${GIT_PRIVATE_DIR:A}" ]]; then
+  echo "pre-commit: index is outside this worktree's git directory. Unset the foreign GIT_INDEX_FILE and retry. Commit blocked."
+  exit 1
+fi
+INDEX_TREE=$(git write-tree) || exit 1
+# 0. private/ stays local (plan foundation step 1.6, enforced): never staged, even with git add -f. hooks/pre-push
+#    is the enforcing guard for anything that slips past (commits made with --no-verify).
+if git diff --cached --name-only --diff-filter=ACMR | grep -qE '^private(/|$)'; then
+  echo "pre-commit: files under private/ are staged. private/ stays local, never committed. Commit blocked."; exit 1
+fi
+# 1. Secrets guard on staged content (cheap regex, see .gitignore for the excluded files).
+# sk- keys need a left boundary, or words ending in "sk" (task-, risk-, desk-, disk-) match; JWTs and hyphenated
+# sk- keys (sk-proj-...) are secrets too (salvaged from Engine kuro/2026-11-26-host-checks f013707, f13edc0).
+SECRET_RE='((^|[^A-Za-z0-9_-])sk-(ant-[A-Za-z0-9_-]{10,}|[A-Za-z0-9]{32,}|[A-Za-z0-9]+-[A-Za-z0-9_-]{20,})|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|xox[abp]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY|[0-9]{8,10}:AA[A-Za-z0-9_-]{33})'
+if git diff --cached --name-only -z --diff-filter=ACM | xargs -0 -I{} git show ":{}" 2>/dev/null \
+   | grep -nE "$SECRET_RE" >/dev/null; then
+  echo "pre-commit: staged content looks like a secret (token / API key / private key). Commit blocked."; exit 1
+fi
+# 2. Full read-only system check.
+ALTA_OS_REPO="$ROOT" "$ROOT/scripts/checks/alta-os-check" --quiet --changed || { echo "pre-commit: alta-os-check reported FAIL. Fix it, or commit with --no-verify only if the failure is unrelated and reported."; exit 1; }
+
+# Read-only checks must not change what Git is about to commit. Do not restore
+# an index automatically: leave the evidence for the caller to inspect.
+AFTER_TREE=$(git write-tree) || exit 1
+if [[ "$AFTER_TREE" != "$INDEX_TREE" ]]; then
+  echo "pre-commit: checks changed the commit index. Inspect staged changes before retrying. Commit blocked."
+  exit 1
+fi

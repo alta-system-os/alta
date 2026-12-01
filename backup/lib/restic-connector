@@ -1,0 +1,397 @@
+#!/usr/bin/env -S /opt/homebrew/bin/python3 -I
+"""restic-connector <init|backup|verify [--deep]|restore-test|prune|status> : shared restic implementation of the
+Alta backup connector contract (types restic-local and restic-s3). Called by alta-backup, never directly by cron.
+
+Contract (public, see 06-deployment/modules/backup.md section "Connector interface"):
+  env ALTA_BACKUP_CONFIG   JSON file: merged connector config (connector.yaml + machine override), no secret values
+  env ALTA_BACKUP_INCLUDE  file: absolute paths to back up, one per line (already expanded)
+  env ALTA_BACKUP_EXCLUDE  file: restic exclude patterns
+  env ALTA_BACKUP_DUMPS    directory holding the database pre-dumps (dumps/<date>/)
+  env ALTA_BACKUP_WORK     scratch directory owned by this run
+  stdout: exactly one JSON object {ok, connector, verb, started, ended, details}
+  exit: 0 ok, 1 failed, 2 target unavailable (WARN), 3 misconfigured
+Never prints, logs or passes a secret as an argument: the restic password is read by restic itself through
+RESTIC_PASSWORD_COMMAND (Keychain) or RESTIC_PASSWORD_FILE; S3 keys go through the child environment only."""
+import datetime as dt, glob, hashlib, json, os, random, shutil, subprocess, sys, tempfile
+
+HOME = os.path.expanduser("~")
+RESTIC = shutil.which("restic", path="/opt/homebrew/bin:/usr/local/bin:/usr/bin") or "restic"
+ARGS = sys.argv[1:]
+if not ARGS or ARGS[0] in ("-h", "--help"):
+    print(__doc__); sys.exit(0)
+VERB = ARGS[0]
+DEEP = "--deep" in ARGS
+STARTED = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def out(code, ok, details, cfg_name="?"):
+    print(json.dumps({"ok": ok, "connector": cfg_name, "verb": VERB, "started": STARTED,
+                      "ended": dt.datetime.now().astimezone().isoformat(timespec="seconds"), "details": details}))
+    sys.exit(code)
+
+
+try:
+    CFG = json.load(open(os.environ["ALTA_BACKUP_CONFIG"]))
+except Exception as e:  # noqa: BLE001
+    out(3, False, {"error": f"ALTA_BACKUP_CONFIG unreadable: {type(e).__name__}"})
+NAME = CFG.get("name", "?")
+TYPE = CFG.get("type")
+TARGET = CFG.get("target") or {}
+REFS = CFG.get("secret_refs") or {}
+WORK = os.environ.get("ALTA_BACKUP_WORK") or tempfile.mkdtemp(prefix="alta-backup-")
+LOG = open(os.path.join(WORK, "restic.stderr.log"), "a")
+
+
+def done(code, ok, details):
+    out(code, ok, details, NAME)
+
+
+def keychain(ref):
+    """'keychain:<service>/<account>' -> value (kept in memory, never printed)."""
+    svc, _, acct = ref[len("keychain:"):].partition("/")
+    r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", svc, "-a", acct, "-w"],
+                       capture_output=True, text=True)
+    return r.stdout.rstrip("\n") if r.returncode == 0 and r.stdout.strip() else None
+
+
+def keychain_exists(ref):
+    svc, _, acct = ref[len("keychain:"):].partition("/")
+    return subprocess.run(["/usr/bin/security", "find-generic-password", "-s", svc, "-a", acct],
+                          capture_output=True).returncode == 0
+
+
+# ---------- target resolution ----------
+def volume_info(mount):
+    import plistlib
+    r = subprocess.run(["/usr/sbin/diskutil", "info", "-plist", mount], capture_output=True)  # read-only query
+    try:
+        return plistlib.loads(r.stdout) if r.returncode == 0 else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def resolve_local():
+    """Return (repo_path, None) or (None, (exit_code, details)). Never formats, erases or partitions anything:
+    the only disk command used is `diskutil info` (read-only)."""
+    if TARGET.get("path"):  # plain directory target (self-test, NAS mount, second internal disk)
+        p = os.path.expanduser(TARGET["path"])
+        parent = os.path.dirname(p.rstrip("/"))
+        if not os.path.isdir(parent):
+            return None, (2, {"reason": "target_parent_missing", "path": parent})
+        return p, None
+    want_uuid = (TARGET.get("volume_uuid") or "").strip().upper()
+    want_name = (TARGET.get("volume_name") or "").strip()
+    if not want_uuid and not want_name:
+        return None, (3, {"reason": "no volume_name / volume_uuid / path configured"})
+    mount = None
+    for entry in sorted(os.listdir("/Volumes")) if os.path.isdir("/Volumes") else []:
+        m = os.path.join("/Volumes", entry)
+        if not os.path.ismount(m):
+            continue
+        if want_uuid:
+            if (volume_info(m).get("VolumeUUID") or "").upper() == want_uuid:
+                mount = m; break
+        elif entry == want_name:
+            mount = m; break
+    if not mount:
+        return None, (2, {"reason": "volume_not_mounted", "volume_name": want_name or None,
+                          "volume_uuid": want_uuid or None})
+    info = volume_info(mount)
+    if info and not info.get("WritableVolume", True):
+        return None, (3, {"reason": "volume_read_only", "mount": mount,
+                          "filesystem": info.get("FilesystemName") or info.get("FilesystemType"),
+                          "hint": "read-only filesystem (often NTFS on macOS). Reformatting is an owner decision (A2), never automatic."})
+    repo_dir = TARGET.get("repo_dir") or "alta-backup-restic"
+    if "/" in repo_dir or repo_dir in (".", ".."):
+        return None, (3, {"reason": "repo_dir must be a single folder name at the volume root"})
+    return os.path.join(mount, repo_dir), None
+
+
+def build_env():
+    """Return (env, repo_url, extra_args) or exits 2/3."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("RESTIC_", "AWS_"))}
+    env.update(GOMAXPROCS=str(CFG.get("gomaxprocs", 2)), GOMEMLIMIT=str(CFG.get("gomemlimit", "1GiB")))
+    pw = REFS.get("password", "")
+    if pw.startswith("keychain:"):
+        if not keychain_exists(pw):
+            done(3, False, {"reason": "restic password missing from Keychain", "ref": pw,
+                            "fix": "alta-backup password-init"})
+        svc, _, acct = pw[len("keychain:"):].partition("/")
+        env["RESTIC_PASSWORD_COMMAND"] = f"/usr/bin/security find-generic-password -s {svc} -a {acct} -w"
+    elif pw.startswith("file:"):
+        env["RESTIC_PASSWORD_FILE"] = os.path.expanduser(pw[5:])
+    else:
+        done(3, False, {"reason": "secret_refs.password must be keychain:<service>/<account> or file:<path>"})
+    extra = []
+    if TYPE == "restic-local":
+        repo, err = resolve_local()
+        if err:
+            done(err[0], False, err[1])
+        return env, repo, extra
+    if TYPE == "restic-s3":
+        endpoint = (TARGET.get("endpoint") or "").rstrip("/")
+        bucket = TARGET.get("bucket") or ""
+        if not endpoint or not bucket:
+            done(2, False, {"reason": "not_provisioned", "hint": "endpoint/bucket not set in the machine override yet (A2: the owner creates the bucket)"})
+        for k, envname in (("access_key_id", "AWS_ACCESS_KEY_ID"), ("secret_access_key", "AWS_SECRET_ACCESS_KEY")):
+            ref = REFS.get(k, "")
+            val = keychain(ref) if ref.startswith("keychain:") else None
+            if not val:
+                done(2, False, {"reason": "not_provisioned", "missing_secret_ref": ref,
+                                "hint": "token not stored yet (A2)"})
+            env[envname] = val
+        prefix = (TARGET.get("prefix") or "").strip("/")
+        repo = f"s3:{endpoint}/{bucket}" + (f"/{prefix}" if prefix else "")
+        if TARGET.get("region"):
+            extra += ["-o", f"s3.region={TARGET['region']}"]
+        return env, repo, extra
+    done(3, False, {"reason": f"unsupported type {TYPE!r} for restic-connector"})
+
+
+ENV, REPO, EXTRA = build_env()
+ENV["RESTIC_REPOSITORY"] = REPO  # path or s3 URL; contains no secret
+
+
+def restic(*args, capture=True, nolock=False):
+    cmd = ["/usr/bin/nice", "-n", "15", RESTIC, *EXTRA, *(["--no-lock"] if nolock else []), *args]
+    LOG.write(f"\n# {dt.datetime.now().isoformat(timespec='seconds')} restic {' '.join(args)}\n"); LOG.flush()
+    return subprocess.run(cmd, env=ENV, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                          stderr=LOG, text=True)
+
+
+def repo_exists():
+    r = restic("cat", "config", nolock=True)
+    return r.returncode == 0, r.returncode
+
+
+def fail_from(r, what):
+    code = {10: 2, 12: 3}.get(r.returncode, 1)  # 10 repo missing, 12 wrong password
+    reason = {10: "repository_not_initialized", 12: "wrong_password", 11: "repository_locked"}.get(r.returncode, f"{what}_failed")
+    tail = open(LOG.name).read()[-600:]
+    done(code, False, {"reason": reason, "restic_exit": r.returncode, "stderr_tail": tail})
+
+
+# ---------- verbs ----------
+def v_init():
+    ok, rc = repo_exists()
+    if ok:
+        done(0, True, {"repository": REPO, "created": False})
+    if TYPE == "restic-local" and os.path.isdir(REPO) and os.listdir(REPO):
+        done(3, False, {"reason": "repo_dir exists, is not empty and is not a restic repository; refusing", "path": REPO})
+    if TYPE == "restic-local":
+        os.makedirs(REPO, exist_ok=True)
+    r = restic("init")
+    if r.returncode:
+        fail_from(r, "init")
+    done(0, True, {"repository": REPO, "created": True})
+
+
+def v_backup():
+    inc, exc = os.environ.get("ALTA_BACKUP_INCLUDE"), os.environ.get("ALTA_BACKUP_EXCLUDE")
+    if not inc or not os.path.isfile(inc):
+        done(3, False, {"reason": "ALTA_BACKUP_INCLUDE missing"})
+    tags = ["alta-backup", dt.date.today().isoformat()] + list(CFG.get("tags") or [])
+    args = ["backup", "--json", "--quiet", "--files-from-verbatim", inc, "--exclude-caches", "--host",
+            os.environ.get("ALTA_BACKUP_HOST", "alta-mac")]
+    if exc and os.path.isfile(exc):
+        args += ["--exclude-file", exc]
+    for t in tags:
+        args += ["--tag", t]
+    r = restic(*args)
+    summary = {}
+    for line in (r.stdout or "").splitlines():
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        if j.get("message_type") == "summary":
+            summary = {k: j.get(k) for k in ("snapshot_id", "files_new", "files_changed", "files_unmodified",
+                                               "dirs_new", "data_added", "total_files_processed",
+                                               "total_bytes_processed", "total_duration")}
+    if r.returncode == 3:  # snapshot written, some files unreadable
+        done(0, True, {"repository": REPO, "summary": summary, "warning": "incomplete: some files could not be read (see log)"})
+    if r.returncode:
+        fail_from(r, "backup")
+    done(0, True, {"repository": REPO, "summary": summary})
+
+
+def v_verify():
+    args = ["check"] + (["--read-data-subset", str(CFG.get("deep_subset", "5%"))] if DEEP else [])
+    r = restic(*args)
+    if r.returncode:
+        fail_from(r, "check")
+    done(0, True, {"repository": REPO, "deep": DEEP})
+
+
+def parse_ts(s):
+    # restic RFC3339 with nanoseconds -> epoch float
+    if not s:
+        return None
+    main, frac = (s.split(".", 1) + [""])[:2] if "." in s else (s[:19], s[19:])
+    tz = ""
+    for i, c in enumerate(frac):
+        if c in "+-Z":
+            tz = frac[i:]; frac = frac[:i]; break
+    if not tz and len(main) > 19:
+        tz = main[19:]; main = main[:19]
+    tz = "+00:00" if tz == "Z" else tz
+    try:
+        return dt.datetime.fromisoformat(f"{main}.{(frac or '0')[:6].ljust(6, '0')}{tz}").timestamp()
+    except ValueError:
+        return None
+
+
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def v_restore_test():
+    n_sample = int(CFG.get("restore_sample", 50))
+    max_size = int(CFG.get("restore_max_file_bytes", 100 * 1024 * 1024))
+    dumps_root = os.path.realpath(os.environ.get("ALTA_BACKUP_DUMPS", os.path.join(HOME, ".local/share/backup/dumps")))
+    p = subprocess.Popen(["/usr/bin/nice", "-n", "15", RESTIC, *EXTRA, "--no-lock", "ls", "--json", "latest"],
+                         env=ENV, stdout=subprocess.PIPE, stderr=LOG, text=True)
+    rng = random.Random(dt.date.today().toordinal())
+    sample, seen, dumps, git_dirs, snap = [], 0, {}, [], None
+    for line in p.stdout:
+        try:
+            n = json.loads(line)
+        except ValueError:
+            continue
+        if n.get("struct_type") == "snapshot":
+            snap = n.get("short_id") or (n.get("id") or "")[:8]; continue
+        path = n.get("path", "")
+        if n.get("type") == "dir" and path.endswith("/.git"):
+            git_dirs.append(path); continue
+        if n.get("type") != "file":
+            continue
+        if path.startswith(dumps_root + "/"):
+            day = path[len(dumps_root) + 1:].split("/", 1)[0]
+            dumps.setdefault(day, []).append(n); continue
+        # restic expands $VAR in --include-file lines and has no escape for '$': skip such names (e.g. Kotlin
+        # Foo$Companion.class), else another file is restored and reported as size_mismatch.
+        if 0 < (n.get("size") or 0) <= max_size and "/.git/" not in path and "$" not in path:
+            seen += 1
+            if len(sample) < n_sample:
+                sample.append(n)
+            else:
+                j = rng.randrange(seen)
+                if j < n_sample:
+                    sample[j] = n
+    p.wait()
+    if p.returncode:
+        class R: returncode = p.returncode
+        fail_from(R, "ls")
+    latest_dumps = dumps[max(dumps)] if dumps else []
+    git_pick = None
+    if git_dirs:  # prefer the OS repo (small, always present), else the shortest path
+        try:  # the owner OS repo by name (resolver), else the shortest path
+            sys.dont_write_bytecode = True
+            sys.path.insert(0, os.path.join(alta_code_root := os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib"))
+            import alta_owner
+            os_name = "/" + os.path.basename(alta_owner.live_repo(alta_owner.os_repo(alta_code_root))) + "/.git"
+        except (ImportError, SystemExit):
+            os_name = None
+        git_pick = next((g for g in git_dirs if os_name and g.endswith(os_name)), min(git_dirs, key=len))
+    tmp_root = os.path.join(WORK, "restore-test")
+    os.makedirs(tmp_root, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix="rt-", dir=tmp_root)
+    details = {"repository": REPO, "snapshot": snap, "sampled_files": len(sample), "dumps": len(latest_dumps),
+               "git_repo": git_pick, "checksum_match": 0, "checksum_mismatch": [], "changed_since_snapshot": 0,
+               "size_mismatch": [], "pg_restore_list": [], "git_fsck": None}
+    try:
+        incl = os.path.join(tmp_root, "include.txt")
+        with open(incl, "w") as f:
+            for n in sample + latest_dumps:
+                f.write(n["path"].replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?").replace("[", "\\[") + "\n")
+            if git_pick:
+                f.write(git_pick + "\n")
+        r = restic("restore", "latest", "--target", tmp, "--include-file", incl, nolock=True)
+        if r.returncode:
+            fail_from(r, "restore")
+        for n in sample + latest_dumps:
+            rp = tmp + n["path"]
+            if not os.path.isfile(rp) or os.path.getsize(rp) != n.get("size"):
+                details["size_mismatch"].append(n["path"]); continue
+            live = n["path"]
+            lm, nm = (os.stat(live).st_mtime if os.path.isfile(live) else None), parse_ts(n.get("mtime"))
+            if lm is not None and nm is not None and abs(lm - nm) < 1 and os.path.getsize(live) == n.get("size"):
+                if sha(live) == sha(rp):
+                    details["checksum_match"] += 1
+                else:
+                    details["checksum_mismatch"].append(live)
+            else:
+                details["changed_since_snapshot"] += 1  # live copy changed or gone: size check only
+        for n in latest_dumps:
+            if not n["path"].endswith(".dump"):
+                continue
+            rp = tmp + n["path"]
+            res = "skipped (no pg_restore: brew install postgresql@18)"
+            # dump kind local-pg_dump (native Homebrew postgresql@N, N from pgvector's majors) and docker-pg_dump (add-on
+            # supabase) are both -Fc archives: the newest Homebrew pg_restore lists either; the container is only a
+            # fallback for an add-on-only host
+            kegs = sorted(glob.glob("/opt/homebrew/opt/postgresql@*/bin/pg_restore") + glob.glob("/usr/local/opt/postgresql@*/bin/pg_restore"),
+                          key=lambda p: int(p.split("@")[-1].split("/")[0]) if p.split("@")[-1].split("/")[0].isdigit() else 0, reverse=True)
+            local = next((p for p in [os.path.join(CFG.get("pg_bin", ""), "pg_restore") if CFG.get("pg_bin") else ""] + kegs
+                          if p and os.access(p, os.X_OK)), None)
+            container = CFG.get("pg_container")
+            docker = None if local or not container else shutil.which(
+                "docker", path="/opt/homebrew/bin:/usr/local/bin:/Applications/Docker.app/Contents/Resources/bin")
+            argv = [local, "--list", rp] if local else ([docker, "exec", "-i", container, "pg_restore", "--list"] if docker else None)
+            if argv:
+                with open(rp, "rb") as fh:
+                    pr = subprocess.run(argv, stdin=fh, capture_output=True)
+                entries = sum(1 for l in pr.stdout.decode(errors="replace").splitlines() if l and not l.startswith(";"))
+                res = f"ok ({entries} TOC entries)" if pr.returncode == 0 and entries else f"FAIL rc={pr.returncode}"
+            details["pg_restore_list"].append({"dump": os.path.basename(n["path"]), "result": res})
+        if git_pick:
+            g = subprocess.run(["/usr/bin/git", "--git-dir", tmp + git_pick, "fsck", "--no-dangling", "--no-progress"],
+                               capture_output=True, text=True)
+            details["git_fsck"] = "ok" if g.returncode == 0 else f"FAIL: {g.stderr.strip()[-200:]}"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)  # only this run's own temp dir
+    bad = (details["checksum_mismatch"] or details["size_mismatch"]
+           or any(d["result"].startswith("FAIL") for d in details["pg_restore_list"])
+           or (details["git_fsck"] or "ok").startswith("FAIL") or not (sample or latest_dumps))
+    done(1 if bad else 0, not bad, details)
+
+
+def v_prune():
+    ret = CFG.get("retention") or {}
+    if not ret.get("approved"):
+        done(3, False, {"reason": "retention policy not approved (A2: the owner approves once)", "retention": ret})
+    args = ["forget", "--prune", "--tag", "alta-backup", "--group-by", "host"]
+    for k in ("keep_daily", "keep_weekly", "keep_monthly", "keep_yearly"):
+        if ret.get(k):
+            args += [f"--{k.replace('_', '-')}", str(int(ret[k]))]
+    if len(args) == 6:
+        done(3, False, {"reason": "retention has no keep_* rule; refusing to prune"})
+    r = restic(*args)
+    if r.returncode:
+        fail_from(r, "forget")
+    done(0, True, {"repository": REPO, "retention": ret})
+
+
+def v_status():
+    r = restic("snapshots", "--json", "--latest", "1", "--tag", "alta-backup", nolock=True)
+    if r.returncode:
+        fail_from(r, "snapshots")
+    snaps = json.loads(r.stdout or "[]")
+    if not snaps:
+        done(0, True, {"repository": REPO, "reachable": True, "snapshots": 0, "last_snapshot_age_h": None})
+    last = max(snaps, key=lambda s: s.get("time", ""))
+    t = parse_ts(last.get("time"))
+    age = round((dt.datetime.now().timestamp() - t) / 3600, 1) if t else None
+    done(0, True, {"repository": REPO, "reachable": True, "last_snapshot": last.get("short_id"),
+                   "last_snapshot_time": last.get("time"), "last_snapshot_age_h": age})
+
+
+VERBS = {"init": v_init, "backup": v_backup, "verify": v_verify, "restore-test": v_restore_test,
+         "prune": v_prune, "status": v_status}
+if VERB not in VERBS:
+    done(3, False, {"reason": f"unknown verb {VERB}"})
+VERBS[VERB]()

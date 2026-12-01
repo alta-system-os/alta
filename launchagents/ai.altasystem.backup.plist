@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Alta backup: `alta-backup tick` runs whatever is due (01:00 nightly dumps + backups, Friday 02:00 restore-test,
+     18:00 freshness status). Exits 2 cleanly while no target is ready. Installed copy: ~/Library/LaunchAgents/. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>ai.altasystem.backup</string>
+  <key>ProgramArguments</key><array><string>{{OWNER_HOME}}/.local/bin/alta-backup</string><string>tick</string></array>
+  <key>StartCalendarInterval</key><array>
+    <dict><key>Hour</key><integer>1</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>2</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>0</integer></dict>
+  </array>
+  <key>RunAtLoad</key><false/>
+  <key>Nice</key><integer>15</integer>
+  <key>LowPriorityIO</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>{{OWNER_HOME}}/Library/Logs/alta-backup/tick.log</string>
+  <key>StandardErrorPath</key><string>{{OWNER_HOME}}/Library/Logs/alta-backup/tick.err</string>
+</dict></plist>

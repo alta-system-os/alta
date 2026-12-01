@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One shared gbrain MCP server over HTTP on loopback, replacing the per-session stdio serves started by the
+     OpenClaw Gateway (known issue G1). Installed and loaded by alta-bootstrap S3, rendered with absolute paths
+     (X1), only when the Gateway has no stdio gbrain entry (G9). Design: architect/plans/2026-11-24-gbrain-shared-http-mcp.md. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ai.altasystem.gbrain-mcp</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{OWNER_HOME}}/.bun/bin/gbrain</string>
+    <string>serve</string>
+    <string>--http</string>
+    <string>--bind</string><string>127.0.0.1</string>
+    <string>--port</string><string>3131</string>
+    <string>--surface</string><string>starter</string>
+    <string>--advertise</string><string>verbs</string>
+    <string>--suppress-bootstrap-token</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>{{OWNER_HOME}}/.bun/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>HOME</key><string>{{OWNER_HOME}}</string>
+    <key>GBRAIN_HOME</key><string>{{OWNER_HOME}}</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>{{OWNER_HOME}}/Library/Logs/gbrain-mcp/stdout.log</string>
+  <key>StandardErrorPath</key><string>{{OWNER_HOME}}/Library/Logs/gbrain-mcp/stderr.log</string>
+</dict>
+</plist>

@@ -1,0 +1,429 @@
+#!/usr/bin/env -S /opt/homebrew/bin/python3 -I
+"""alta-lock status | check [--quiet] [--lock PATH] : read the system lockfile alta.lock (foundation plan §3.2, §3.6).
+
+  status   one STATUS line per locked repo (mode, locked commit, checkout HEAD, dirty and untracked counts), and
+           BEHIND <repo> <n> when the local upstream ref is ahead of the locked commit (local refs only, no fetch).
+  check    drift report: OK / WARN lines, then END ok=<n> warn=<n>. v1 is WARN only: exit 0 on any drift.
+           Checks: lock format; pinned and mirror checkouts at their locked commit, clean, remote matching the name,
+           tag resolving to the commit; vendored copies unchanged since their baseline commit of this repo; state and
+           publish clones present with the right remote; every requirement (agent.toml `template`, MANIFEST `source`
+           or `upstream`) satisfied by the locked commit or tag.
+  --quiet  check: print only WARN lines and END.
+  --lock   read another lockfile (default: alta.lock at the root of the repo holding this script).
+
+Read-only: never fetches, checks out, moves a link or writes a file (git runs with GIT_OPTIONAL_LOCKS=0).
+Exit 0 = ran (drift is reported as WARN), 2 = internal error (lockfile missing or unreadable, Python without tomllib).
+Not in v1: fetch, sync and lock writes (plan §3.5)."""
+import json
+import os
+import re
+import subprocess
+import sys
+
+try:
+    import tomllib
+except ImportError:
+    print("FAIL alta-lock: needs Python >= 3.11 (tomllib); run with /opt/homebrew/bin/python3")
+    sys.exit(2)
+
+HOME = os.path.expanduser("~")
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib"))
+import alta_owner  # noqa: E402  owner OS repo + owner slug: env, then ~/.config/alta/system.toml, then this checkout
+import alta_git_host  # noqa: E402  host-neutral remote URL parsing (R-035): group/subgroup/repo on any git host
+REPO = alta_owner.os_repo(alta_owner.code_root(__file__))   # alta.lock is owner data: only via the resolver
+MODES = ("pinned", "mirror", "vendored", "state", "publish")
+GIT_ENV = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
+REQ_RE = re.compile(r"^([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+)@([^\s(),]+)")   # <group>[/<subgroup>...]/<repo>@<want>
+
+
+def expand(p):
+    return os.path.expanduser(p) if p else p
+
+
+def git(path, *args):
+    """Run a read-only git command in path; return (code, stdout stripped)."""
+    try:
+        r = subprocess.run(["git", "-C", path] + list(args), capture_output=True, text=True, env=GIT_ENV, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+    return r.returncode, r.stdout.strip()
+
+
+def live_repo():
+    """The runtime checkout that owns this repo (the main working tree when run from a worktree)."""
+    code, common = git(REPO, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if code == 0 and common.endswith("/.git"):
+        return os.path.dirname(common)
+    return REPO
+
+
+def short(sha):
+    return sha[:7] if sha else "-"
+
+
+def remote_name(url):
+    """'https://host/group/sub/repo.git', 'git@host:group/repo' or 'alta:group/repo' -> the full repo path on its
+    host (GitLab subgroups kept). A URL alta_git_host cannot parse (local path) falls back to its last two components.
+    Credentials are never printed."""
+    p = alta_git_host.parse_url(url)
+    if p:
+        return p[1]
+    url = re.sub(r"\.git/?$", "", url.strip())
+    parts = re.split(r"[/:]", url)
+    return "/".join(parts[-2:]) if len(parts) >= 2 else ""
+
+
+def load_lock(path):
+    try:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    except FileNotFoundError:
+        print(f"FAIL alta-lock: lockfile not found: {path}")
+        sys.exit(2)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        print(f"FAIL alta-lock: cannot read {path}: {e}")
+        sys.exit(2)
+    return data
+
+
+def checkout_state(path):
+    """Facts about a git checkout, read-only."""
+    st = {"exists": os.path.isdir(path), "git": False, "head": "", "branch": "", "dirty": 0, "untracked": 0,
+          "remote": "", "upstream": ""}
+    if not st["exists"]:
+        return st
+    code, top = git(path, "rev-parse", "--show-toplevel")
+    if code != 0:
+        return st
+    st["git"] = True
+    st["head"] = git(path, "rev-parse", "HEAD")[1]
+    st["branch"] = git(path, "rev-parse", "--abbrev-ref", "HEAD")[1]
+    code, out = git(path, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules")
+    for line in out.splitlines() if code == 0 else []:
+        if line.startswith("??"):
+            st["untracked"] += 1
+        else:
+            st["dirty"] += 1
+    st["remote"] = git(path, "config", "--get", "remote.origin.url")[1]
+    code, up = git(path, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    st["upstream"] = up if code == 0 else ""
+    return st
+
+
+def resolve(path, rev):
+    code, out = git(path, "rev-parse", "--verify", "--quiet", rev + "^{commit}")
+    return out if code == 0 else ""
+
+
+def behind(path, commit, upstream):
+    """Commits on the local upstream ref that the locked commit lacks (no fetch: as fresh as the last fetch)."""
+    if not upstream or not commit:
+        return 0
+    code, out = git(path, "rev-list", "--count", f"{commit}..{upstream}")
+    return int(out) if code == 0 and out.isdigit() else 0
+
+
+# ---------------------------------------------------------------- requirements
+
+def requirements(repo):
+    """(dependent, repo name, want) from agent.toml `template` and MANIFEST `source` / `upstream`."""
+    reqs = []
+    roots = []
+    if os.environ.get("ALTA_AGENTS_ROOT"):
+        roots.append(expand(os.environ["ALTA_AGENTS_ROOT"]))
+    roots += [os.path.join(HOME, "alta_system", "agents"), os.path.dirname(live_repo())]
+    seen = set()
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for d in sorted(os.listdir(root)):
+            p = os.path.realpath(os.path.join(root, d, "agent.toml"))
+            if p in seen or not os.path.isfile(p):
+                continue
+            seen.add(p)
+            try:
+                with open(p, "rb") as f:
+                    t = tomllib.load(f)
+            except (OSError, tomllib.TOMLDecodeError) as e:
+                reqs.append((f"agent:{d}", None, f"unreadable agent.toml: {e}"))
+                continue
+            m = REQ_RE.match(str(t.get("template") or ""))
+            if m:
+                reqs.append((f"agent:{t.get('id', d)}", m.group(1), m.group(2)))
+    for name, mod in (manifest_modules(repo) or {}).items():
+        for key in ("source", "upstream"):
+            m = REQ_RE.match(str((mod or {}).get(key) or ""))
+            if m:
+                reqs.append((f"module:{name}", m.group(1), m.group(2)))
+    return reqs
+
+
+def manifest_modules(repo):
+    p = os.path.join(repo, "MANIFEST.yaml")
+    if not os.path.isfile(p):
+        return {}
+    try:
+        import yaml  # type: ignore
+        with open(p) as f:
+            return (yaml.safe_load(f) or {}).get("modules") or {}
+    except ImportError:
+        pass
+    except Exception:
+        return None
+    r = subprocess.run(["/usr/bin/ruby", "-ryaml", "-rjson", "-e", "puts JSON.dump(YAML.load_file(ARGV[0]))", p],
+                       capture_output=True, text=True)
+    if r.returncode:
+        return None
+    return (json.loads(r.stdout) or {}).get("modules") or {}
+
+
+def semver(s):
+    m = re.match(r"^v?(\d+)\.(\d+)(?:\.(\d+))?$", s or "")
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+
+def satisfied(want, entry):
+    """(ok, reason) for one requirement against its lock entry."""
+    commit, tag = entry.get("commit") or "", entry.get("tag") or ""
+    if entry.get("mode") in ("state", "publish"):
+        return False, f"locked as {entry.get('mode')}, which has no commit to satisfy a requirement"
+    if SHA_RE.match(want):
+        return (commit.startswith(want) or want.startswith(commit)) and bool(commit), \
+            f"wants commit {want}, lock has {short(commit)}"
+    op = want[0] if want[:1] in "^~" else "="
+    w, have = semver(want.lstrip("^~=")), semver(tag)
+    if not w:
+        return False, f"cannot read requirement '{want}' (v1 reads a commit, X.Y.Z, ^X.Y or ~X.Y)"
+    if not have:
+        return False, f"wants {want}, lock has no semver tag"
+    if op == "=":
+        ok = have == w
+    elif op == "~":
+        ok = have[:2] == w[:2] and have >= w
+    else:   # caret: same major (same minor while major is 0)
+        ok = have >= w and (have[0] == w[0] if w[0] else have[:2] == w[:2])
+    return ok, f"wants {want}, lock has {tag}"
+
+
+# ---------------------------------------------------------------- commands
+
+def entries(lock):
+    reps = lock.get("repo")
+    return reps if isinstance(reps, list) else []
+
+
+def cmd_status(lock):
+    for e in entries(lock):
+        name, mode = e.get("name", "?"), e.get("mode", "?")
+        if mode == "vendored":
+            print(f"STATUS {name} mode=vendored locked={short(e.get('commit'))} copy={','.join(e.get('files') or [])} "
+                  f"baseline={short(e.get('baseline'))}")
+            continue
+        path = expand(e.get("path") or "")
+        st = checkout_state(path) if path else {"exists": False}
+        if not st.get("git"):
+            print(f"STATUS {name} mode={mode} path={e.get('path')} state=missing")
+            continue
+        commit = resolve(path, e["commit"]) if e.get("commit") else ""
+        if mode in ("pinned", "mirror"):
+            state = "at-lock" if commit and st["head"] == commit else "drift"
+        else:
+            state = "n/a"
+        print(f"STATUS {name} mode={mode} locked={short(e.get('commit'))} head={short(st['head'])} branch={st['branch']} "
+              f"state={state} dirty={st['dirty']} untracked={st['untracked']}")
+        if mode in ("pinned", "mirror"):
+            n = behind(path, commit, st["upstream"])
+            if n:
+                print(f"BEHIND {name} {n}")
+    return 0
+
+
+def cmd_check(lock, quiet):
+    ok, warn = [], []
+    if lock.get("schema") != 1:
+        warn.append(f"lock: schema is {lock.get('schema')!r}, expected 1")
+    reps = entries(lock)
+    if not reps:
+        warn.append("lock: no [[repo]] entry")
+    by_name = {}
+    for i, e in enumerate(reps):
+        name, mode = e.get("name"), e.get("mode")
+        label = name or f"repo #{i + 1}"
+        issues = []
+        if not name or not REQ_RE.match(name + "@x"):
+            issues.append("name must be <group>[/<subgroup>]/<repo>")
+        elif name in by_name:
+            issues.append("listed twice")
+        by_name[name] = e
+        if mode not in MODES:
+            issues.append(f"unknown mode {mode!r} (one of {', '.join(MODES)})")
+        if mode != "vendored" and not e.get("path"):
+            issues.append("path missing")
+        if mode in ("pinned", "mirror", "vendored") and not SHA_RE.match(str(e.get("commit") or "")):
+            issues.append("commit missing or not a hex sha")
+        if mode == "pinned" and not e.get("tag"):
+            issues.append("pinned without tag")
+        if not e.get("used_by"):
+            issues.append("used_by missing")
+        if not issues:
+            if mode in ("pinned", "mirror"):
+                issues += check_checkout(e)
+            elif mode == "vendored":
+                issues += check_vendored(e)
+            elif mode in ("state", "publish"):
+                issues += check_clone(e)
+        (warn if issues else ok).extend(
+            [f"{label}: {x}" for x in issues] if issues else [f"{label} ({mode})"])
+    reqs = requirements(REPO)
+    for dep, name, want in reqs:
+        if name is None:
+            warn.append(f"requirement {dep}: {want}")
+            continue
+        e = by_name.get(name)
+        if not e:
+            warn.append(f"requirement {dep} -> {name}@{want}: {name} is not in alta.lock")
+            continue
+        good, why = satisfied(want, e)
+        (ok if good else warn).append(f"requirement {dep} -> {name}@{want}" + ("" if good else f": {why}"))
+    if not quiet:
+        for x in ok:
+            print(f"OK {x}")
+    for x in warn:
+        print(f"WARN {x}")
+    print(f"END ok={len(ok)} warn={len(warn)}")
+    return 0   # v1: WARN only (plan §3.6 rollout); a FAIL level comes through A1 after two clean days
+
+
+def check_remote(e, st):
+    got = remote_name(st["remote"]) if st["remote"] else ""
+    if not got:
+        return ["no origin remote"]
+    return [] if got == e["name"] else [f"origin points to {got}, not {e['name']}"]
+
+
+def check_checkout(e):
+    path = expand(e["path"])
+    st = checkout_state(path)
+    if not st["exists"]:
+        return [f"checkout missing at {e['path']}"]
+    if not st["git"]:
+        return [f"{e['path']} is not a git checkout"]
+    issues = check_remote(e, st)
+    commit = resolve(path, e["commit"])
+    if not commit:
+        issues.append(f"locked commit {short(e['commit'])} not present locally (fetch needed)")
+    elif st["head"] != commit:
+        issues.append(f"checkout at {short(st['head'])}, locked {short(commit)} (drift)")
+    if e["mode"] == "mirror" and st["branch"] != "main":
+        issues.append(f"mirror not on main (on {st['branch']})")
+    if e["mode"] == "pinned":
+        t = resolve(path, "refs/tags/" + e["tag"])
+        if not t:
+            issues.append(f"tag {e['tag']} not present locally")
+        elif commit and t != commit:
+            issues.append(f"tag {e['tag']} is {short(t)}, lock says {short(commit)}")
+    if st["dirty"]:
+        issues.append(f"{st['dirty']} tracked change(s) in a shared checkout (plan: FAIL once enforced)")
+    if st["untracked"]:
+        issues.append(f"{st['untracked']} untracked file(s)")
+    return issues
+
+
+def moved_copy_diff(base, pairs):
+    """(0, newline-joined differing paths) comparing each baseline blob `base:<old>` with the working file at <new>
+    (blob hashes; extra working files count as differences; __pycache__ ignored). (1, "") when git fails."""
+    diffs = []
+    for old, new in pairs:
+        code, out = git(REPO, "ls-tree", "-r", base, "--", old.rstrip("/"))
+        if code != 0 or not out:
+            return 1, ""
+        seen = set()
+        for line in out.splitlines():
+            meta, path = line.split("\t", 1)
+            rel = new.rstrip("/") + path[len(old.rstrip("/")):]
+            seen.add(rel)
+            p = os.path.join(REPO, rel)
+            if not os.path.isfile(p):
+                diffs.append(rel)
+                continue
+            c, h = git(REPO, "hash-object", "--", rel)
+            if c != 0 or h.strip() != meta.split()[2]:
+                diffs.append(rel)
+        root = os.path.join(REPO, new.rstrip("/"))
+        if os.path.isdir(root):
+            for d, dirs, fs in os.walk(root):
+                dirs[:] = [x for x in dirs if x != "__pycache__"]
+                for f in fs:
+                    rel = os.path.relpath(os.path.join(d, f), REPO)
+                    if rel not in seen and not f.endswith(".pyc"):
+                        diffs.append(rel)
+    return 0, "\n".join(diffs)
+
+
+def check_vendored(e):
+    files, base = e.get("files") or [], e.get("baseline") or ""
+    if not files or not SHA_RE.match(base):
+        return ["vendored entry needs files and baseline (commit of this repo the copy is frozen at)"]
+    issues = []
+    if not resolve(REPO, base):
+        return [f"baseline {short(base)} not found in this repo"]
+    for f in files:
+        if not os.path.exists(os.path.join(REPO, f)):
+            issues.append(f"vendored path {f} missing")
+    old = e.get("baseline_files") or files   # paths at the baseline when the copy moved since (folder layout)
+    if len(old) != len(files):
+        return issues + ["baseline_files must list one baseline path per entry of files"]
+    if old == files:
+        code, out = git(REPO, "diff", "--name-only", base, "--", *files)
+    else:
+        code, out = moved_copy_diff(base, list(zip(old, files)))
+    if code != 0:
+        issues.append("git diff against the baseline failed")
+    elif out:
+        issues.append(f"vendored copy differs from baseline {short(base)}: {', '.join(out.splitlines()[:5])}")
+    code, out = git(REPO, "ls-files", "--others", "--exclude-standard", "--", *files)
+    if code == 0 and out:
+        issues.append(f"untracked file(s) in the vendored copy: {', '.join(out.splitlines()[:5])}")
+    return issues
+
+
+def check_clone(e):
+    st = checkout_state(expand(e["path"]))
+    if not st["exists"]:
+        return [f"{e['mode']} clone missing at {e['path']}"]
+    if not st["git"]:
+        return [f"{e['path']} is not a git checkout"]
+    return check_remote(e, st)
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    lock_path = os.path.join(REPO, "alta.lock")
+    if "--lock" in rest:
+        i = rest.index("--lock")
+        if i + 1 >= len(rest):
+            print("FAIL alta-lock: --lock needs a path")
+            return 2
+        lock_path = expand(rest[i + 1])
+    lock = load_lock(lock_path)
+    if cmd == "status":
+        return cmd_status(lock)
+    if cmd == "check":
+        return cmd_check(lock, "--quiet" in rest)
+    print(f"FAIL alta-lock: unknown command {cmd!r} (status, check, --help)")
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except SystemExit:
+        raise
+    except Exception as e:   # internal error: the only nonzero exit besides a bad invocation
+        print(f"FAIL alta-lock: internal error: {type(e).__name__}: {e}")
+        sys.exit(2)

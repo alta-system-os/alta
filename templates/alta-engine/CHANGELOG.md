@@ -1,0 +1,53 @@
+# Changelog
+
+Alta Engine releases. Each release is an annotated tag `vMAJOR.MINOR.PATCH` on `main`; the installer
+(`alta-system/install`, `ENGINE_SHA_RELEASE`) pins the commit of the current one. Optional workflows are not part
+of the Engine: they come from `alta-system/workflows`, pinned in `templates/owner-os-repo/alta-lock.toml`.
+
+## v0.2.2 (2026-11-30)
+
+Salvage of three unmerged Engine branches by Kuro (kuro/2026-11-25-bootstrap-existing-os-repo,
+kuro/2026-11-25-owner-manifest-list, kuro/2026-11-26-host-checks), ported to the current layout.
+
+- alta-bootstrap adopts an existing OS repo: system.toml naming an os_repo outside ~/alta_system/<group>/core keeps that
+  repo (checked, never seeded or pushed); without a group, no GitLab group is asked or created. O4 compares paths by
+  resolved path and allowed_git_hosts as a superset. An existing ~/.config/alta/timezone is the proposed time zone.
+- alta-os-check reads both MANIFEST layouts (lib/alta_manifest.py: mapping, and the older list layout), adds a host
+  row (dangling ~/.local/bin links FAIL, unlisted ai.altasystem.* LaunchAgents WARN, unlisted mirrored skills WARN),
+  keeps spaces in quoted paths, exempts a module's optional_paths, and treats reserved ids as owner data
+  (MANIFEST reserved_ids; a new owner's core may name the Guardian).
+- pre-commit and the privacy guard: sk- keys are anchored (task-, desk- no longer match), sk-proj- keys and JWTs
+  are secrets.
+- depmap: command-payload automations (argv) are dependencies.
+
+## v0.2.1 (2026-11-30)
+
+Maintenance release after the overhaul of 2026-11-30.
+
+- alta-bootstrap step 7: the per-agent permission probes are added with `--no-deliver`, so a Gateway with more than
+  one channel no longer refuses them ("announce delivery requires an explicit channel").
+- alta-protocol: the run error handler binds the exception before its nested state update (no reliance on the
+  except-block name).
+- Engine CHANGELOG (this file), written into the Engine root by the stage like the README.
+- Tests: test-engine-ready expects the current pre-commit hook (`--changed`) and compares Engine and owner
+  `alta-os-check` output with the same normalisation as the stage (checkout paths, owner-core verdicts).
+- Seed pin: `alta-system/workflows` v0.2.1 (917a65b: briefing ready).
+
+## v0.2.0 (2026-11-30, rc24)
+
+- No `catalogue/` in the Engine: optional workflows install from the pinned `alta-system/workflows`
+  (`alta-bootstrap --with <id>`); the selection is recorded in the owner core's MANIFEST.
+- Seed pin: `alta-system/workflows` v0.2.0 (971f616: people-digest and cymatics-content ready, packages
+  remarkable v0.2.2 and cymatics v0.1.2).
+- alta-hook resolves hook points of workflow modules from the workflows checkout.
+- Core-agent charters live under `agents/<id>/` (ARCHITECT.md, REVIEWER.md, lifecycle.md, body-map.md);
+  `lib/alta_core.py` checks an owner core against the R-059 layout.
+- agent-precommit: every text scan reads a here-string, so a large input can no longer drop a finding
+  (`grep -q` + pipefail SIGPIPE); alta-package-ready: fewer false positives (`self.local()`, layout file names).
+- New Engine tools: alta-prefs, evening-check, alta-package-ready; task-dispatch reads the agents' and the owner's
+  boards and honours build holds; pulse reports automation job ids and failure classes; Reviewer fresh context.
+- alta-bootstrap selftest runs a full fresh-HOME `apply --with sunrise` (section 9).
+
+## v0.1.0 (2026-11-25)
+
+First Engine release (rc1 to rc23 on `main` before v0.2.0 were staged release candidates, untagged).

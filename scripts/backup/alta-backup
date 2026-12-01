@@ -1,0 +1,646 @@
+#!/usr/bin/env -S /opt/homebrew/bin/python3 -I
+"""alta-backup <verb> <connector|--all> | list | dump | nightly | tick | password-init | selftest | check : Alta backup module.
+
+Verbs (connector contract, one JSON object on stdout, exit 0 ok / 1 failed / 2 target unavailable / 3 misconfigured):
+  init <c>             create the repository (idempotent)
+  backup <c>           snapshot the scope (run `dump` first for databases; `nightly` does both)
+  verify <c> [--deep]  restic check (--deep reads a data subset)
+  restore-test <c>     restore a sample into a temp dir, compare checksums, pg_restore --list, git fsck
+  prune <c>            forget --prune within the APPROVED retention policy (refuses until approved)
+  status <c>|--all     read-only: last snapshot age, last verify/restore-test result, target reachable
+Orchestration:
+  list                 connectors and their resolved config (no secrets)
+  dump                 database pre-dumps into ~/.local/share/backup/dumps/<date>/
+  nightly              dumps, then backup on every ready connector in order (never in parallel); lunar extras
+  tick                 LaunchAgent entry point: runs whatever is due (nightly 01:00, Friday 02:00 restore-test,
+                       18:00 freshness status). Exits 2 cleanly while no target is ready.
+  password-init        generate the restic password into the macOS Keychain if absent (never printed)
+  selftest [--keep]    full init+backup+verify+restore-test on a TEMPORARY repo under ~/.local/share/backup-test/
+  check                read-only offline health check (MANIFEST check; no restic repo access, no network)
+Options: --no-hold (do not take the heavy-job semaphore), --max-age-hours N (status, default 26)."""
+import datetime as dt, fcntl, glob, json, math, os, shutil, socket, subprocess, sys, tempfile, time
+
+HOME = os.path.expanduser("~")
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib"))
+import alta_owner  # noqa: E402  owner OS repo + owner slug: env, then ~/.config/alta/system.toml, then this checkout
+REPO = alta_owner.code_root(__file__)   # this code: backup/ connectors, scope, restic-connector
+MOD = os.path.join(REPO, "backup")
+CONNECTORS = os.path.join(MOD, "connectors")
+LIB = os.path.join(MOD, "lib", "restic-connector")
+OVERRIDES = os.path.join(HOME, ".config/alta/backup")
+STATE = os.path.join(HOME, ".local/share/backup")
+DUMPS = os.path.join(STATE, "dumps")
+TESTROOT = os.path.join(HOME, ".local/share/backup-test")
+DEFER = os.path.join(HOME, ".local/bin/gbrain-local-defer.sh")
+KC_SERVICE, KC_ACCOUNT = "alta-backup-restic", "restic"
+PATH = f"/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:{HOME}/.local/bin"
+HEAVY = {"backup", "verify", "restore-test", "prune", "init"}
+VERBS = ["init", "backup", "verify", "restore-test", "prune", "status"]
+
+ARGS = sys.argv[1:]
+if not ARGS or ARGS[0] in ("-h", "--help"):
+    print(__doc__); sys.exit(0)
+FLAGS = {a for a in ARGS if a.startswith("--")}
+POS = [a for i, a in enumerate(ARGS) if not a.startswith("--") and not (i and ARGS[i - 1] == "--max-age-hours")]
+NOW = lambda: dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def emit(obj, code):
+    print(json.dumps(obj, ensure_ascii=False)); sys.exit(code)
+
+
+def log(msg):
+    os.makedirs(os.path.join(STATE, "logs"), exist_ok=True)
+    with open(os.path.join(STATE, "logs", f"{dt.date.today().isoformat()}.log"), "a") as f:
+        f.write(f"{NOW()} {msg}\n")
+
+
+# ---------- config ----------
+def load_yaml(path):
+    r = subprocess.run(["/usr/bin/ruby", "-ryaml", "-rjson", "-e", "puts JSON.dump(YAML.load_file(ARGV[0]) || {})", path],
+                       capture_output=True, text=True)
+    if r.returncode:
+        raise ValueError(f"{path}: {r.stderr.strip()[-200:]}")
+    return json.loads(r.stdout)
+
+
+def merge(a, b):
+    out = dict(a)
+    for k, v in (b or {}).items():
+        out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def connectors():
+    res = {}
+    for d in sorted(glob.glob(os.path.join(CONNECTORS, "*", "connector.yaml"))):
+        cdir = os.path.dirname(d)
+        try:
+            cfg = load_yaml(d)
+            ov = os.path.join(OVERRIDES, f"{cfg.get('name', os.path.basename(cdir))}.yaml")
+            if os.path.isfile(ov):
+                cfg = merge(cfg, load_yaml(ov)); cfg["_override"] = ov
+        except ValueError as e:
+            cfg = {"name": os.path.basename(cdir), "_error": str(e)}
+        cfg["_dir"] = cdir
+        res[cfg.get("name", os.path.basename(cdir))] = cfg
+    return res
+
+
+def scope_files(work, include=None, exclude=None):
+    """Expand scope/include.txt (globs, ~) into absolute existing paths; exclude patterns get ~ expanded."""
+    inc_src = include or os.path.join(MOD, "scope", "include.txt")
+    exc_src = exclude or os.path.join(MOD, "scope", "exclude.txt")
+    paths = []
+    for line in open(inc_src):
+        line = line.split("#", 1)[0].strip()
+        if line:
+            paths += sorted(glob.glob(os.path.expanduser(line)))
+    inc, exc = os.path.join(work, "include.txt"), os.path.join(work, "exclude.txt")
+    with open(inc, "w") as f:
+        f.write("\n".join(dict.fromkeys(paths)) + "\n")
+    with open(exc, "w") as f:
+        for line in open(exc_src):
+            line = line.rstrip("\n")
+            if line.strip() and not line.lstrip().startswith("#"):
+                f.write((os.path.expanduser(line) if line.startswith("~") else line) + "\n")
+    return inc, exc
+
+
+# ---------- guards ----------
+def mem_free_pct():
+    r = subprocess.run(["/usr/bin/memory_pressure", "-Q"], capture_output=True, text=True)
+    for l in r.stdout.splitlines():
+        if "free percentage" in l:
+            return int(l.rsplit(":", 1)[1].strip().rstrip("%"))
+    return 100
+
+
+def wait_for_memory():
+    floor = int(os.environ.get("ALTA_BACKUP_MEM_FLOOR", 35))
+    deadline = time.time() + int(os.environ.get("ALTA_BACKUP_MEM_WAIT", 1800))
+    while True:
+        pct = mem_free_pct()
+        if pct >= floor:
+            return pct
+        if time.time() > deadline:
+            return -pct
+        log(f"memory free {pct}% < {floor}%: waiting")
+        time.sleep(60)
+
+
+class Lock:
+    def __enter__(self):
+        os.makedirs(STATE, exist_ok=True)
+        self.f = open(os.path.join(STATE, "run.lock"), "w")
+        try:
+            fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            emit({"ok": False, "verb": "lock", "details": {"reason": "another alta-backup run holds the lock"}}, 2)
+        return self
+
+    def __exit__(self, *a):
+        fcntl.flock(self.f, fcntl.LOCK_UN); self.f.close()
+
+
+def hold(on):
+    if "--no-hold" in FLAGS or not os.access(DEFER, os.X_OK):
+        return
+    subprocess.run([DEFER, "hold" if on else "release", "heavy:backup"], env=dict(os.environ, PATH=PATH),
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ---------- running a connector ----------
+def save_state(name, verb, res, code):
+    p = os.path.join(STATE, "state", f"{name}.json")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    st = json.load(open(p)) if os.path.isfile(p) else {}
+    st[verb] = {"ok": res.get("ok"), "exit": code, "ended": res.get("ended"),
+                "details": {k: v for k, v in (res.get("details") or {}).items() if k != "stderr_tail"}}
+    tmp = p + ".tmp"
+    json.dump(st, open(tmp, "w"), indent=1); os.replace(tmp, p)
+
+
+def run_connector(cfg, verb, extra=(), scope=None, state=True):
+    name = cfg.get("name")
+    started = NOW()
+    if cfg.get("_error"):
+        return {"ok": False, "connector": name, "verb": verb, "started": started, "ended": NOW(),
+                "details": {"reason": "connector.yaml does not parse", "error": cfg["_error"]}}, 3
+    exe = os.path.join(cfg["_dir"], "connector")
+    if not os.access(exe, os.X_OK):
+        exe = LIB if str(cfg.get("type", "")).startswith("restic-") else None
+    if not exe:
+        return {"ok": False, "connector": name, "verb": verb, "started": started, "ended": NOW(),
+                "details": {"reason": "no executable `connector` and type is not restic-*"}}, 3
+    work = tempfile.mkdtemp(prefix=f"{name}-{verb}-", dir=os.path.join(STATE, "work"))
+    try:
+        cfgfile = os.path.join(work, "config.json")
+        json.dump({k: v for k, v in cfg.items() if not k.startswith("_")}, open(cfgfile, "w"))
+        inc, exc = scope or scope_files(work)
+        env = dict(os.environ, PATH=PATH, ALTA_BACKUP_CONFIG=cfgfile, ALTA_BACKUP_INCLUDE=inc,
+                   ALTA_BACKUP_EXCLUDE=exc, ALTA_BACKUP_DUMPS=cfg.get("_dumps", DUMPS), ALTA_BACKUP_WORK=work,
+                   ALTA_BACKUP_HOST=socket.gethostname().split(".")[0], ALTA_BACKUP_CONNECTOR_DIR=cfg["_dir"])
+        log(f"{name} {verb} start")
+        r = subprocess.run([exe, verb, *extra], env=env, capture_output=True, text=True)
+        code = r.returncode if r.returncode in (0, 1, 2, 3) else 1
+        try:
+            res = json.loads(r.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            res = {"ok": False, "details": {"reason": "connector did not print one JSON object",
+                                            "stderr_tail": r.stderr[-300:]}}
+            code = 1 if code == 0 else code
+        res.update({k: v for k, v in {"connector": name, "verb": verb, "started": res.get("started") or started,
+                                      "ended": res.get("ended") or NOW()}.items()})
+        res["ok"] = bool(res.get("ok")) and code == 0
+        log(f"{name} {verb} exit={code}")
+        if code and os.path.isfile(os.path.join(work, "restic.stderr.log")):
+            shutil.copy(os.path.join(work, "restic.stderr.log"),
+                        os.path.join(STATE, "logs", f"{dt.date.today()}-{name}-{verb}.stderr.log"))
+        if state:
+            save_state(name, verb, res, code)
+        return res, code
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def worst(codes):
+    if not codes:
+        return 2
+    if any(c in (1, 3) for c in codes):
+        return 1 if 1 in codes else 3
+    return 2 if all(c == 2 for c in codes) else 0
+
+
+# ---------- dumps ----------
+def pg_bin_dirs():
+    """Homebrew postgresql@N client folders (keg-only, not on PATH), highest major first: pg_dump must be at least the
+    server's major, and alta-bootstrap S3 picks N from the majors pgvector builds for (postgresql@18 in rc18)."""
+    dirs = []
+    for prefix in ("/opt/homebrew/opt", "/usr/local/opt"):
+        found = glob.glob(os.path.join(prefix, "postgresql@*", "bin"))
+        dirs += sorted(found, key=lambda p: int(p.rsplit("@", 1)[1].split("/")[0]) if p.rsplit("@", 1)[1].split("/")[0].isdigit()
+                       else 0, reverse=True)
+    return dirs
+
+
+def pg_tool(name, d=None):
+    """Homebrew postgresql@N client: the dump's `bin`, else the newest Homebrew postgresql@N (pg_bin_dirs)."""
+    for b in ([d["bin"]] if d and d.get("bin") else []) + pg_bin_dirs():
+        p = os.path.join(os.path.expanduser(b), name)
+        if os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def pg_data_dirs():
+    """Homebrew postgresql@N data folders whose server is running (postmaster.pid present). A folder alone is not a
+    live cluster: an installed but stopped postgresql@N must not win over a running Supabase container that holds
+    gbrain on the same port 127.0.0.1:5432 (card 10f4f25c)."""
+    return [p for prefix in ("/opt/homebrew/var", "/usr/local/var") for p in glob.glob(os.path.join(prefix, "postgresql@*"))
+            if os.path.isdir(p) and os.path.isfile(os.path.join(p, "postmaster.pid"))]
+
+
+def container_running(docker, name):
+    if not docker or not name:
+        return False
+    try:
+        r = subprocess.run([docker, "inspect", "-f", "{{.State.Running}}", name], capture_output=True, text=True, timeout=20)
+    except Exception:
+        return False
+    return r.returncode == 0 and r.stdout.strip() == "true"
+
+
+def dump_source(d, docker):
+    """Where a local-pg_dump entry is live: ('native', d), ('docker', <docker entry>), or (None, reason).
+    Native (Homebrew pg_dump + a Homebrew data folder) wins; else the entry's docker_fallback container when it runs
+    (a Mac not yet migrated off the Supabase stack: gbrain still in supabase-db, card f912f7ac)."""
+    pd, data = pg_tool("pg_dump", d), pg_data_dirs()
+    if pd and data:
+        return "native", d
+    fb = d.get("docker_fallback") or {}
+    if fb and container_running(docker, fb.get("container")):
+        return "docker", dict(fb, kind="docker-pg_dump", name=d.get("name"), globals=d.get("globals"))
+    why = "pg_dump not found (brew install postgresql@18, or the major alta-bootstrap S3 installed)" if not pd \
+        else "no running Homebrew postgresql@N cluster (no data folder with postmaster.pid)"
+    if fb:
+        why += f"; docker_fallback container {fb.get('container')!r} not running" + ("" if docker else " (docker not found)")
+    return None, why
+
+
+def dump_argv(d, docker):
+    """(pg_dump argv, pg_dumpall -g argv) for one dumps.yaml entry, or a reason string."""
+    nice = ["/usr/bin/nice", "-n", "15"]
+    if d.get("kind") == "local-pg_dump":   # native Homebrew Postgres, loopback trust as the owner's user: no password
+        via, src = dump_source(d, docker)
+        if via is None:
+            return src
+        if via == "docker":
+            return dump_argv(src, docker)
+        pd, pda = pg_tool("pg_dump", d), pg_tool("pg_dumpall", d)
+        conn = ["-h", str(d.get("host", "127.0.0.1")), "-p", str(d.get("port", 5432))]
+        return (nice + [pd] + conn + ["-d", d.get("database", "gbrain"), "-Fc"],
+                nice + [pda or "pg_dumpall"] + conn + ["-g"])
+    if d.get("kind") == "docker-pg_dump":   # add-on supabase: pg_dump inside the container (local socket auth)
+        if not docker:
+            return "docker not found"
+        u = d.get("user", "postgres")
+        return (nice + [docker, "exec", d["container"], "pg_dump", "-U", u, "-d", d.get("database", "postgres"), "-Fc"],
+                nice + [docker, "exec", d["container"], "pg_dumpall", "-U", u, "-g"])
+    return f"unknown kind {d.get('kind')}"
+
+
+def do_dumps(root=DUMPS):
+    spec = load_yaml(os.path.join(MOD, "scope", "dumps.yaml")).get("dumps") or []
+    day = os.path.join(root, dt.date.today().isoformat())
+    os.makedirs(day, mode=0o700, exist_ok=True); os.chmod(root, 0o700)
+    docker = shutil.which("docker", path=PATH + ":/Applications/Docker.app/Contents/Resources/bin")
+    results = []
+    for d in spec:
+        argv = dump_argv(d, docker)
+        if isinstance(argv, str):
+            results.append({"name": d.get("name"), "ok": False, "reason": argv}); continue
+        via = d.get("kind")
+        if via == "local-pg_dump":
+            via = "local-pg_dump" if dump_source(d, docker)[0] == "native" else \
+                f"docker-pg_dump:{(d.get('docker_fallback') or {}).get('container')}"
+        dest = os.path.join(day, f"{d['name']}.dump")
+        tmp = dest + ".partial"
+        with open(tmp, "wb") as fh:
+            r = subprocess.run(argv[0], stdout=fh, stderr=subprocess.PIPE)
+        if r.returncode == 0 and os.path.getsize(tmp) > 0:
+            os.replace(tmp, dest); os.chmod(dest, 0o600)
+            results.append({"name": d["name"], "ok": True, "bytes": os.path.getsize(dest), "via": via})
+        else:
+            os.remove(tmp)
+            results.append({"name": d["name"], "ok": False, "via": via, "reason": r.stderr.decode(errors="replace")[-200:]})
+        if d.get("globals"):
+            g = os.path.join(day, f"{d['name']}-globals.sql")
+            with open(g, "wb") as fh:
+                rg = subprocess.run(argv[1], stdout=fh, stderr=subprocess.DEVNULL)
+            os.chmod(g, 0o600)
+            if rg.returncode:
+                results[-1]["globals"] = "failed"
+    keep = int(load_yaml(os.path.join(MOD, "scope", "dumps.yaml")).get("keep_local_days", 3))
+    for old in sorted(glob.glob(os.path.join(root, "????-??-??")))[:-keep]:  # only this module's own dump folders
+        shutil.rmtree(old, ignore_errors=True)
+    return results
+
+
+# ---------- lunar calendar (no pulse.py yet: computed here) ----------
+SYNODIC, NEW_MOON_REF = 29.530588853, dt.datetime(2000, 1, 6, 18, 14, tzinfo=dt.timezone.utc)
+
+
+def moon_age(t):
+    return ((t - NEW_MOON_REF).total_seconds() / 86400) % SYNODIC
+
+
+def lunar_event_today():
+    """'full' or 'last_quarter' when that phase falls on today's local date, else None."""
+    start = dt.datetime.combine(dt.date.today(), dt.time()).astimezone()
+    a0, a1 = moon_age(start), moon_age(start + dt.timedelta(days=1))
+    for name, target in (("full", SYNODIC / 2), ("last_quarter", SYNODIC * 3 / 4)):
+        if (a0 <= target < a1) if a0 < a1 else (target >= a0 or target < a1):
+            return name
+    return None
+
+
+# ---------- commands ----------
+def ready(cfg):
+    return cfg.get("enabled", True) and not cfg.get("example") and not cfg.get("_error")
+
+
+def cmd_verb(verb):
+    cs = connectors()
+    extra = ["--deep"] if "--deep" in FLAGS and verb == "verify" else []
+    names = [n for n, c in cs.items() if ready(c)] if "--all" in FLAGS else POS[1:2]
+    if not names:
+        emit({"ok": False, "verb": verb, "details": {"reason": "usage: alta-backup <verb> <connector>|--all",
+                                                      "connectors": list(cs)}}, 3)
+    for n in names:
+        if n not in cs:
+            emit({"ok": False, "verb": verb, "details": {"reason": f"unknown connector {n}", "connectors": list(cs)}}, 3)
+    if verb == "status":
+        return status(cs, names)
+    with Lock():
+        if verb in HEAVY:
+            pct = wait_for_memory()
+            if pct < 0:
+                emit({"ok": False, "verb": verb, "details": {"reason": "deferred: memory pressure", "free_pct": -pct}}, 2)
+            hold(True)
+        try:
+            results = [run_connector(cs[n], verb, extra) for n in names]
+        finally:
+            if verb in HEAVY:
+                hold(False)
+    if len(results) == 1:
+        emit(*results[0])
+    emit({"ok": worst([c for _, c in results]) == 0, "verb": verb, "started": results[0][0].get("started"),
+          "ended": NOW(), "connector": "--all", "details": {"results": [r for r, _ in results]}},
+         worst([c for _, c in results]))
+
+
+def status(cs, names):
+    max_age = float(ARGS[ARGS.index("--max-age-hours") + 1]) if "--max-age-hours" in ARGS else 26.0
+    rows, codes = [], []
+    for n in names:
+        res, code = run_connector(cs[n], "status", state=False)
+        st_p = os.path.join(STATE, "state", f"{n}.json")
+        st = json.load(open(st_p)) if os.path.isfile(st_p) else {}
+        d = res.setdefault("details", {})
+        d["last_verify"] = (st.get("verify") or {}).get("ended"), (st.get("verify") or {}).get("ok")
+        d["last_restore_test"] = (st.get("restore-test") or {}).get("ended"), (st.get("restore-test") or {}).get("ok")
+        d["last_backup_summary"] = ((st.get("backup") or {}).get("details") or {}).get("summary")
+        age = d.get("last_snapshot_age_h")
+        if code == 0 and (age is None or age > max_age):
+            d["warn"] = f"no snapshot younger than {max_age:g} h"
+            code = 2
+        rows.append(res); codes.append(code)
+    out = rows[0] if len(rows) == 1 else {"ok": worst(codes) == 0, "connector": "--all", "verb": "status",
+                                          "ended": NOW(), "details": {"results": rows}}
+    os.makedirs(STATE, exist_ok=True)
+    json.dump(out, open(os.path.join(STATE, "last-status.json"), "w"), indent=1)
+    emit(out, worst(codes))
+
+
+def target_ready(cfg):
+    res, code = run_connector(cfg, "status", state=False)
+    return code == 0, res
+
+
+def cmd_nightly(emit_result=True):
+    cs = {n: c for n, c in connectors().items() if ready(c)}
+    order = sorted(cs.values(), key=lambda c: c.get("order", 50))
+    avail = []
+    for c in order:
+        ok, res = target_ready(c)
+        (avail.append(c) if ok else log(f"nightly: {c['name']} not ready: {json.dumps(res.get('details'))[:200]}"))
+    if not avail:
+        out = {"ok": False, "verb": "nightly", "ended": NOW(),
+               "details": {"reason": "no target ready (disk not plugged / bucket not provisioned / repo not initialized)"}}
+        return emit(out, 2) if emit_result else (out, 2)
+    with Lock():
+        pct = wait_for_memory()
+        if pct < 0:
+            out = {"ok": False, "verb": "nightly", "details": {"reason": "deferred: memory pressure", "free_pct": -pct}}
+            return emit(out, 2) if emit_result else (out, 2)
+        hold(True)
+        try:
+            dumps = do_dumps()
+            results = [run_connector(c, "backup") for c in avail]  # sequential, never parallel
+            ev = lunar_event_today()
+            if ev == "full":  # verify --deep, alternating target by lunation
+                lun = int((dt.datetime.now(dt.timezone.utc) - NEW_MOON_REF).days / SYNODIC)
+                results.append(run_connector(avail[lun % len(avail)], "verify", ["--deep"]))
+            elif ev == "last_quarter":
+                results += [run_connector(c, "prune") for c in avail]
+        finally:
+            hold(False)
+    codes = [c for _, c in results] + [1 for d in dumps if not d["ok"]]
+    skipped = [c["name"] for c in order if c not in avail]
+    out = {"ok": worst(codes) == 0, "verb": "nightly", "ended": NOW(),
+           "details": {"dumps": dumps, "lunar_event": ev, "skipped": skipped, "results": [r for r, _ in results]}}
+    code = worst(codes)
+    if code == 0 and skipped:
+        code = 2
+    _mark("nightly")
+    return emit(out, code) if emit_result else (out, code)
+
+
+def _mark(job):
+    p = os.path.join(STATE, "state", "_schedule.json")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    st = json.load(open(p)) if os.path.isfile(p) else {}
+    st[job] = dt.date.today().isoformat()
+    json.dump(st, open(p, "w"), indent=1)
+
+
+def cmd_restore_rotate():
+    cs = [c for c in sorted(connectors().values(), key=lambda c: c.get("order", 50)) if ready(c)]
+    avail = [c for c in cs if target_ready(c)[0]]
+    if not avail:
+        return {"ok": False, "verb": "restore-test", "details": {"reason": "no target ready"}}, 2
+    pick = avail[dt.date.today().isocalendar()[1] % len(avail)]  # alternate by ISO week
+    with Lock():
+        if wait_for_memory() < 0:
+            return {"ok": False, "verb": "restore-test", "details": {"reason": "deferred: memory pressure"}}, 2
+        hold(True)
+        try:
+            res = run_connector(pick, "restore-test")
+        finally:
+            hold(False)
+    _mark("restore-test")
+    return res
+
+
+def cmd_tick():
+    """Run what is due. Robust to sleep: a job missed at its hour runs at the next tick of the same day."""
+    p = os.path.join(STATE, "state", "_schedule.json")
+    st = json.load(open(p)) if os.path.isfile(p) else {}
+    now, today = dt.datetime.now(), dt.date.today().isoformat()
+    ran, codes = [], []
+    if 1 <= now.hour < 17 and st.get("nightly") != today:
+        res, code = cmd_nightly(emit_result=False); ran.append(res); codes.append(code)
+        if code == 2:
+            _mark("nightly")  # nothing ready: do not retry all day
+    if now.weekday() == 4 and now.hour >= 2 and st.get("restore-test") != today:
+        res, code = cmd_restore_rotate(); ran.append(res); codes.append(code)
+        _mark("restore-test")
+    if now.hour >= 17 and st.get("status") != today:
+        cs = connectors()
+        names = [n for n, c in cs.items() if ready(c)]
+        rows = []
+        for n in names:
+            res, code = run_connector(cs[n], "status", state=False)
+            age = (res.get("details") or {}).get("last_snapshot_age_h")
+            if code == 0 and (age is None or age > 26):
+                code = 2; res.setdefault("details", {})["warn"] = "no snapshot younger than 26 h"
+            rows.append(res); codes.append(code)
+        out = {"ok": worst(codes) == 0, "connector": "--all", "verb": "status", "ended": NOW(), "details": {"results": rows}}
+        os.makedirs(STATE, exist_ok=True)
+        json.dump(out, open(os.path.join(STATE, "last-status.json"), "w"), indent=1)
+        ran.append(out); _mark("status")
+    if not ran:
+        emit({"ok": True, "verb": "tick", "details": {"reason": "nothing due"}}, 0)
+    emit({"ok": worst(codes) == 0, "verb": "tick", "ended": NOW(), "details": {"ran": ran}}, worst(codes))
+
+
+def cmd_password_init():
+    r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", KC_SERVICE, "-a", KC_ACCOUNT], capture_output=True)
+    if r.returncode == 0:
+        emit({"ok": True, "verb": "password-init", "details": {"created": False, "keychain": f"{KC_SERVICE}/{KC_ACCOUNT}"}}, 0)
+    import secrets
+    pw = secrets.token_hex(32)  # hex: no shell/option metacharacters
+    # Fed through `security -i` on stdin so the value never appears in any process argument list.
+    p = subprocess.run(["/usr/bin/security", "-i"], input=f'add-generic-password -s {KC_SERVICE} -a {KC_ACCOUNT} '
+                       f'-l "Alta backup restic password" -j "Copy to 1Password + paper. Lost = backups unreadable." -w {pw}\n',
+                       text=True, capture_output=True)
+    del pw
+    r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", KC_SERVICE, "-a", KC_ACCOUNT], capture_output=True)
+    emit({"ok": r.returncode == 0, "verb": "password-init",
+          "details": {"created": r.returncode == 0, "keychain": f"{KC_SERVICE}/{KC_ACCOUNT}",
+                      "show_once": f"security find-generic-password -s {KC_SERVICE} -a {KC_ACCOUNT} -w"}}, 0 if r.returncode == 0 else 1)
+
+
+def cmd_selftest():
+    """Prove the pipeline end to end on a throwaway local repo; removes it unless --keep."""
+    os.makedirs(TESTROOT, exist_ok=True)
+    run_dir = tempfile.mkdtemp(prefix="run-", dir=TESTROOT)
+    steps, code = [], 0
+    try:
+        pwf = os.path.join(run_dir, "password")
+        import secrets
+        fd = os.open(pwf, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.write(fd, secrets.token_urlsafe(24).encode()); os.close(fd)
+        dumps_root = os.path.join(run_dir, "dumps")
+        os.makedirs(dumps_root)
+        steps.append({"verb": "dump", "results": do_dumps(dumps_root)})
+        cfg = {"name": "selftest", "type": "restic-local", "target": {"path": os.path.join(run_dir, "repo")},
+               "secret_refs": {"password": f"file:{pwf}"}, "restore_sample": 20, "_dir": os.path.join(CONNECTORS, "local-disk"),
+               "_dumps": dumps_root}
+        inc_src = os.path.join(run_dir, "scope-include.txt")
+        with open(inc_src, "w") as f:
+            f.write(f"{alta_owner.os_repo(REPO)}\n{HOME}/alta_system/knowledge_base/06-deployment\n{dumps_root}\n")
+        os.makedirs(os.path.join(STATE, "work"), exist_ok=True)
+        scope = scope_files(run_dir, include=inc_src)
+        for verb, extra in (("init", []), ("backup", []), ("verify", []), ("verify", ["--deep"]), ("restore-test", []),
+                            ("status", [])):
+            if verb != "status" and wait_for_memory() < 0:
+                steps.append({"verb": verb, "skipped": "memory pressure"}); code = 2; break
+            res, c = run_connector(cfg, verb, extra, scope=scope, state=False)
+            steps.append({"verb": verb + (" --deep" if extra else ""), "exit": c, "ok": res.get("ok"), "details": res.get("details")})
+            if c:
+                code = c; break
+        # exclusions really applied? (__pycache__ and *.pyc must not be in the snapshot)
+        if code == 0:
+            env = dict(os.environ, RESTIC_REPOSITORY=cfg["target"]["path"], RESTIC_PASSWORD_FILE=pwf, GOMAXPROCS="2")
+            ls = subprocess.run(["restic", "--no-lock", "ls", "latest"], env=env, capture_output=True, text=True,
+                                timeout=300).stdout
+            leaked = [l for l in ls.splitlines() if "/__pycache__" in l or l.endswith(".pyc")]
+            steps.append({"verb": "exclude-check", "ok": not leaked, "leaked": leaked[:5]})
+            if leaked:
+                code = 1
+    finally:
+        if "--keep" not in FLAGS:
+            shutil.rmtree(run_dir, ignore_errors=True)
+            try:
+                os.rmdir(TESTROOT)
+            except OSError:
+                pass
+    emit({"ok": code == 0, "verb": "selftest", "ended": NOW(),
+          "details": {"steps": steps, "temp_repo_removed": "--keep" not in FLAGS}}, code)
+
+
+def cmd_list():
+    out = []
+    for n, c in connectors().items():
+        out.append({k: v for k, v in c.items() if k not in ("_dir",)} | {"dir": os.path.relpath(c["_dir"], REPO)})
+    emit({"ok": True, "verb": "list", "details": {"connectors": out}}, 0)
+
+
+def cmd_check():
+    """Read-only, offline: config parses, binaries present, executables, password present, schedule state."""
+    problems, warns = [], []
+    if not shutil.which("restic", path=PATH):
+        problems.append("restic not installed (brew install restic)")
+    for p in (LIB,):
+        if not os.access(p, os.X_OK):
+            problems.append(f"{os.path.relpath(p, REPO)} not executable")
+    for f in ("include.txt", "exclude.txt", "dumps.yaml"):
+        if not os.path.isfile(os.path.join(MOD, "scope", f)):
+            problems.append(f"backup/scope/{f} missing")
+    cs = connectors()
+    for n, c in cs.items():
+        if c.get("_error"):
+            problems.append(f"{n}: connector.yaml does not parse"); continue
+        for k in ("name", "type", "target", "secret_refs", "retention", "phase", "owner"):
+            if k not in c:
+                problems.append(f"{n}: connector.yaml lacks `{k}`")
+        exe = os.path.join(c["_dir"], "connector")
+        if os.path.exists(exe) and not os.access(exe, os.X_OK):
+            problems.append(f"{n}: connector not executable")
+    kc = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", KC_SERVICE, "-a", KC_ACCOUNT], capture_output=True)
+    if kc.returncode:
+        warns.append("restic password not in Keychain yet (alta-backup password-init)")
+    ls = os.path.join(STATE, "last-status.json")
+    if os.path.isfile(ls):
+        st = json.load(open(ls))
+        for r in (st.get("details") or {}).get("results", [st]):
+            d = r.get("details") or {}
+            if d.get("warn") or d.get("reason"):
+                warns.append(f"{r.get('connector')}: {d.get('warn') or d.get('reason')}")
+    else:
+        warns.append("no status recorded yet")
+    for p in problems:
+        print(f"FAIL {p}")
+    for w in warns:
+        print(f"WARN {w}")
+    if not problems:
+        print(f"OK backup: {len(cs)} connectors ({', '.join(cs)})")
+    sys.exit(1 if problems else 0)
+
+
+cmd = POS[0] if POS else ARGS[0]
+if cmd not in ("check", "list"):
+    os.makedirs(os.path.join(STATE, "work"), exist_ok=True)
+if cmd in VERBS:
+    cmd_verb(cmd)
+elif cmd == "list":
+    cmd_list()
+elif cmd == "dump":
+    with Lock():
+        r = do_dumps()
+    emit({"ok": all(d["ok"] for d in r), "verb": "dump", "ended": NOW(), "details": {"results": r}}, 0 if all(d["ok"] for d in r) else 1)
+elif cmd == "nightly":
+    cmd_nightly()
+elif cmd == "tick":
+    cmd_tick()
+elif cmd == "password-init":
+    cmd_password_init()
+elif cmd == "selftest":
+    cmd_selftest()
+elif cmd == "check":
+    cmd_check()
+else:
+    emit({"ok": False, "details": {"reason": f"unknown command {cmd}", "usage": "alta-backup --help"}}, 3)

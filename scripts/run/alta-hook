@@ -1,0 +1,591 @@
+#!/usr/bin/env -S /usr/bin/python3 -I
+"""alta-hook : run and check the owner's hooks of a shared tool (R-053; Engine helper, lib/alta_hooks.py).
+
+  alta-hook run <tool> <point> [args...]   run one hook point; prints what the tool uses, ALWAYS exits 0:
+                                           section -> "## <heading>" + body, or nothing when skipped;
+                                           value   -> one line (the hook's, or the declared default);
+                                           record  -> the hook's OK/STATUS/ALERT/FAIL lines, or "FAIL <tool>.<point> ..."
+  alta-hook param <tool> <name>            an owner value the tool reads (registry [params], machine config, default)
+  alta-hook list [<tool>]                  hook points and whether the owner fills them
+  alta-hook check [<tool>] [--agent ID] [--no-approvals]
+                                           read-only contract test of overlays/<tool>/hooks.toml; never runs a hook;
+                                           exit 1 on any FAIL
+Agents (R-053 amendment 2026-11-28): <tool> = agent-<id>. Declarations: [hooks.<point>] of the agent's Engine
+template agent.toml, `when = "run"` (run through alta-hook run agent-<id> <point>, kinds as above) or `when = "render"`
+(addendum | extend, read by alta-bootstrap step 1). Fillers: <core>/agents/<id>/hooks.toml (schema = 1, agent = "<id>",
+contract_checked), addenda/<hook>.md, automations/<slug>.json. check agent-<id> FAILs on a filler for an undeclared
+point, a contract_checked mismatch, an extra-tools entry the template denies, an exec entry outside core, an addendum
+over max_lines, an entry of the folder that is not a filler.
+  alta-hook selftest                       temp HOME, fake tool and fake owner (good, failing, slow, out-of-contract,
+                                           missing, refused hooks, malformed system.toml, bad regex in
+                                           module.toml); exit 1 on any failed assertion
+
+Skips and failures go to ~/.local/share/<tool>/hooks.log, one line each. Never a shell, never a secret in the env."""
+import glob
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib"))
+import alta_hooks as H  # noqa: E402
+
+SELF = os.path.realpath(__file__)
+
+
+def usage(code=64):
+    print(__doc__, file=sys.stderr if code else sys.stdout)
+    sys.exit(code)
+
+
+def tools_with_registry():
+    """Tools with overlays/<tool>/hooks.toml, then agents with agents/<id>/hooks.toml (as agent-<id>)."""
+    root = H.core_repo()
+    tools = sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(root, "overlays", "*", "hooks.toml")))
+    return tools + sorted(H.AGENT_PREFIX + os.path.basename(os.path.dirname(p))
+                          for p in glob.glob(os.path.join(root, "agents", "*", "hooks.toml")))
+
+
+def cmd_run(a):
+    if len(a) < 2:
+        usage()
+    try:   # run_hook never raises; this is the last guard of the "always exit 0" contract (R-053)
+        text, _ = H.run_hook(a[0], a[1], a[2:])
+        if text:
+            print(text)
+    except (Exception, SystemExit) as e:
+        H.log_line(a[0], a[1], "error", f"alta-hook run: {e.__class__.__name__}: {e}")
+    sys.exit(0)
+
+
+def cmd_param(a):
+    if len(a) != 2:
+        usage()
+    try:
+        print(H.param(a[0], a[1]))
+    except H.HookError as e:
+        print(f"FAIL {e}", file=sys.stderr); sys.exit(2)
+
+
+def cmd_list(a):
+    for t in (a[:1] or tools_with_registry()):
+        try:
+            for r in H.list_points(t):
+                print(f"{t}\t{r}")
+        except H.HookError as e:
+            print(f"FAIL {e}"); sys.exit(1)
+
+
+def cmd_check(a):
+    agent, appr, tools = "main", True, []
+    i = 0
+    while i < len(a):
+        if a[i] == "--agent":
+            agent = a[i + 1]; i += 2; continue
+        if a[i] == "--no-approvals":
+            appr = False; i += 1; continue
+        tools.append(a[i]); i += 1
+    nf = nw = 0
+    for t in (tools or tools_with_registry()):
+        lines, f, w = H.check(t, agent=agent, approvals=appr)
+        nf += f; nw += w
+        print(f"# {t}")
+        for l in lines:
+            print(l)
+    print(f"alta-hook check: {nf} FAIL, {nw} WARN")
+    sys.exit(1 if nf else 0)
+
+
+# ------------------------------------------------------------------ selftest
+FAKE_MODULE = """# fake tool for alta-hook selftest
+[placeholders]
+date = { pattern = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', default = "today" }
+kind = { pattern = '^(morning|bedtime)$' }
+fields = { pattern = '^[a-z_]+=', variadic = true }
+word = { pattern = '' }
+
+[params.folder]
+default = "/Alta"
+pattern = '^/[^\\n]{0,80}$'
+[params.zone]
+from_system = "timezone"
+default = ""
+
+[hooks.good]
+kind = "section"
+contract = 1
+args = ["{date}"]
+heading = "Good section"
+max_lines = 5
+timeout_s = 5
+
+[hooks.failing]
+kind = "section"
+contract = 1
+heading = "Failing section"
+max_lines = 5
+timeout_s = 5
+
+[hooks.slow]
+kind = "section"
+contract = 1
+heading = "Slow section"
+max_lines = 5
+timeout_s = 1
+
+[hooks.long]
+kind = "section"
+contract = 1
+heading = "Too long section"
+max_lines = 3
+timeout_s = 5
+
+[hooks.missing]
+kind = "section"
+contract = 1
+heading = "Missing section"
+max_lines = 3
+timeout_s = 5
+
+[hooks.outdated]
+kind = "section"
+contract = 2
+heading = "Outdated section"
+max_lines = 3
+timeout_s = 5
+
+[hooks.refused]
+kind = "section"
+contract = 1
+heading = "Refused section"
+max_lines = 3
+timeout_s = 5
+
+[hooks.big]
+kind = "section"
+contract = 1
+heading = "Big section"
+max_lines = 100000
+timeout_s = 10
+
+[hooks.env]
+kind = "section"
+contract = 1
+args = ["{word}"]
+heading = "Env section"
+max_lines = 40
+timeout_s = 5
+
+[hooks.title]
+kind = "value"
+contract = 1
+args = ["{kind}", "{date}"]
+pattern = '^[^/\\n]{1,80}$'
+default = "{owner_display} {kind} {date}"
+timeout_s = 5
+
+[hooks.title-bad]
+kind = "value"
+contract = 1
+args = ["{kind}", "{date}"]
+pattern = '^[^/\\n]{1,80}$'
+default = "{owner_display} {kind} {date}"
+timeout_s = 5
+
+[hooks.title-missing]
+kind = "value"
+contract = 1
+args = ["{kind}", "{date}"]
+pattern = '^[^/\\n]{1,80}$'
+default = "{owner_display} {kind} {date}"
+timeout_s = 5
+
+[hooks.rec]
+kind = "record"
+contract = 1
+args = ["{date}", "{fields}"]
+timeout_s = 5
+
+[hooks.rec-bad]
+kind = "record"
+contract = 1
+args = ["{date}", "{fields}"]
+timeout_s = 5
+
+[hooks.rec-missing]
+kind = "record"
+contract = 1
+args = ["{date}", "{fields}"]
+timeout_s = 5
+"""
+
+FAKE_REGISTRY = """schema = 1
+tool = "fake"
+contract_checked = { good = 1, failing = 1, slow = 1, long = 1, outdated = 1, refused = 1, big = 1, env = 1, title = 1, title-bad = 1, rec = 1, rec-bad = 1 }
+
+[params]
+folder = "/Journal"
+
+[hooks.good]
+command = ["fake-good.sh", "section"]
+[hooks.failing]
+command = ["fake-fail.sh"]
+[hooks.slow]
+command = ["fake-slow.sh"]
+[hooks.long]
+command = ["fake-long.sh"]
+[hooks.outdated]
+command = ["fake-good.sh", "section"]
+[hooks.refused]
+command = ["fake-outside.sh"]
+[hooks.big]
+command = ["fake-big.sh"]
+[hooks.env]
+command = ["fake-env.sh"]
+[hooks.title]
+command = ["fake-good.sh", "title"]
+[hooks.title-bad]
+command = ["fake-badtitle.sh"]
+[hooks.rec]
+command = ["fake-rec.sh"]
+[hooks.rec-bad]
+command = ["fake-good.sh", "section"]
+"""
+
+FAKE_SCRIPTS = {
+    "fake-good.sh": '#!/bin/sh\nif [ "$1" = title ]; then echo "Fake Title $2 $3"; else echo "- good line for $2"; '
+                    'echo "- second line"; fi\n',
+    "fake-fail.sh": "#!/bin/sh\necho partial\necho boom >&2\nexit 3\n",
+    "fake-slow.sh": "#!/bin/sh\nsleep 30\necho late\n",
+    "fake-long.sh": "#!/bin/sh\nfor i in 1 2 3 4 5 6; do echo line $i; done\n",
+    "fake-big.sh": "#!/bin/sh\nyes xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx | head -c 200000\n",
+    "fake-env.sh": '#!/bin/sh\necho "arg=[$1]"\nenv | cut -d= -f1 | sort | sed "s/^/env /"\n'
+                   'cat >/dev/null && echo stdin-closed\n',
+    "fake-badtitle.sh": "#!/bin/sh\necho 'a/b'\necho second\n",
+    "fake-rec.sh": '#!/bin/sh\ntouch "$HOME/rec-ran"\necho "OK recorded $1 $2"\necho "STATUS fine"\n',
+}
+
+
+def selftest():
+    tmp = os.path.realpath(tempfile.mkdtemp(prefix="alta-hook-selftest-"))
+    home, core, tools, outside = (os.path.join(tmp, x) for x in ("home", "core", "tools", "outside"))
+    for d in (os.path.join(home, ".local", "bin"), os.path.join(core, "scripts", "fake"),
+              os.path.join(core, "overlays", "fake"), os.path.join(tools, "fake"), outside,
+              os.path.join(core, "tools", "x")):
+        os.makedirs(d)
+    open(os.path.join(tools, "fake", "module.toml"), "w").write(FAKE_MODULE)
+    open(os.path.join(core, "overlays", "fake", "hooks.toml"), "w").write(FAKE_REGISTRY)
+    for name, body in FAKE_SCRIPTS.items():
+        p = os.path.join(core, "scripts", "fake", name)
+        open(p, "w").write(body); os.chmod(p, 0o755)
+        os.symlink(p, os.path.join(home, ".local", "bin", name))
+    po = os.path.join(outside, "fake-outside.sh")
+    open(po, "w").write("#!/bin/sh\necho should-not-run\n"); os.chmod(po, 0o755)
+    os.symlink(po, os.path.join(home, ".local", "bin", "fake-outside.sh"))
+    st = os.path.join(tmp, "system.toml")
+    open(st, "w").write('schema = 1\nowner = "fakeowner"\ndisplay_name = "Fäke Owner"\ntimezone = "Asia/Bangkok"\n')
+    appr = os.path.join(tmp, "approvals.json")
+    open(appr, "w").write('{"file": {"agents": {"main": {"security": "allowlist", "allowlist": []}}}}')
+    env = {"HOME": home, "PATH": "/usr/bin:/bin", "ALTA_OS_REPO": core, "ALTA_SYSTEM_TOML": st,
+           "ALTA_TOOL_DIRS": tools, "ALTA_EXEC_APPROVALS": appr, "FAKE_SECRET_TOKEN": "s3cr3t-value", "LANG": "C.UTF-8"}
+    log = os.path.join(home, ".local", "share", "fake", "hooks.log")
+    results = []
+
+    def run(*args, env_over=None):
+        e = dict(env)
+        for k, v in (env_over or {}).items():
+            if v is None:
+                e.pop(k, None)
+            else:
+                e[k] = v
+        r = subprocess.run(["/usr/bin/python3", "-I", SELF] + list(args), capture_output=True, text=True, env=e,
+                           timeout=60, cwd=tmp)
+        return r.returncode, r.stdout, r.stderr
+
+    def loglines():
+        return open(log).read().splitlines() if os.path.exists(log) else []
+
+    def ok(name, cond, detail=""):
+        results.append(bool(cond))
+        print(("PASS " if cond else "FAIL ") + name + ("" if cond else f"  [{detail[:300]}]"))
+
+    def case(name, args, want_out, want_log, contains=True, env_over=None):
+        before = len(loglines())
+        rc, out, err = run("run", "fake", *args, env_over=env_over)
+        new = loglines()[before:]
+        good = rc == 0 and ((want_out in out) if contains else (out == want_out)) and len(new) == want_log
+        ok(name, good, f"rc={rc} out={out!r} err={err[-200:]!r} log={new}")
+        return out, new
+
+    case("section good: heading + body, no log", ["good", "2026-11-25"],
+         "## Good section\n- good line for 2026-11-25\n- second line\n", 0, contains=False)
+    case("section failing (exit 3): left out, 1 log line", ["failing"], "", 1, contains=False)
+    case("section slow (timeout 1 s): left out, 1 log line", ["slow"], "", 1, contains=False)
+    case("section too long (6 > max 3): left out, 1 log line", ["long"], "", 1, contains=False)
+    case("section missing (not registered): left out, 1 log line", ["missing"], "", 1, contains=False)
+    case("section outdated contract: not run, 1 log line", ["outdated"], "", 1, contains=False)
+    case("section refused (resolves outside core): not run, 1 log line", ["refused"], "", 1, contains=False)
+    case("section over 64 KB: killed, left out, 1 log line", ["big"], "", 1, contains=False)
+    case("undeclared point: nothing, 1 log line", ["nosuch"], "", 1, contains=False)
+    out, _ = case("env: argv passed literally (no shell)", ["env", "$(touch pwned);x"], "arg=[$(touch pwned);x]", 0)
+    ok("env: no shell expansion happened", not os.path.exists(os.path.join(home, "pwned")))
+    names = {l[4:] for l in out.splitlines() if l.startswith("env ")}
+    ok("env: only HOME PATH TZ LANG (+ shell's own PWD/SHLVL/_)", names <= {"HOME", "PATH", "TZ", "LANG", "PWD", "SHLVL", "_"}
+       and {"HOME", "PATH", "TZ", "LANG"} <= names and "s3cr3t-value" not in out, str(sorted(names)))
+    ok("env: stdin closed", "stdin-closed" in out)
+    case("value good: hook's line", ["title", "morning", "2026-11-25"], "Fake Title morning 2026-11-25\n", 0,
+         contains=False)
+    case("value out of contract: default with display_name, 1 log line", ["title-bad", "bedtime", "2026-11-25"],
+         "Fäke Owner bedtime 2026-11-25\n", 1, contains=False)
+    case("value missing: default, 1 log line", ["title-missing", "morning", "2026-11-25"],
+         "Fäke Owner morning 2026-11-25\n", 1, contains=False)
+    case("value bad argument (kind): default, 1 log line", ["title", "noon", "2026-11-25"],
+         "Fäke Owner  2026-11-25\n", 1, contains=False)
+    case("record good: markers passed through", ["rec", "2026-11-25", "day=7", "note=a b"],
+         "OK recorded 2026-11-25 day=7\nSTATUS fine\n", 0, contains=False)
+    case("record out of contract: FAIL marker, 1 log line", ["rec-bad", "2026-11-25", "day=7"],
+         "FAIL fake.rec-bad contract:", 1)
+    case("record missing: FAIL marker, 1 log line", ["rec-missing", "2026-11-25", "day=7"],
+         "FAIL fake.rec-missing missing:", 1)
+    case("record bad field: FAIL marker, 1 log line", ["rec", "2026-11-25", "NOT A FIELD"], "FAIL fake.rec bad-args:", 1)
+
+    # display_name unset: slug fallback
+    open(st, "w").write('schema = 1\nowner = "fakeowner"\n')
+    case("value default without display_name: owner slug", ["title-missing", "morning", "2026-11-25"],
+         "fakeowner morning 2026-11-25\n", 1, contains=False)
+    # params
+    rc, out, _ = run("param", "fake", "folder")
+    ok("param from the owner registry", rc == 0 and out == "/Journal\n", out)
+    open(st, "w").write('schema = 1\nowner = "fakeowner"\ntimezone = "Europe/Paris"\n')
+    rc, out, _ = run("param", "fake", "zone")
+    ok("param from the machine config", rc == 0 and out == "Europe/Paris\n", out)
+
+    # check: never runs a record hook; WARN on missing allowlist; FAIL on an undeclared point
+    os.path.exists(os.path.join(home, "rec-ran")) and os.remove(os.path.join(home, "rec-ran"))
+    rc, out, _ = run("check", "fake")
+    ok("check: refused command FAILs (exit 1)", rc == 1 and "refused: ~/.local/bin/fake-outside.sh resolves outside" in out, out)
+    ok("check: record hook not executed", not os.path.exists(os.path.join(home, "rec-ran")))
+    ok("check: allowlist missing is a WARN", "not on agent main's exec allowlist" in out, out)
+    ok("check: outdated contract is a WARN", "outdated: contract_checked 1 older than contract 2" in out, out)
+    reg = open(os.path.join(core, "overlays", "fake", "hooks.toml")).read()
+    reg = reg.replace("[hooks.refused]\ncommand = [\"fake-outside.sh\"]\n", "")
+    reg = reg.replace("refused = 1, ", "")
+    open(os.path.join(core, "overlays", "fake", "hooks.toml"), "w").write(reg)
+    rc, out, _ = run("check", "fake")
+    ok("check: clean registry exits 0", rc == 0, out)
+    open(os.path.join(core, "overlays", "fake", "hooks.toml"), "w").write(
+        reg + "\n[hooks.undeclared]\ncommand = [\"fake-good.sh\"]\n")
+    rc, out, _ = run("check", "fake")
+    ok("check: undeclared point FAILs", rc == 1 and "does not declare" in out, out)
+    # a link into the core's tools/ (tool code) is refused
+    pt = os.path.join(core, "tools", "x", "fake-tool.sh")
+    open(pt, "w").write("#!/bin/sh\necho tool\n"); os.chmod(pt, 0o755)
+    os.symlink(pt, os.path.join(home, ".local", "bin", "fake-tool.sh"))
+    open(os.path.join(core, "overlays", "fake", "hooks.toml"), "w").write(
+        reg.replace('command = ["fake-good.sh", "section"]', 'command = ["fake-tool.sh"]', 1))
+    before = len(loglines())
+    rc, out, _ = run("run", "fake", "good", "2026-11-25")
+    ok("run: command resolving into tools/ refused, section left out", rc == 0 and out == ""
+       and len(loglines()) == before + 1 and "tools/" in loglines()[-1], out + str(loglines()[-1:]))
+    # workflow layout (R-059, INTERFACE.md v1 of alta-system/workflows): the tool's module.toml is found in the
+    # workflows checkout <checkout>/<tool>/ ($ALTA_WORKFLOWS, else system.toml `workflows`), never in the core repo
+    # (the Engine and the owner core ship no workflow); a filler in overlays/<tool>/hooks/ runs; a command linked into
+    # the checkout is workflow code, refused
+    os.makedirs(os.path.join(core, "overlays", "fake", "hooks"), exist_ok=True)
+    pf = os.path.join(core, "overlays", "fake", "hooks", "fake-filler.sh")
+    open(pf, "w").write('#!/bin/sh\necho "- filler line for $1"\n'); os.chmod(pf, 0o755)
+    os.symlink(pf, os.path.join(home, ".local", "bin", "fake-filler.sh"))
+    wfr = os.path.join(tmp, "wf-checkout")
+    os.makedirs(os.path.join(wfr, "fake"))
+    open(os.path.join(wfr, "fake", "module.toml"), "w").write(FAKE_MODULE)
+    stray = os.path.join(core, "catalogue", "workflows", "fake")   # the retired in-repo layout is no lookup place
+    os.makedirs(stray)
+    open(os.path.join(stray, "module.toml"), "w").write(FAKE_MODULE)
+    open(os.path.join(core, "overlays", "fake", "hooks.toml"), "w").write(
+        reg.replace('command = ["fake-good.sh", "section"]', 'command = ["fake-filler.sh"]', 1))
+    rc, out, _ = run("run", "fake", "good", "2026-11-25", env_over={"ALTA_TOOL_DIRS": None})
+    ok("run: no module.toml in a lookup place (no workflows checkout, a core catalogue/ copy ignored), section left out",
+       rc == 0 and out == "", out)
+    shutil.rmtree(os.path.join(core, "catalogue"))
+    rc, out, _ = run("run", "fake", "good", "2026-11-25", env_over={"ALTA_TOOL_DIRS": None, "ALTA_WORKFLOWS": wfr})
+    ok("run: workflow module in $ALTA_WORKFLOWS/<tool>/, filler in overlays/<tool>/hooks/ runs",
+       rc == 0 and "filler line for 2026-11-25" in out, out)
+    st2 = os.path.join(tmp, "system-wf.toml")
+    open(st2, "w").write(open(st).read() + 'workflows = "%s"\n' % wfr)
+    rc, out, _ = run("run", "fake", "good", "2026-11-25", env_over={"ALTA_TOOL_DIRS": None, "ALTA_SYSTEM_TOML": st2})
+    ok("run: workflow module in system.toml workflows checkout, filler runs",
+       rc == 0 and "filler line for 2026-11-25" in out, out)
+    pw2 = os.path.join(wfr, "fake", "fake-wfrepo.sh")
+    open(pw2, "w").write("#!/bin/sh\necho workflow-repo-code\n"); os.chmod(pw2, 0o755)
+    os.symlink(pw2, os.path.join(home, ".local", "bin", "fake-wfrepo.sh"))
+    open(os.path.join(core, "overlays", "fake", "hooks.toml"), "w").write(
+        reg.replace('command = ["fake-good.sh", "section"]', 'command = ["fake-wfrepo.sh"]', 1))
+    before = len(loglines())
+    rc, out, _ = run("run", "fake", "good", "2026-11-25", env_over={"ALTA_TOOL_DIRS": None, "ALTA_WORKFLOWS": wfr})
+    ok("run: command resolving into the workflows checkout refused, section left out",
+       rc == 0 and out == "" and len(loglines()) == before + 1 and "outside" in loglines()[-1], out + str(loglines()[-1:]))
+    # malformed registry: every point falls back, run still exits 0
+    open(os.path.join(core, "overlays", "fake", "hooks.toml"), "w").write("schema = 1\ntool = \"fake\"\n[hooks\n")
+    rc, out, _ = run("run", "fake", "title", "morning", "2026-11-25")
+    ok("malformed registry: value default, exit 0", rc == 0 and out == "fakeowner morning 2026-11-25\n", out)
+    # any unexpected error still exits 0 with the documented failure output (Reviewer follow-up on R-053)
+    good_st = open(st).read()
+    open(st, "w").write('schema = 1\nowner = \n')   # malformed machine config: alta_owner exits 2
+    no_repo = {"ALTA_OS_REPO": None}                   # owner repo read from system.toml, as on a live machine
+    case("malformed system.toml: value default, exit 0, 1 log line", ["title", "morning", "2026-11-25"],
+         "owner morning 2026-11-25\n", 1, contains=False, env_over=no_repo)
+    case("malformed system.toml: section left out, exit 0, 1 log line", ["good", "2026-11-25"], "", 1,
+         contains=False, env_over=no_repo)
+    case("malformed system.toml: record FAIL marker, exit 0, 1 log line", ["rec", "2026-11-25", "day=7"],
+         "FAIL fake.rec error:", 1, env_over=no_repo)
+    open(st, "w").write(good_st)
+    mod_path = os.path.join(tools, "fake", "module.toml")
+    open(mod_path, "w").write(FAKE_MODULE.replace("pattern = '^[^/\\n]{1,80}$'", "pattern = '^([^/\\n]{1,80}$'"))
+    case("bad value regex in module.toml: value default, exit 0, 1 log line", ["title", "morning", "2026-11-25"],
+         "fakeowner morning 2026-11-25\n", 1, contains=False)
+    case("bad value regex in module.toml: section left out, exit 0, 1 log line", ["good", "2026-11-25"], "", 1,
+         contains=False)
+    case("bad value regex in module.toml: record FAIL marker, exit 0, 1 log line", ["rec", "2026-11-25", "day=7"],
+         "FAIL fake.rec error:", 1)
+    rc, out, err = run("check", "fake")
+    ok("bad value regex in module.toml: check FAILs without a traceback", rc == 1 and "bad regex" in out
+       and "Traceback" not in err, out + err[-300:])
+    open(mod_path, "w").write(FAKE_MODULE.replace("pattern = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'", "pattern = '^([0-9]'"))
+    case("bad placeholder regex in module.toml: record FAIL marker, exit 0, 1 log line", ["rec", "2026-11-25", "day=7"],
+         "FAIL fake.rec error:", 1)
+    case("bad placeholder regex in module.toml: section left out, exit 0, 1 log line", ["good", "2026-11-25"], "", 1,
+         contains=False)
+    open(mod_path, "w").write("[hooks\n")
+    case("module.toml does not parse: nothing printed, exit 0, 1 log line", ["rec", "2026-11-25"], "", 1,
+         contains=False)
+    open(mod_path, "w").write(FAKE_MODULE)
+    # TOML subset parser on a real-shaped file (python 3.9 has no tomllib)
+    try:
+        d = H.parse_toml(FAKE_MODULE, force_subset=True)
+        r = H.parse_toml(FAKE_REGISTRY, force_subset=True)
+        ok("toml subset parser", d["hooks"]["title"]["default"] == "{owner_display} {kind} {date}"
+           and r["contract_checked"]["title-bad"] == 1 and d["placeholders"]["fields"]["variadic"] is True
+           and r["hooks"]["good"]["command"] == ["fake-good.sh", "section"] and d["params"]["folder"]["pattern"] == "^/[^\\n]{0,80}$")
+    except Exception as e:
+        ok("toml subset parser", False, repr(e))
+    for bad in ("a = \"x\" junk\n", "[t]\n[t]\n", "a = 1\na = 2\n", "a = [1, 2\n"):
+        try:
+            H.parse_toml(bad, force_subset=True); ok(f"toml subset rejects {bad.strip()!r}", False)
+        except ValueError:
+            ok(f"toml subset rejects {bad.strip()!r}", True)
+    agent_cases(tmp, core, home, run, ok)
+    shutil.rmtree(tmp, ignore_errors=True)
+    n, p = len(results), sum(results)
+    print(f"alta-hook selftest: {p}/{n} passed")
+    sys.exit(0 if p == n else 1)
+
+
+FAKE_AGENT = """id = "fakeagent"
+display_name = "Fake (core)"
+workspace = "~/.openclaw/workspace-fakeagent"
+[tools]
+allow = ["read"]
+deny = ["write", "gateway"]
+[hooks.charter-addendum]
+when = "render"
+kind = "addendum"
+target = "AGENTS.md"
+max_lines = 4
+contract = 1
+[hooks.extra-tools]
+when = "render"
+kind = "extend"
+field = "tools.allow"
+contract = 1
+[hooks.extra-exec]
+when = "render"
+kind = "extend"
+field = "tools.exec.allow"
+contract = 1
+[hooks.extra-automations]
+when = "render"
+kind = "extend"
+field = "automations"
+contract = 1
+[hooks.pre-merge-checks]
+when = "run"
+kind = "record"
+args = ["{branch}"]
+timeout_s = 5
+contract = 1
+"""
+
+
+def agent_cases(tmp, core, home, run, ok):
+    """Agent hook points (R-053 amendment 2026-11-28): render fillers checked, run points run like a tool's."""
+    tpl = os.path.join(tmp, "agent-templates", "fakeagent")
+    os.makedirs(tpl)
+    open(os.path.join(tpl, "agent.toml"), "w").write(FAKE_AGENT)
+    d = os.path.join(core, "agents", "fakeagent")
+    os.makedirs(os.path.join(d, "addenda"))
+    os.makedirs(os.path.join(d, "automations"))
+    os.makedirs(os.path.join(core, "overlays", "fakeagent", "hooks"))
+    sc = os.path.join(core, "overlays", "fakeagent", "hooks", "premerge.sh")
+    open(sc, "w").write('#!/bin/sh\necho "OK premerge $1"\n'); os.chmod(sc, 0o755)
+    os.symlink(sc, os.path.join(home, ".local", "bin", "premerge.sh"))
+    open(os.path.join(d, "addenda", "charter-addendum.md"), "w").write("- owner rule one\n- owner rule two\n")
+    open(os.path.join(d, "automations", "nightly.json"), "w").write('{"name": "Fake nightly", "agentId": "fakeagent"}')
+    good = ('schema = 1\nagent = "fakeagent"\ncontract_checked = { charter-addendum = 1, extra-tools = 1, '
+            'extra-exec = 1, extra-automations = 1, pre-merge-checks = 1 }\n'
+            '[hooks.charter-addendum]\nfile = "addenda/charter-addendum.md"\n'
+            '[hooks.extra-tools]\nadd = ["github_read"]\n'
+            '[hooks.extra-exec]\nadd = ["premerge.sh"]\n'
+            '[hooks.extra-automations]\n'
+            '[hooks.pre-merge-checks]\ncommand = ["premerge.sh"]\n')
+    reg = os.path.join(d, "hooks.toml")
+    over = {"ALTA_AGENT_TEMPLATE_DIRS": os.path.dirname(tpl)}
+
+    def chk(text, name, want_rc, want):
+        open(reg, "w").write(text)
+        rc, out, err = run("check", "agent-fakeagent", "--no-approvals", env_over=over)
+        ok(name, rc == want_rc and want in out, f"rc={rc} out={out[-600:]!r} err={err[-200:]!r}")
+
+    chk(good, "agent check: every point filled, 0 FAIL", 0, "alta-hook check: 0 FAIL")
+    rc, out, _ = run("run", "agent-fakeagent", "pre-merge-checks", "build/x", env_over=over)
+    ok("agent run point: record hook runs through alta-hook", rc == 0 and out.strip() == "OK premerge build/x", out)
+    rc, out, _ = run("run", "agent-fakeagent", "charter-addendum", env_over=over)
+    ok("agent render point: never run by alta-hook run (nothing printed)", rc == 0 and out == "", out)
+    chk(good.replace('"github_read"', '"gateway"'), "agent check: extra-tools naming a denied tool FAILs", 1,
+        "denied by the template")
+    chk(good.replace("extra-tools = 1", "extra-tools = 2"), "agent check: contract_checked mismatch FAILs", 1,
+        "differs from the template's contract")
+    chk(good + '[hooks.nope]\nadd = []\n', "agent check: filler for an undeclared point FAILs", 1,
+        "does not declare")
+    po = os.path.join(tmp, "outside", "x.sh")
+    open(po, "w").write("#!/bin/sh\n"); os.chmod(po, 0o755)
+    chk(good.replace('add = ["premerge.sh"]', f'add = ["{po}"]'), "agent check: exec entry outside core FAILs", 1,
+        "outside the owner's core repo")
+    open(os.path.join(d, "addenda", "charter-addendum.md"), "w").write("x\n" * 9)
+    chk(good, "agent check: addendum over max_lines FAILs", 1, "over max_lines")
+    open(os.path.join(d, "addenda", "charter-addendum.md"), "w").write("- owner rule\n")
+    open(os.path.join(d, "SOUL.md"), "w").write("copied template file\n")
+    chk(good, "agent check: a rendered file in the overlay folder FAILs (fillers only)", 1, "not a filler")
+    os.unlink(os.path.join(d, "SOUL.md"))
+    open(os.path.join(d, "automations", "nightly.json"), "w").write('{"name": "x", "agentId": "main"}')
+    chk(good, "agent check: owner automation for another agent FAILs", 1, "not fakeagent")
+    shutil.rmtree(d)
+    rc, out, _ = run("check", "agent-fakeagent", "--no-approvals", env_over=over)
+    ok("agent check: no fillers is fine (renders the template)", rc == 0 and "renders exactly its template" in out, out)
+
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] in ("-h", "--help"):
+        usage(0 if a else 64)
+    cmd = {"run": cmd_run, "param": cmd_param, "list": cmd_list, "check": cmd_check}.get(a[0])
+    if a[0] == "selftest":
+        selftest()
+    if not cmd:
+        usage()
+    cmd(a[1:])
+
+
+if __name__ == "__main__":
+    main()

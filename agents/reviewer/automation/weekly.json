@@ -1,0 +1,45 @@
+{
+  "_template": "Module agent-reviewer, created by alta-bootstrap step 6 (reviewer), disabled, identity alta:agent-reviewer:weekly (declarationKey). From live job 7ef3682f of the reference system, owner values made placeholders.",
+  "agentId": "reviewer",
+  "delivery": {
+    "channel": "last",
+    "mode": "announce",
+    "target": "owner"
+  },
+  "description": "Module agent-reviewer: weekly review (Sunday 20:00) by the Reviewer (core) (model {{model_long_review}}, fallback {{model_primary}}). Daily checks for the week, retention and pruning proposals (never deletes), inbox weekly summary via reviewer-act, rules registry review. Summary delivered to the owner (owner delivery).",
+  "displayName": "Reviewer · weekly review",
+  "enabled": false,
+  "name": "Reviewer · weekly review",
+  "payload": {
+    "fallbacks": [
+      "{{model_primary}}"
+    ],
+    "kind": "agentTurn",
+    "message": "@weekly.message.md",
+    "model": "{{model_long_review}}",
+    "timeoutSeconds": 2400,
+    "toolsAllow": [
+      "read",
+      "exec",
+      "sessions_send",
+      "message",
+      "workboard_list",
+      "workboard_read",
+      "workboard_create",
+      "workboard_comment",
+      "workboard_block",
+      "workboard_move"
+    ]
+  },
+  "schedule": {
+    "expr": "0 20 * * 0",
+    "kind": "cron",
+    "tz": "{{timezone}}"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "wakeMode": "now"
+}

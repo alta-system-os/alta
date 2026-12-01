@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Gateway-down watcher (module lifecycle): pulse.py gateway-watch every 5 min and at load, no LLM. Probes
+     `openclaw gateway health` (JSON), alerts after 2 consecutive failures (hourly repeat, one recovered message) by
+     direct HTTPS to the channel in ~/.config/alta/alert.json, never through the Gateway. Alert only, no restart.
+     State ~/.local/share/lifecycle/gateway-watch.json; stdout+stderr to gateway-watch.log (rotated by pulse.py at
+     1 MB). Installed copy: ~/Library/LaunchAgents/ (installed by main after review, not by the build). -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>ai.altasystem.gateway-watch</string>
+  <key>ProgramArguments</key><array>
+    <string>/usr/bin/python3</string><string>-I</string>
+    <string>{{OWNER_HOME}}/.local/bin/pulse.py</string><string>gateway-watch</string>
+  </array>
+  <key>StartInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>LowPriorityIO</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>{{OWNER_HOME}}/.local/share/lifecycle/gateway-watch.log</string>
+  <key>StandardErrorPath</key><string>{{OWNER_HOME}}/.local/share/lifecycle/gateway-watch.log</string>
+</dict></plist>

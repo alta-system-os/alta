@@ -1,0 +1,658 @@
+#!/usr/bin/env -S /usr/bin/python3 -I
+"""alta-package-ready <repo-path> [--quiet] : open-source readiness gate of one package repo (plan
+architect/plans/2026-11-27-improve-loop-and-catalogue-taxonomy.md section B4, R-058).
+
+Prints one OK / WARN / FAIL line per criterion (detail lines indented under it), then
+END repo=<name> ok=<n> warn=<n> fail=<n>.
+  1 owner-agnostic   agent-precommit.sh --scan-text (secrets, private markers, instance paths, local keyword list)
+                     over every file of HEAD and over every blob of the whole history (git rev-list --all), plus
+                     owner home paths (/Users/<name>/, /home/<name>/) and host names (<host>.local, *.ts.net).
+                     A history-only hit FAILs too: a dirty history is squashed under R-055 before going public.
+                     Commit messages are scanned as well (WARN only).
+  2 configuration    no ~/.local/bin, ~/alta_system or ~/.openclaw assumption in code (the Alta integration layer is
+                     excluded: *.md, docs/, module.toml and the module.toml [install] script/check, default
+                     scripts/install.sh and scripts/check.sh; tests/ hits are WARN); env variables read; own config
+                     file ~/.config/<id>/ or $XDG_CONFIG_HOME (a config under ~/.config/alta/ is WARN until the next major).
+  3 packaging        pyproject.toml, package.json or a brew formula (setup.py alone is WARN).
+  4 credentials      gitleaks over the whole history when installed (else the scan-text secret patterns of 1);
+                     credential-looking values in example files; logging of credential variables (WARN, heuristic).
+  5 hygiene          LICENSE, README with install / configure / usage / limits sections, CONTRIBUTING, CHANGELOG,
+                     semver tags v<x.y.z>.
+  6 tests            an offline selftest (WARN when it looks like it uses the network) and .gitlab-ci.yml running
+                     lint and the selftest.
+  7 third-party      when the code or README names an upstream service, the README names it and its terms.
+
+Read-only and offline: reads git objects only (git cat-file / ls-tree / rev-list, GIT_OPTIONAL_LOCKS=0), never the
+network, never writes into the target repo (temp files live under $TMPDIR and are removed). The scanner is the
+agent-precommit.sh next to this script (override: ALTA_PRECOMMIT); its keyword list is ALTA_PRIVACY_KEYWORDS or
+~/.config/alta/privacy-keywords.txt (missing list = criterion 1 FAIL, the scanner fails closed). Other overrides:
+ALTA_GITLEAKS (gitleaks binary, "none" to skip it).
+Exit 0 = 0 FAIL, 1 = at least one FAIL, 2 = usage or internal error (not a git repo, no commit, scanner missing)."""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.realpath(__file__))
+# Repo-locating variables inherited from a git hook (GIT_DIR, GIT_INDEX_FILE, ...) would point git -C at the caller's
+# repo instead of the target: dropped for every git and gitleaks call.
+GIT_LOCATORS = ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR",
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_QUARANTINE_PATH")
+CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in GIT_LOCATORS}
+GIT_ENV = dict(CLEAN_ENV, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C", GIT_NO_REPLACE_OBJECTS="1")
+MAX_BLOB = 2 * 1024 * 1024        # larger blobs are not text sources; skipped (reported)
+MAX_PER_FILE_SCANS = 3000         # per-blob scanner calls; above it, history is scanned in bulk only
+RANK = {"OK": 0, "WARN": 1, "FAIL": 2}
+
+CODE_EXT = (".py", ".sh", ".zsh", ".bash", ".js", ".mjs", ".cjs", ".ts", ".rb", ".go", ".rs", ".pl", ".swift",
+            ".toml", ".json", ".yaml", ".yml", ".example", ".plist", ".cfg", ".ini", ".service", ".applescript")
+DOC_EXT = (".md", ".rst", ".txt", ".adoc")
+ALTA_PATHS = re.compile(r"(?:(?:~|\$HOME|\$\{HOME\}|\{\{HOME\}\}|\{\{OWNER_HOME\}\}|[A-Za-z0-9_)\]])/|[\"']/?)"
+                        r"(\.local/bin|alta_system|\.openclaw)(?=[/\"'\s]|$)")
+OWNER_HOME = re.compile(r"/(Users|home)/([A-Za-z0-9._-]+)/")
+HOME_PLACEHOLDERS = {"you", "me", "user", "username", "name", "example", "runner", "shared", "someone", "owner",
+                     "your-name", "yourname", "me", "jane", "john", "alice", "bob", "test", "tester", "nobody",
+                     "guest", "admin", "ubuntu", "root", "build", "travis", "gitlab-runner", "vagrant", "dev"}
+HOSTNAME = re.compile(r"(?<![A-Za-z0-9/~._-])([A-Za-z0-9][A-Za-z0-9-]{1,62})\.(local|lan|home\.arpa)\b(?![(\w])"
+                      r"|[A-Za-z0-9-]+\.[A-Za-z0-9-]+\.ts\.net\b")
+ENV_READ = re.compile(r"os\.environ|os\.getenv|getenv\(|process\.env|ENV\[|\$\{[A-Z][A-Z0-9_]*[:}-]|\$[A-Z][A-Z0-9_]{2,}")
+XDG = re.compile(r"XDG_CONFIG_HOME|\.config/")
+CRED_NAME = r"(password|passwd|secret|token|api[_-]?key|apikey|credential|auth[_-]?key)"
+LOG_CRED = re.compile(r"(print\(|logging\.\w+\(|logger\.\w+\(|log\.\w+\(|console\.log\(|\becho |\bprintf ).{0,120}"
+                      r"(\$\{?\w*" + CRED_NAME + r"\w*|\{\w*" + CRED_NAME + r"\w*[}!:]|[,(%]\s*\w*" + CRED_NAME
+                      + r"\w*\s*[,)])", re.I)
+# Addresses that are placeholders by construction (RFC 2606/6761 names, git SSH users): masked before the scanner,
+# which flags every e-mail shape. A real address, a noreply address with a user id or a host name is never masked.
+SAFE_ADDR = re.compile(rb"[A-Za-z0-9._%+-]+@(?:example\.(?:com|org|net)|[A-Za-z0-9.-]+\.(?:invalid|example|test)|"
+                       rb"localhost|(?:github|gitlab|bitbucket)\.(?:com|org))\b")
+EXAMPLE_FILE = re.compile(r"(^|/)(examples?|samples?)/|\.(example|sample|dist)$|\.example\.|sample\.", re.I)
+EXAMPLE_CRED = re.compile(r"[\"']?" + CRED_NAME + r"[\"']?\s*[:=]\s*[\"']?([^\s\"',}<>{]{8,})", re.I)
+PLACEHOLDER_VALUE = re.compile(r"(x{4,}|\*{3,}|change[-_]?me|your[-_]|example|placeholder|dummy|redacted|replace|"
+                               r"todo|fill|secret[-_]?here|keychain|env:|\$\{|\$[A-Z]|<|%\(|None|null|true|false)", re.I)
+SEMVER_TAG = re.compile(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$")
+SECTION_RE = {
+    "install": re.compile(r"\b(install|installation|setup|set up|getting started)\b", re.I),
+    "configure": re.compile(r"\b(configur\w*|config|settings|environment)\b", re.I),
+    "usage": re.compile(r"\b(usage|use|using|interface|commands?|cli|how to|quick ?start|examples?)\b", re.I),
+    "limits": re.compile(r"\b(limits?|limitations?|known issues|caveats|not supported|scope|non-goals|rules)\b", re.I),
+}
+LINT_RE = re.compile(r"\b(lint\w*|ruff|flake8|pyflakes|pylint|shellcheck|eslint|py_compile|compileall|zsh -n|"
+                     r"bash -n|sh -n|mypy|black --check)\b", re.I)
+NET_RE = re.compile(r"\b(curl|wget)\b|urllib\.request|requests\.(get|post)|https?://(?!localhost|127\.0\.0\.1|example)"
+                    r"|\bfetch\(|smtplib\.SMTP\(", re.I)
+TERMS_RE = re.compile(r"terms of (use|service|sale)|\bterms\b|\btos\b|acceptable use|licen[cs]e agreement|"
+                      r"usage polic|user agreement|conditions of use|rate limits?", re.I)
+# Known upstream services: name shown -> pattern (code or README). Hosts in code URLs are added at run time.
+SERVICES = {
+    "reMarkable cloud (rmapi)": r"\brmapi\b|remarkable cloud|my\.remarkable\.com",
+    "Amazon Send-to-Kindle": r"send[- ]to[- ]kindle|@kindle\.com|kindle personal document",
+    "Apple Health": r"apple health|healthkit|health auto export",
+    "Telegram Bot API": r"api\.telegram\.org|telegram bot api",
+    "OpenAI API": r"api\.openai\.com",
+    "Anthropic API": r"api\.anthropic\.com",
+    "ElevenLabs": r"api\.elevenlabs\.io|elevenlabs",
+    "Google APIs": r"googleapis\.com",
+    "Plaud": r"\bplaud\b",
+    "DJI": r"\bdji\b",
+    "Anna's Archive": r"anna'?s archive|annas-archive",
+    "Library Genesis": r"libgen|library genesis",
+    "Project Gutenberg": r"gutenberg\.org|project gutenberg",
+    "Open Library": r"openlibrary\.org|open library",
+    "Internet Archive": r"archive\.org",
+}
+IGNORED_HOSTS = re.compile(r"^(localhost|127\.0\.0\.1|0\.0\.0\.0|example\.(com|org|net|invalid)|[a-z0-9.-]*\.example"
+                           r"|[a-z0-9.-]*\.invalid|github\.com|gitlab\.com|raw\.githubusercontent\.com|pypi\.org|"
+                           r"files\.pythonhosted\.org|docs\.python\.org|www\.python\.org|python\.org|brew\.sh|"
+                           r"semver\.org|keepachangelog\.com|opensource\.org|spdx\.org|choosealicense\.com|"
+                           r"www\.apple\.com|apple\.com|developer\.apple\.com|support\.apple\.com|docs\.openclaw\.ai|"
+                           r"img\.shields\.io|shields\.io|json-schema\.org|yaml\.org|www\.w3\.org|w3\.org|"
+                           r"(www\.)?gnu\.org|ns\.adobe\.com|(www\.)?idpf\.org|purl\.org|(www\.)?creativecommons\.org|"
+                           r"schemas\.[a-z0-9.-]+|xmlns\.[a-z0-9.-]+|[a-z0-9.-]*\.local)$", re.I)
+URL_HOST = re.compile(r"https?://([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
+
+
+def git(repo, *args, stdin=None, text=True):
+    try:
+        r = subprocess.run(["git", "-C", repo] + list(args), input=stdin, capture_output=True, text=text,
+                           env=GIT_ENV, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, "" if text else b"", str(e)
+    return r.returncode, r.stdout, (r.stderr if isinstance(r.stderr, str) else r.stderr.decode("utf-8", "replace"))
+
+
+class Repo:
+    """Read-only view of a repo's git objects: HEAD tree, every blob of the history, tags."""
+
+    def __init__(self, path):
+        self.path = path
+        code, top, _ = git(path, "rev-parse", "--show-toplevel")
+        if code != 0:
+            code, gd, _ = git(path, "rev-parse", "--git-dir")
+            if code != 0:
+                raise SystemExit(die("not a git repo: %s" % path))
+            top = path
+        self.top = top.strip()
+        code, head, _ = git(self.top, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+        if code != 0:
+            raise SystemExit(die("no commit at HEAD: %s" % self.top))
+        self.head = head.strip()
+        self.name = os.path.basename(self.top.rstrip("/"))
+        self.tree = {}            # path -> blob sha (HEAD)
+        code, out, _ = git(self.top, "ls-tree", "-r", "-z", "--full-tree", self.head)
+        for rec in out.split("\0"):
+            if not rec:
+                continue
+            meta, p = rec.split("\t", 1)
+            mode, typ, sha = meta.split()
+            if typ == "blob" and mode != "120000":
+                self.tree[p] = sha
+        self.hist = {}            # blob sha -> first path seen, for blobs reachable from any ref (all history)
+        code, out, _ = git(self.top, "rev-list", "--all", "--objects", "--no-object-names")
+        shas = [s for s in out.split() if s]
+        code2, out2, _ = git(self.top, "rev-list", "--all", "--objects")
+        names = {}
+        for line in out2.splitlines():
+            parts = line.split(" ", 1)
+            if len(parts) == 2 and parts[0] not in names:
+                names[parts[0]] = parts[1]
+        if shas:
+            code, out, _ = git(self.top, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)",
+                               stdin="\n".join(shas) + "\n")
+            for line in out.splitlines():
+                f = line.split()
+                if len(f) == 3 and f[1] == "blob":
+                    self.hist[f[0]] = (names.get(f[0], "?"), int(f[2]))
+        self._cache = {}
+
+    def blobs(self, shas):
+        """sha -> bytes for the given blobs (one git cat-file --batch)."""
+        want = [s for s in shas if s not in self._cache]
+        if want:
+            code, out, _ = git(self.top, "cat-file", "--batch", stdin=("\n".join(want) + "\n").encode(), text=False)
+            i = 0
+            while i < len(out):
+                nl = out.index(b"\n", i)
+                hdr = out[i:nl].decode().split()
+                if len(hdr) < 3:
+                    break
+                size = int(hdr[2])
+                self._cache[hdr[0]] = out[nl + 1:nl + 1 + size]
+                i = nl + 1 + size + 1
+        return {s: self._cache.get(s, b"") for s in shas}
+
+    def text(self, path):
+        sha = self.tree.get(path)
+        if not sha:
+            return None
+        b = self.blobs([sha])[sha]
+        return b.decode("utf-8", "replace") if b"\0" not in b[:8192] else None
+
+    def tags(self):
+        code, out, _ = git(self.top, "tag", "-l")
+        return [t for t in out.split() if t]
+
+    def commit_messages(self):
+        code, out, _ = git(self.top, "log", "--all", "--format=%B%x00")
+        return out
+
+
+def die(msg):
+    print("FAIL alta-package-ready: %s" % msg)
+    return 2
+
+
+def is_text(b):
+    return b"\0" not in b[:8192]
+
+
+class Scanner:
+    """agent-precommit.sh --scan-text: categories only, never content."""
+
+    def __init__(self):
+        self.path = os.environ.get("ALTA_PRECOMMIT") or os.path.join(HERE, "agent-precommit.sh")
+        self.ok = os.access(self.path, os.X_OK) or os.path.isfile(self.path)
+
+    def scan(self, data, label):
+        data = SAFE_ADDR.sub(b"<address>", data)
+        try:
+            r = subprocess.run(["/bin/zsh", self.path, "--scan-text", "--engine-paths", label], input=data, capture_output=True,
+                               timeout=120, env=CLEAN_ENV)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return ["scanner error: %s" % e]
+        if r.returncode == 0:
+            return []
+        cats = []
+        for line in r.stderr.decode("utf-8", "replace").splitlines():
+            m = re.search(r"BLOCKED .*?: (.*)$", line)
+            if m:   # the keyword list path is machine-local: never in a report
+                cats.append(re.sub(r"\s*\(list: [^)]*\)", " (local list)", m.group(1)).strip())
+        return cats or ["scanner exit %d" % r.returncode]
+
+
+class Report:
+    def __init__(self):
+        self.rows = []   # (criterion number, title, level, reason, [details])
+
+    def add(self, n, title, findings, ok_reason):
+        """findings: list of (level, text). Level of the criterion = worst finding."""
+        level = "OK"
+        for lv, _ in findings:
+            if RANK[lv] > RANK[level]:
+                level = lv
+        bad = [t for lv, t in findings if lv == level and lv != "OK"]
+        reason = ok_reason if level == "OK" else "; ".join(bad[:3]) + (" (+%d more)" % (len(bad) - 3) if len(bad) > 3 else "")
+        self.rows.append((n, title, level, reason, [f for f in findings if f[0] != "OK"]))
+
+
+def line_hits(text, rx):
+    out = []
+    for i, line in enumerate(text.splitlines(), 1):
+        if rx.search(line):
+            out.append(i)
+    return out
+
+
+def owner_terms(text):
+    """Owner home paths and host names in text (non-placeholder only). Returns a set of category strings."""
+    cats = set()
+    for m in OWNER_HOME.finditer(text):
+        name = m.group(2)
+        if name.lower() in HOME_PLACEHOLDERS or name.startswith(("<", "$", "{")) or name.isupper():
+            continue
+        cats.add("owner home path (/%s/<name>/)" % m.group(1))
+    for m in HOSTNAME.finditer(text):
+        host = m.group(1) or ""
+        if host.lower() in ("example", "host", "hostname", "your-mac", "mymac", "machine", "my-mac", "printer"):
+            continue
+        cats.add("host name (.local/.lan/.ts.net)")
+    return cats
+
+
+# ------------------------------------------------------------------------------------------------ criteria
+def crit_owner(repo, scanner, quiet_skip):
+    f = []
+    if not scanner.ok:
+        f.append(("FAIL", "scanner %s missing (fails closed)" % scanner.path))
+        return f
+    tree_shas = set(repo.tree.values())
+    path_of = {}
+    for p, s in repo.tree.items():
+        path_of.setdefault(s, p)
+    skipped = 0
+    tree_items, hist_items = [], []
+    for sha, (p, size) in repo.hist.items():
+        if size > MAX_BLOB:
+            skipped += 1
+            continue
+        (tree_items if sha in tree_shas else hist_items).append((sha, path_of.get(sha, p)))
+    for sha in tree_shas:   # HEAD blobs not reachable through --all (detached HEAD outside refs: rev-list --all has HEAD)
+        if sha not in repo.hist:
+            tree_items.append((sha, path_of[sha]))
+    data = repo.blobs([s for s, _ in tree_items + hist_items])
+    tree_items = [(s, p) for s, p in tree_items if is_text(data[s])]
+    hist_items = [(s, p) for s, p in hist_items if is_text(data[s])]
+    per_file = len(tree_items) + len(hist_items) <= MAX_PER_FILE_SCANS
+
+    def scan_set(items, where):
+        hits = []
+        bulk = b"\n".join(data[s] for s, _ in items)
+        if not bulk.strip():
+            return hits
+        cats = scanner.scan(bulk, where)
+        if not cats:
+            return hits
+        if not per_file:
+            return [("FAIL", "%s: %s (bulk scan, %d blobs)" % (where, ", ".join(sorted(set(cats))), len(items)))]
+        if any("keyword list" in c and "missing" in c for c in cats):
+            return [("FAIL", "%s: %s" % (where, cats[0]))]
+        for s, p in sorted(items, key=lambda x: x[1]):
+            c = scanner.scan(data[s], p)
+            if c:
+                hits.append(("FAIL", "%s: %s: %s" % (where, p, ", ".join(sorted(set(c))))))
+        if not hits:   # the hit only shows across file boundaries (e.g. a multi-line pattern): report the set
+            hits.append(("FAIL", "%s: %s" % (where, ", ".join(sorted(set(cats))))))
+        return hits
+
+    f += scan_set(tree_items, "tree")
+    hist_hits = scan_set(hist_items, "history-only")
+    f += hist_hits
+    for where, items in (("tree", tree_items), ("history-only", hist_items)):
+        for s, p in items:
+            for c in sorted(owner_terms(data[s].decode("utf-8", "replace"))):
+                f.append(("FAIL", "%s: %s: %s" % (where, p, c)))
+    msgs = repo.commit_messages()
+    if msgs.strip():
+        c = scanner.scan(msgs.encode(), "commit messages") + sorted(owner_terms(msgs))
+        if c:
+            f.append(("WARN", "commit messages: %s" % ", ".join(sorted(set(c)))))
+    if skipped:
+        f.append(("WARN", "%d blob(s) over %d MB not scanned" % (skipped, MAX_BLOB // (1024 * 1024))))
+    if hist_hits:
+        f.append(("FAIL", "history must be squashed before going public (R-055)"))
+    return f
+
+
+def module_info(repo):
+    """(package id, integration-layer files) from module.toml / pyproject / package.json."""
+    pid, layer = None, {"scripts/install.sh", "scripts/check.sh", "module.toml", "install.sh"}
+    mt = repo.text("module.toml") or ""
+    m = re.search(r'(?m)^id\s*=\s*"([^"]+)"', mt)
+    if m:
+        pid = m.group(1)
+    sect = re.search(r"(?ms)^\[install\](.*?)(^\[|\Z)", mt)
+    if sect:
+        for k in ("script", "check"):
+            mm = re.search(r'(?m)^%s\s*=\s*"([^"]+)"' % k, sect.group(1))
+            if mm:
+                layer.add(mm.group(1))
+    if not pid:
+        m = re.search(r'(?ms)^\[project\].*?^name\s*=\s*"([^"]+)"', repo.text("pyproject.toml") or "")
+        pid = m.group(1) if m else None
+    if not pid:
+        m = re.search(r'"name"\s*:\s*"([^"]+)"', repo.text("package.json") or "")
+        pid = m.group(1).split("/")[-1] if m else None
+    return pid or repo.name, layer
+
+
+def is_doc(p):
+    return p.lower().endswith(DOC_EXT) or p.startswith(("docs/", "doc/")) or os.path.basename(p).upper().startswith(
+        ("LICENSE", "COPYING", "CHANGELOG", "CONTRIBUTING", "README", "NOTICE", "AUTHORS"))
+
+
+def code_files(repo, layer):
+    out = []
+    for p in sorted(repo.tree):
+        if is_doc(p) or p in layer or p.startswith((".github/", ".gitlab")) or p == ".gitlab-ci.yml":
+            continue
+        t = repo.text(p)
+        if t is None:
+            continue
+        if p.endswith(CODE_EXT) or t.startswith("#!") or "/" not in p and "." not in p:
+            out.append((p, t))
+    return out
+
+
+def crit_config(repo):
+    f = []
+    pid, layer = module_info(repo)
+    code = code_files(repo, layer)
+    env_seen = cfg_own = cfg_alta = False
+    for p, t in code:
+        hits = line_hits(t, ALTA_PATHS)
+        if hits:
+            lv = "WARN" if p.startswith(("tests/", "test/")) or "/tests/" in p else "FAIL"
+            kinds = sorted(set(m.group(1) for m in ALTA_PATHS.finditer(t)))
+            f.append((lv, "%s:%s hardcodes %s" % (p, ",".join(map(str, hits[:5])), ", ".join("~/" + k for k in kinds))))
+        if p.startswith(("tests/", "test/")):
+            continue
+        if ENV_READ.search(t):
+            env_seen = True
+        if re.search(r"XDG_CONFIG_HOME|\.config/%s\b" % re.escape(pid), t) or re.search(
+                r"\.config/%s\b" % re.escape(repo.name), t):
+            cfg_own = True
+        if re.search(r"\.config/alta/", t):
+            cfg_alta = True
+    if not code:
+        f.append(("WARN", "no code file found"))
+        return f, pid
+    if not env_seen:
+        f.append(("WARN", "no environment variable read found in code"))
+    if not cfg_own:
+        if cfg_alta:
+            f.append(("WARN", "config lives under ~/.config/alta/ (shared Alta dir), not ~/.config/%s/; accepted until "
+                              "the next major" % pid))
+        else:
+            f.append(("WARN", "no own config file (~/.config/%s/ or $XDG_CONFIG_HOME) found" % pid))
+    return f, pid
+
+
+def crit_packaging(repo):
+    names = set(repo.tree)
+    if "pyproject.toml" in names:
+        t = repo.text("pyproject.toml") or ""
+        if not re.search(r"(?m)^\[project\]", t) and "[tool.poetry]" not in t:
+            return [("WARN", "pyproject.toml has no [project] table")]
+        if not re.search(r"(?m)^\[project\.scripts\]|^\[tool\.poetry\.scripts\]", t):
+            return [("WARN", "pyproject.toml declares no console script ([project.scripts])")]
+        return []
+    if "package.json" in names:
+        t = repo.text("package.json") or ""
+        return [] if re.search(r'"(bin|main|exports)"\s*:', t) else [("WARN", "package.json has no bin/main entry")]
+    for p in names:
+        if p.endswith(".rb") and re.search(r"<\s*Formula\b", repo.text(p) or ""):
+            return []
+    if "setup.py" in names or "setup.cfg" in names:
+        return [("WARN", "setup.py/setup.cfg only (legacy); add pyproject.toml")]
+    return [("FAIL", "no standard packaging (pyproject.toml, package.json or brew formula); scripts/install.sh is the "
+                     "Alta layer only")]
+
+
+def find_gitleaks():
+    g = os.environ.get("ALTA_GITLEAKS")
+    if g == "none":
+        return None
+    if g:
+        return g if os.access(g, os.X_OK) else None
+    for c in (shutil.which("gitleaks"), "/opt/homebrew/bin/gitleaks", "/usr/local/bin/gitleaks"):
+        if c and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+def crit_credentials(repo, owner_findings):
+    f = []
+    gl = find_gitleaks()
+    if gl:
+        tmp = tempfile.mkdtemp(prefix="alta-package-ready-")
+        try:
+            rep = os.path.join(tmp, "gitleaks.json")
+            # git mode: every commit of every ref (log --all), redacted; the report goes to $TMPDIR, never the repo
+            cmd = [gl, "git", repo.top, "--no-banner", "--redact", "--exit-code", "0", "--log-level", "error",
+                   "--log-opts=--all", "--report-format", "json", "--report-path", rep]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=tmp,
+                               env=dict(CLEAN_ENV, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0"))
+            if r.returncode != 0 and not os.path.exists(rep):   # older gitleaks: detect --source
+                cmd = [gl, "detect", "--source", repo.top, "--no-banner", "--redact", "--exit-code", "0",
+                       "--log-opts=--all", "--report-format", "json", "--report-path", rep]
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=tmp,
+                                   env=dict(CLEAN_ENV, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0"))
+            if os.path.exists(rep):
+                import json
+                try:
+                    items = json.load(open(rep)) or []
+                except ValueError:
+                    items = []
+                seen = set()
+                for it in items:
+                    key = (it.get("RuleID"), it.get("File"))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    where = "tree" if it.get("File") in repo.tree else "history-only"
+                    f.append(("FAIL", "gitleaks %s: %s in %s (commit %s)" % (
+                        it.get("RuleID", "?"), where, it.get("File", "?"), (it.get("Commit") or "?")[:8])))
+            else:
+                f.append(("WARN", "gitleaks did not produce a report (exit %d); scan-text patterns only" % r.returncode))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            f.append(("WARN", "gitleaks error (%s); scan-text patterns only" % e))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    else:
+        f.append(("WARN", "gitleaks not installed; scan-text secret patterns only"))
+    for lv, t in owner_findings:
+        if "possible secret" in t:
+            f.append(("FAIL", t))
+    for p in sorted(repo.tree):
+        if not EXAMPLE_FILE.search(p):
+            continue
+        t = repo.text(p) or ""
+        for i, line in enumerate(t.splitlines(), 1):
+            m = EXAMPLE_CRED.search(line)
+            if m and not PLACEHOLDER_VALUE.search(m.group(2)):
+                f.append(("FAIL", "%s:%d: credential-looking value in an example file" % (p, i)))
+    _, layer = module_info(repo)
+    for p, t in code_files(repo, set()):
+        if p.startswith(("tests/", "test/")):
+            continue
+        for i, line in enumerate(t.splitlines(), 1):
+            if LOG_CRED.search(line) and not re.search(r"(redact|mask|\*\*\*|keychain|service|missing|not set|"
+                                                       r"no |unset|required|usage|help)", line, re.I):
+                f.append(("WARN", "%s:%d: a credential variable may be logged (review)" % (p, i)))
+                break
+    return f
+
+
+def headings(md):
+    out, fence = [], False
+    for line in md.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fence = not fence
+            continue
+        if not fence and re.match(r"^#{1,6}\s+\S", line):
+            out.append(line.lstrip("#").strip())
+    return out
+
+
+def readme(repo):
+    for p in ("README.md", "README.rst", "README", "README.txt", "readme.md"):
+        if p in repo.tree:
+            return p, repo.text(p) or ""
+    return None, ""
+
+
+def crit_hygiene(repo):
+    f = []
+    names = set(repo.tree)
+    roots = {p.upper() for p in names if "/" not in p}
+    if not any(r.startswith(("LICENSE", "LICENCE", "COPYING")) for r in roots):
+        f.append(("FAIL", "no LICENSE (licence = owner's decision, decision-cache oss-license)"))
+    p, md = readme(repo)
+    if not p:
+        f.append(("FAIL", "no README"))
+    else:
+        hs = headings(md)
+        missing = [s for s, rx in SECTION_RE.items() if not any(rx.search(h) for h in hs)]
+        if missing:
+            f.append(("FAIL", "README has no %s section" % "/".join(missing)))
+    if not any(r.startswith("CONTRIBUTING") for r in roots):
+        f.append(("FAIL", "no CONTRIBUTING"))
+    if not any(r.startswith(("CHANGELOG", "CHANGES", "HISTORY")) for r in roots):
+        f.append(("FAIL", "no CHANGELOG"))
+    tags = repo.tags()
+    sem = [t for t in tags if SEMVER_TAG.match(t)]
+    if not sem:
+        f.append(("FAIL", "no semver tag v<x.y.z>" + (" (tags: %s)" % ", ".join(tags[:5]) if tags else "")))
+    else:
+        bad = [t for t in tags if t.startswith("v") and not SEMVER_TAG.match(t)]
+        if bad:
+            f.append(("WARN", "non-semver v tags: %s" % ", ".join(bad[:5])))
+    return f, sem
+
+
+def crit_tests(repo):
+    f = []
+    names = sorted(repo.tree)
+    mt = repo.text("module.toml") or ""
+    m = re.search(r'(?m)^selftest\s*=\s*"([^"]+)"', mt)
+    st = [m.group(1)] if m and m.group(1) in repo.tree else []
+    st += [p for p in names if re.search(r"(^|/)(tests?/|selftest)", p) and re.search(
+        r"(selftest|test_[^/]*\.py$|[^/]*_test\.py$|\.test\.(m?js|ts)$|tests?/[^/]*\.(sh|zsh|bash)$)", p)]
+    st = list(dict.fromkeys(st))
+    if not st:
+        f.append(("FAIL", "no selftest (tests/selftest.sh, tests/test_*.py or module.toml [install] selftest)"))
+    else:
+        net = [p for p in st if NET_RE.search(repo.text(p) or "")]
+        if net:
+            f.append(("WARN", "selftest may use the network (review offline-ness): %s" % ", ".join(net[:3])))
+    ci = repo.text(".gitlab-ci.yml")
+    if ci is None:
+        gh = [p for p in names if p.startswith(".github/workflows/")]
+        f.append(("FAIL", "no .gitlab-ci.yml" + (" (GitHub Actions only: %s)" % ", ".join(gh) if gh else "")))
+    else:
+        if not LINT_RE.search(ci):
+            f.append(("FAIL", ".gitlab-ci.yml runs no lint"))
+        stems = [os.path.basename(p) for p in st]
+        if not (re.search(r"selftest|pytest|unittest|\btests?/", ci) or any(s in ci for s in stems)):
+            f.append(("FAIL", ".gitlab-ci.yml does not run the selftest"))
+        if "merge_request" not in ci and "rules:" not in ci and "only:" not in ci:
+            f.append(("WARN", ".gitlab-ci.yml has no merge-request rule (runs on every pipeline source)"))
+    return f, st
+
+
+def crit_terms(repo):
+    p, md = readme(repo)
+    found = {}
+    corpus = [(x, repo.text(x) or "") for x in sorted(repo.tree) if not x.startswith(("tests/", "test/"))
+              and (x.endswith(CODE_EXT) or x == p)]
+    for name, rx in SERVICES.items():
+        for x, t in corpus:
+            if re.search(rx, t, re.I):
+                found[name] = rx
+                break
+    for x, t in corpus:
+        if x == p or x.endswith((".json", ".yaml", ".yml", ".toml")) and "example" not in x:
+            continue
+        for h in URL_HOST.findall(t):
+            if not IGNORED_HOSTS.match(h) and not any(re.search(rx, h, re.I) for rx in found.values()):
+                found[h] = re.escape(h)
+    if not found:
+        return [], []
+    if not p:
+        return [("FAIL", "upstream service(s) %s used but no README" % ", ".join(sorted(found)))], sorted(found)
+    named = [n for n, rx in found.items() if re.search(rx, md, re.I)]
+    f = []
+    unnamed = [n for n in found if n not in named]
+    if unnamed:
+        f.append(("FAIL", "README does not name upstream service(s): %s" % ", ".join(sorted(unnamed)[:6])))
+    if not TERMS_RE.search(md):
+        f.append(("FAIL", "README does not state the upstream terms (%s)" % ", ".join(sorted(found)[:4])))
+    return f, sorted(found)
+
+
+def main(argv):
+    args = [a for a in argv if not a.startswith("--")]
+    quiet = "--quiet" in argv
+    if "--help" in argv or "-h" in argv or len(args) != 1:
+        print(__doc__)
+        return 0 if ("--help" in argv or "-h" in argv) else 2
+    target = os.path.abspath(os.path.expanduser(args[0]))
+    if not os.path.isdir(target):
+        return die("no such directory: %s" % target)
+    repo = Repo(target)
+    scanner = Scanner()
+    if not scanner.ok:
+        return die("scanner missing: %s (set ALTA_PRECOMMIT)" % scanner.path)
+    rep = Report()
+    own = crit_owner(repo, scanner, quiet)
+    rep.add(1, "owner-agnostic", own, "tree (%d files) and history (%d blobs) clean" % (len(repo.tree), len(repo.hist)))
+    cf, pid = crit_config(repo)
+    rep.add(2, "configuration", cf, "no Alta path in code; env + ~/.config/%s/" % pid)
+    rep.add(3, "packaging", crit_packaging(repo), "standard packaging present")
+    rep.add(4, "credentials", crit_credentials(repo, own), "no secret in tree, history or examples; none logged")
+    hf, sem = crit_hygiene(repo)
+    rep.add(5, "hygiene", hf, "LICENSE, README sections, CONTRIBUTING, CHANGELOG, tags %s" % ", ".join(sem[-3:]))
+    tf, st = crit_tests(repo)
+    rep.add(6, "tests", tf, "selftest %s; .gitlab-ci.yml runs lint + selftest" % ", ".join(st[:2]))
+    xf, svc = crit_terms(repo)
+    rep.add(7, "third-party", xf, ("README names %s and the terms" % ", ".join(svc[:3])) if svc
+            else "no upstream service detected")
+    print("REPO %s HEAD %s (%s)" % (repo.top, repo.head[:12], ", ".join(sem[-1:]) or "untagged"))
+    counts = {"OK": 0, "WARN": 0, "FAIL": 0}
+    for n, title, level, reason, details in rep.rows:
+        counts[level] += 1
+        print("%-4s %d %s: %s" % (level, n, title, reason))
+        if not quiet:
+            for lv, t in details:
+                print("       %s %s" % (lv, t))
+    print("END repo=%s ok=%d warn=%d fail=%d" % (repo.name, counts["OK"], counts["WARN"], counts["FAIL"]))
+    return 1 if counts["FAIL"] else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BrokenPipeError:
+        sys.exit(1)

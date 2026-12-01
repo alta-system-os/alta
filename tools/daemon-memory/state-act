@@ -1,0 +1,970 @@
+#!/usr/bin/env python3
+"""state-act <verb> [--json] [--only ID] [--dry-run]   (module state: the only hands of the Memory (core) agent)
+
+The Memory (core) agent holds STATE (element Earth, views.yaml holders.state). It sees memory as collections in tiers
+(fast | long-term | archive) and acts on them only through this script. Deterministic, stdlib only, no model, no
+network, no subprocess. It never reads the content of a collection: every collection is looked at with stat and
+directory listings only. Collections of privacy class `private` (rules R-009, R-010, R-012, R-027) get more: their
+file names never leave the walk (only aggregates are reported), and `safe_open`, the single place in this file that
+opens a file, refuses any path inside them. `check` and `selftest` prove both properties.
+
+Verbs
+  map [--json] [--only ID]        one row per collection: tier, path, owning module, privacy class, backup coverage,
+                                  writer, size, files, newest change (staleness)
+  verify [--json] [--only ID]     paths exist, backup scope covers every non-ephemeral collection (include/exclude
+                                  lists, database dumps, targets), size and staleness thresholds, last backup run
+  propose-retention [--dry-run] [--json]
+                                  writes proposals only (<state>/proposals/retention-<date>.md + .json): cold items in
+                                  the fast tier, archive candidates in the long-term tier, collections over their size
+                                  budget. Never deletes, moves or archives anything (rule R-002); no such action exists
+                                  in v1. Private collections get collection-level lines only, never item names
+  check                           read-only: collections file parses and is valid, owning modules exist in MANIFEST,
+                                  private-rule collections are private, backup scope files readable, source guard
+                                  (no file opening outside safe_open, no delete/move/subprocess calls)
+  selftest                        offline tests on a temporary fixture (includes the private-content guard)
+
+Markers: OK, WARN, FAIL, PROPOSE, DRY. Exit: 0 ok or warnings, 1 a FAIL, 2 usage or config error.
+
+Alta Engine code: no owner values here. Instance data: <repo>/state/collections.toml (fixed path). State:
+~/.local/share/alta-state (fixed path) (runs.jsonl = ledger of map/verify/propose-retention runs, proposals/).
+"""
+import ast, fnmatch, glob, json, os, re, stat, sys, time
+
+HOME = os.path.expanduser("~")
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+SELF = os.path.realpath(__file__)
+STATE_DIR = os.path.join(HOME, ".local/share/alta-state")   # fixed: no env override (an env var must not move the write root)
+COLLECTIONS = os.path.join(REPO, "state", "collections.toml")   # fixed: no env override (could unmark private collections)
+
+TIERS = ("fast", "long-term", "archive")
+PRIVACY = ("public", "internal", "personal", "private")
+KINDS = ("dir", "file", "glob", "remote")
+WALKS = ("full", "shallow", "none")
+PRIVATE_RULES = {"R-009", "R-010", "R-012", "R-027"}   # Engine invariants (R-027, every system): such data is private
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,48}$")
+DEFAULTS = {
+    "backup_include": "backup/scope/include.txt",      # repo-relative unless absolute or ~
+    "backup_exclude": "backup/scope/exclude.txt",
+    "backup_dumps": "backup/scope/dumps.yaml",
+    "backup_state_dir": "~/.local/share/backup/state",   # <connector>.json written by the backup module
+    "backup_max_age_h": 48,
+    "manifest": "MANIFEST.yaml",
+    "walk_max_entries": 200000,
+    "walk_budget_s": 15,
+    "cold_days_fast": 90,         # fast-tier item untouched this long -> propose a move to long-term
+    "cold_days_long": 365,        # long-term item untouched this long -> propose archive
+    "propose_min_mb": 50,         # long-term items smaller than this are not worth an archive proposal
+}
+
+# ---------------------------------------------------------------- the private-content guard (single opening point)
+_PRIVATE_ROOTS = []   # realpaths of private collections, set by load()
+_WRITE_ROOTS = []     # realpaths where this script may write (the state dir)
+
+
+class PrivateContent(Exception):
+    pass
+
+
+def _under(path, roots):
+    cands = {os.path.abspath(path), os.path.realpath(path)}
+    return any(p == r or p.startswith(r + os.sep) for p in cands for r in roots)
+
+
+def safe_open(path, mode="r"):
+    """The only call of open() in this file (enforced by guard_source). Refuses any path inside a private collection
+    (R-009, R-010, R-012, R-027), whatever the mode, and any write outside the state dir."""
+    if _under(path, _PRIVATE_ROOTS):
+        raise PrivateContent("refused: inside a private collection (metadata only)")
+    if any(c in mode for c in "wax+") and not _under(path, _WRITE_ROOTS):
+        raise PermissionError("refused: state-act writes only under its state dir")
+    return open(path, mode, encoding="utf-8")
+
+
+FORBIDDEN_ATTR = {"open", "fdopen", "read_text", "read_bytes", "write_text", "write_bytes", "remove", "unlink",
+                  "rename", "renames", "replace", "rmtree", "move", "copy", "copy2", "copyfile", "copytree", "rmdir",
+                  "removedirs", "truncate", "chmod", "chown", "utime", "symlink", "link", "system", "popen", "spawnl",
+                  "execv", "execvp", "kill"}
+FORBIDDEN_IMPORTS = {"subprocess", "shutil", "socket", "urllib", "http", "pathlib", "io", "codecs", "ctypes",
+                     "multiprocessing"}
+
+
+def guard_source(src):
+    """Static proof: open() only inside safe_open; no file-opening, delete/move or process call anywhere; no import of
+    a module that can open files around the guard, move data or reach the network. Returns a list of violations."""
+    bad = []
+    tree = ast.parse(src)
+    parents = {}
+    for node in ast.walk(tree):
+        for ch in ast.iter_child_nodes(node):
+            parents[ch] = node
+
+    def owner_fn(node):
+        while node in parents:
+            node = parents[node]
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                return node.name
+        return None
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
+            for n in names:
+                if n.split(".")[0] in FORBIDDEN_IMPORTS:
+                    bad.append(f"line {node.lineno}: import {n}")
+        elif isinstance(node, ast.Call):
+            f = node.func
+            if isinstance(f, ast.Name) and f.id in ("open", "exec", "eval", "__import__", "compile"):
+                if not (f.id == "open" and owner_fn(node) == "safe_open"):
+                    bad.append(f"line {node.lineno}: {f.id}() outside safe_open")
+            elif isinstance(f, ast.Attribute) and f.attr in FORBIDDEN_ATTR:
+                if not (f.attr == "symlink" and owner_fn(node) == "selftest"):   # fixture symlink, temp dir only
+                    bad.append(f"line {node.lineno}: .{f.attr}()")
+        elif isinstance(node, ast.Name) and node.id in ("builtins", "__builtins__") and owner_fn(node) != "selftest":
+            bad.append(f"line {node.lineno}: reference to {node.id}")
+    return bad
+
+# ---------------------------------------------------------------- small TOML reader (tomllib is 3.11+, macOS has 3.9)
+
+
+def _toml_value(s, ln):
+    s = s.strip()
+    if s.startswith('"'):
+        m = re.match(r'"((?:[^"\\]|\\.)*)"\s*$', s)
+        if not m:
+            raise ValueError(f"line {ln}: bad string")
+        return re.sub(r"\\(.)", lambda x: {"n": "\n", "t": "\t"}.get(x.group(1), x.group(1)), m.group(1))
+    if s.startswith("["):
+        inner = s[1:-1].strip() if s.endswith("]") else None
+        if inner is None:
+            raise ValueError(f"line {ln}: arrays must fit on one line")
+        if not inner:
+            return []
+        return [_toml_value(x, ln) for x in re.findall(r'"(?:[^"\\]|\\.)*"|[^,\s][^,]*', inner)]
+    if s in ("true", "false"):
+        return s == "true"
+    if re.match(r"^-?\d+$", s):
+        return int(s)
+    if re.match(r"^-?\d+\.\d+$", s):
+        return float(s)
+    raise ValueError(f"line {ln}: unsupported value {s[:30]!r}")
+
+
+def _strip_comment(line):
+    out, q, esc = [], False, False
+    for ch in line:
+        if q:
+            esc = (ch == "\\" and not esc)
+            if ch == '"' and not esc:
+                q = False
+        elif ch == '"':
+            q = True
+        elif ch == "#":
+            break
+        out.append(ch)
+    return "".join(out).strip()
+
+
+def toml_loads_mini(text):
+    root, cur = {}, None
+    cur = root
+    for ln, raw in enumerate(text.splitlines(), 1):
+        line = _strip_comment(raw)
+        if not line:
+            continue
+        m = re.match(r"^\[\[([A-Za-z0-9_-]+)\]\]$", line)
+        if m:
+            cur = {}
+            root.setdefault(m.group(1), []).append(cur)
+            continue
+        m = re.match(r"^\[([A-Za-z0-9_-]+)\]$", line)
+        if m:
+            cur = root.setdefault(m.group(1), {})
+            continue
+        m = re.match(r"^([A-Za-z0-9_-]+)\s*=\s*(.+)$", line)
+        if not m:
+            raise ValueError(f"line {ln}: not a key = value")
+        cur[m.group(1)] = _toml_value(m.group(2), ln)
+    return root
+
+
+def toml_loads(text):
+    try:
+        import tomllib   # noqa: python >= 3.11
+        return tomllib.loads(text)
+    except ImportError:
+        return toml_loads_mini(text)
+
+# ---------------------------------------------------------------- config
+
+
+def xp(p):
+    p = os.path.expanduser(str(p))
+    return p if os.path.isabs(p) else os.path.join(REPO, p)
+
+
+def read_text(path):
+    with safe_open(path) as f:
+        return f.read()
+
+
+def validate(data, manifest_ids=None):
+    errs = []
+    cols = data.get("collection") or []
+    if not isinstance(cols, list) or not cols:
+        return ["no [[collection]] entries"]
+    seen = set()
+    for i, c in enumerate(cols):
+        cid = c.get("id", f"#{i}")
+        if not ID_RE.match(str(cid)):
+            errs.append(f"{cid}: bad id")
+        if cid in seen:
+            errs.append(f"{cid}: duplicate id")
+        seen.add(cid)
+        for k in ("path", "tier", "module", "privacy", "writer", "backup"):
+            if not c.get(k):
+                errs.append(f"{cid}: missing {k}")
+        if c.get("tier") and c["tier"] not in TIERS:
+            errs.append(f"{cid}: tier must be one of {'|'.join(TIERS)}")
+        if c.get("privacy") and c["privacy"] not in PRIVACY:
+            errs.append(f"{cid}: privacy must be one of {'|'.join(PRIVACY)}")
+        if c.get("kind", "dir") not in KINDS:
+            errs.append(f"{cid}: kind must be one of {'|'.join(KINDS)}")
+        if c.get("walk", "full") not in WALKS:
+            errs.append(f"{cid}: walk must be one of {'|'.join(WALKS)}")
+        b = str(c.get("backup", ""))
+        if b and not (b in ("scope", "target", "remote", "ephemeral", "none") or re.match(r"^dump:[A-Za-z0-9_-]+$", b)):
+            errs.append(f"{cid}: backup must be scope|dump:<name>|target|remote|ephemeral|none")
+        if b in ("target", "remote") and not re.match(r"^[A-Za-z0-9_-]{1,40}$", str(c.get("connector", ""))):
+            errs.append(f"{cid}: backup = {b} needs connector = <backup connector name>")
+        if b == "none" and not c.get("backup_waiver"):
+            errs.append(f"{cid}: backup = none needs backup_waiver (why it is not backed up)")
+        rules = set(c.get("rules") or [])
+        if rules & PRIVATE_RULES and c.get("privacy") != "private":
+            errs.append(f"{cid}: cites {sorted(rules & PRIVATE_RULES)} but privacy is not private")
+        if c.get("privacy") == "private" and c.get("kind", "dir") in ("glob", "remote"):
+            errs.append(f"{cid}: a private collection must be a dir or a file (the guard needs a root)")
+        mod = str(c.get("module", ""))
+        if manifest_ids is not None and mod and not mod.startswith("external:") and mod not in manifest_ids:
+            errs.append(f"{cid}: module {mod} is not a MANIFEST module (use external:<name> for outside owners)")
+        for k in ("stale_days", "max_gb"):
+            if k in c and not isinstance(c[k], (int, float)):
+                errs.append(f"{cid}: {k} must be a number")
+    return errs
+
+
+def load(path=None):
+    """Parse and validate the collections file; registers private roots and the write root for the guard."""
+    data = toml_loads(read_text(path or COLLECTIONS))
+    errs = validate(data)
+    if errs:
+        raise ValueError("; ".join(errs[:6]))
+    s = dict(DEFAULTS)
+    s.update(data.get("settings") or {})
+    cols = data["collection"]
+    del _PRIVATE_ROOTS[:]
+    for c in cols:
+        c["_path"] = os.path.expanduser(c["path"]) if c.get("kind", "dir") != "remote" else None
+        if c["privacy"] == "private":
+            _PRIVATE_ROOTS.append(os.path.realpath(c["_path"]))
+            _PRIVATE_ROOTS.append(os.path.abspath(c["_path"]))
+    del _WRITE_ROOTS[:]
+    _WRITE_ROOTS.append(os.path.realpath(STATE_DIR))
+    _WRITE_ROOTS.append(os.path.abspath(STATE_DIR))
+    return s, cols
+
+
+def manifest_ids(s):
+    try:
+        text = read_text(xp(s["manifest"]))
+    except OSError:
+        return None
+    ids, inmods = set(), False
+    for line in text.splitlines():
+        if line.startswith("modules:"):
+            inmods = True
+            continue
+        if inmods and re.match(r"^\S", line) and not line.startswith("#"):
+            inmods = False
+        m = re.match(r"^  ([a-z0-9][a-z0-9-]*):\s*$", line)
+        if inmods and m:
+            ids.add(m.group(1))
+    return ids
+
+# ---------------------------------------------------------------- backup scope
+
+
+def read_lines(path):
+    try:
+        return [l.strip() for l in read_text(path).splitlines() if l.strip() and not l.strip().startswith("#")]
+    except OSError:
+        return None
+
+
+def load_scope(s):
+    inc, exc = read_lines(xp(s["backup_include"])), read_lines(xp(s["backup_exclude"]))
+    dumps = None
+    try:
+        dumps = re.findall(r"^\s*-\s*name:\s*([A-Za-z0-9_-]+)", read_text(xp(s["backup_dumps"])), re.M)
+    except OSError:
+        pass
+    return {"include": inc, "exclude": exc, "dumps": dumps}
+
+
+def _inside(p, root):
+    return p == root or p.startswith(root.rstrip("/") + "/")
+
+
+def coverage(c, scope):
+    """-> (label, level, note) level OK|WARN|FAIL. Only the scope files are read, never the collection."""
+    b = str(c["backup"])
+    if b in ("ephemeral", "target", "remote"):
+        return b, "OK", ""
+    if b == "none":
+        return "none", "WARN", "not backed up (waiver: " + str(c.get("backup_waiver"))[:80] + ")"
+    if b.startswith("dump:"):
+        name = b[5:]
+        if scope["dumps"] is None:
+            return b, "FAIL", "dumps file unreadable"
+        return (b, "OK", "") if name in scope["dumps"] else (b, "FAIL", f"no dump named {name} in the backup scope")
+    if scope["include"] is None or scope["exclude"] is None:
+        return "scope", "FAIL", "backup scope files unreadable"
+    p = os.path.abspath(c["_path"]) if c["_path"] else ""
+    parts = p.split("/")
+    prefixes = ["/".join(parts[:k + 1]) for k in range(1, len(parts))]   # p and every parent of p
+    included = False
+    for inc in scope["include"]:
+        ie = os.path.expanduser(inc)
+        if any(ch in ie for ch in "*?["):
+            if any(fnmatch.fnmatchcase(q, ie) for q in prefixes):
+                included = True
+        elif _inside(p, ie):
+            included = True
+    if not included:
+        return "OUT", "FAIL", "outside the backup include list"
+    partial = []
+    rel = os.path.relpath(p, HOME) if _inside(p, HOME) else p
+    for ex in scope["exclude"]:
+        if ex.startswith(("~", "/")):
+            ee = os.path.expanduser(ex)
+            if _inside(p, ee):
+                return "EXCLUDED", "FAIL", "excluded by the backup exclude list"
+            if _inside(ee, p):
+                partial.append(os.path.relpath(ee, p))
+        elif any(fnmatch.fnmatch(part, ex) for part in rel.split("/")):
+            return "EXCLUDED", "FAIL", f"a path component matches exclude pattern {ex}"
+    if partial:
+        return f"scope(-{len(partial)})", "OK", "partial: " + ", ".join(sorted(partial))[:120]
+    return "scope", "OK", ""
+
+
+def parse_ts(v):
+    """ISO 8601 (Z, +HH:MM or naive = UTC) or epoch s/ms -> epoch seconds, else None."""
+    import calendar
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return v / 1000.0 if v > 1e11 else float(v)
+    if not isinstance(v, str):
+        return None
+    m = re.match(r"^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?$", v.strip())
+    if not m:
+        return None
+    ts = calendar.timegm(tuple(int(x) for x in m.groups()[:6]) + (0, 0, 0))
+    tz = m.group(7)
+    if tz and tz != "Z":
+        sign = 1 if tz[0] == "+" else -1
+        tz = re.sub(":", "", tz[1:])
+        ts -= sign * (int(tz[:2]) * 3600 + int(tz[2:]) * 60)
+    return ts
+
+
+def connector_state(s, name, now_s):
+    """Last backup and restore test of one backup connector, from the backup module's state file. Only ok flags and
+    end times are kept (the file also names the repository; that is never copied)."""
+    if not name or not re.match(r"^[A-Za-z0-9_-]{1,40}$", name):
+        return None
+    try:
+        d = json.loads(read_text(os.path.join(os.path.expanduser(s["backup_state_dir"]), name + ".json")))
+    except (OSError, ValueError):
+        return None
+    out = {}
+    for verb in ("backup", "restore-test"):
+        v = d.get(verb) if isinstance(d, dict) else None
+        if isinstance(v, dict):
+            ts = parse_ts(v.get("ended"))
+            out[verb] = {"ok": bool(v.get("ok")), "age_h": round((now_s - ts) / 3600.0, 1) if ts else None}
+    return out
+
+
+def target_issues(c, st, s):
+    """-> list of (level, text) for a backup target (connector state)."""
+    if st is None:
+        return [("WARN", f"no readable state for backup connector {c.get('connector')}")]
+    out, maxh = [], float(s["backup_max_age_h"])
+    b = st.get("backup")
+    if not b:
+        out.append(("WARN", "no backup run recorded on this target"))
+    elif not b["ok"]:
+        out.append(("WARN", "last backup run on this target failed"))
+    elif b["age_h"] is None or b["age_h"] > maxh:
+        out.append(("WARN", f"last backup {b['age_h']} h ago (> {maxh:.0f} h)"))
+    rt = st.get("restore-test")
+    if not rt:
+        out.append(("WARN", "no restore test recorded on this target"))
+    elif not rt["ok"]:
+        out.append(("WARN", "last restore test on this target failed"))
+    return out
+
+# ---------------------------------------------------------------- stat-only walk
+
+
+def walk_stats(c, s, now_s=None):
+    """Stat-only measurement. Never opens a file. For private collections no file or folder name is kept."""
+    now_s = now_s or time.time()
+    private = c["privacy"] == "private"
+    kind, mode = c.get("kind", "dir"), c.get("walk", "full")
+    r = {"exists": False, "size": 0, "files": 0, "dirs": 0, "newest": None, "errors": 0, "partial": False, "items": {}}
+    if kind == "remote":
+        r["exists"] = None
+        return r
+    p = c["_path"]
+    paths = sorted(glob.glob(p)) if kind == "glob" else ([p] if os.path.lexists(p) else [])
+    if not paths:
+        return r
+    r["exists"] = True
+    deadline = time.time() + float(s["walk_budget_s"])
+    maxn = int(s["walk_max_entries"])
+    excl = set(c.get("exclude") or [])
+    n = 0
+    for root in paths:
+        try:
+            st = os.stat(root)
+        except OSError:
+            r["errors"] += 1
+            continue
+        r["newest"] = max(r["newest"] or 0, st.st_mtime)
+        if not stat.S_ISDIR(st.st_mode):
+            r["files"] += 1
+            r["size"] += st.st_size
+            if not private and kind == "glob":
+                r["items"][os.path.basename(root)] = [st.st_size, st.st_mtime]
+            continue
+        if mode == "none":
+            continue
+        stack = [(root, None)]
+        while stack:
+            d, top = stack.pop()
+            try:
+                it = os.scandir(d)
+            except OSError:
+                r["errors"] += 1
+                continue
+            with it:
+                for e in it:
+                    n += 1
+                    if n > maxn or time.time() > deadline:
+                        r["partial"] = True
+                        break
+                    rel = os.path.relpath(e.path, root)
+                    if rel in excl:
+                        continue
+                    try:
+                        est = e.stat(follow_symlinks=False)
+                    except OSError:
+                        r["errors"] += 1
+                        continue
+                    t = top if top is not None else e.name
+                    isdir = stat.S_ISDIR(est.st_mode)
+                    if isdir:
+                        r["dirs"] += 1
+                        if mode == "full":
+                            stack.append((e.path, t))
+                    else:
+                        r["files"] += 1
+                        r["size"] += est.st_size
+                    r["newest"] = max(r["newest"] or 0, est.st_mtime)
+                    if not private:   # item names are kept for non-private collections only
+                        it_ = r["items"].setdefault(t, [0, 0.0])
+                        it_[0] += 0 if isdir else est.st_size
+                        it_[1] = max(it_[1], est.st_mtime)
+            if r["partial"]:
+                break
+    if private:
+        r["items"] = {}
+    return r
+
+
+def fmt_size(b):
+    for u in ("B", "K", "M", "G", "T"):
+        if b < 1024 or u == "T":
+            return f"{b:.0f}{u}" if u == "B" else f"{b:.1f}{u}"
+        b /= 1024.0
+    return str(b)
+
+
+def age_days(ts, now_s):
+    return None if not ts else round((now_s - ts) / 86400.0, 1)
+
+# ---------------------------------------------------------------- verbs
+
+
+def row(c, scope, s, now_s):
+    w = walk_stats(c, s, now_s)
+    cov, lvl, note = coverage(c, scope)
+    walked = c.get("kind", "dir") != "remote" and not (c.get("walk", "full") == "none" and c.get("kind", "dir") == "dir")
+    return {"id": c["id"], "tier": c["tier"], "path": c["path"], "module": c["module"], "privacy": c["privacy"],
+            "writer": c["writer"], "backup": cov, "backup_level": lvl, "backup_note": note, "exists": w["exists"],
+            "size": w["size"] if walked else None, "files": w["files"] if walked else None,
+            "newest_age_d": age_days(w["newest"], now_s), "partial": w["partial"], "errors": w["errors"],
+            "target": connector_state(s, c.get("connector"), now_s) if c.get("connector") else None,
+            "_items": w["items"]}
+
+
+def select(cols, only):
+    if only:
+        cols = [c for c in cols if c["id"] == only]
+        if not cols:
+            raise ValueError(f"unknown collection {only}")
+    return cols
+
+
+def strip(rows):
+    return [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]
+
+
+def do_map(s, cols, now_s=None, only=None):
+    now_s = now_s or time.time()
+    scope = load_scope(s)
+    return {"collections": strip([row(c, scope, s, now_s) for c in select(cols, only)])}
+
+
+def do_verify(s, cols, now_s=None, only=None):
+    now_s = now_s or time.time()
+    scope = load_scope(s)
+    out = []
+    for c in select(cols, only):
+        r = row(c, scope, s, now_s)
+        issues = []
+        if r["exists"] is False:
+            lvl = "WARN" if c.get("removable") else "FAIL"
+            issues.append((lvl, "not mounted" if c.get("removable") else "path missing"))
+        if r["backup_level"] != "OK":
+            issues.append((r["backup_level"], r["backup_note"]))
+        if c.get("connector"):
+            issues += target_issues(c, r["target"], s)
+        if r["exists"]:
+            if c.get("stale_days") and r["newest_age_d"] is not None and r["newest_age_d"] > c["stale_days"]:
+                issues.append(("WARN", f"stale: newest change {r['newest_age_d']} d ago (> {c['stale_days']} d)"))
+            if c.get("max_gb") and (r["size"] or 0) > c["max_gb"] * 1024 ** 3:
+                issues.append(("WARN", f"size {fmt_size(r['size'])} over {c['max_gb']} G"))
+            if r["partial"]:
+                issues.append(("WARN", "walk stopped at its entry/time budget (size and age are lower bounds)"))
+            if r["errors"]:
+                issues.append(("WARN", f"{r['errors']} entries not readable by stat"))
+        lvl = "FAIL" if any(i[0] == "FAIL" for i in issues) else ("WARN" if issues else "OK")
+        out.append({"id": c["id"], "level": lvl, "issues": [f"{a}: {b}" for a, b in issues]})
+    # off-machine copy (3-2-1): at least one target holds a successful backup younger than backup_max_age_h
+    fresh = [c["id"] for c in cols if c.get("connector")
+             and ((connector_state(s, c["connector"], now_s) or {}).get("backup") or {}).get("ok")
+             and (connector_state(s, c["connector"], now_s)["backup"]["age_h"] or 1e9) <= float(s["backup_max_age_h"])]
+    targets = [c["id"] for c in cols if c.get("connector")]
+    glob_issue = None
+    if not targets:
+        glob_issue = "WARN: no backup target with a connector is declared"
+    elif not fresh:
+        glob_issue = f"WARN: no backup target has a successful backup in the last {s['backup_max_age_h']} h"
+    return {"results": out, "fresh_targets": fresh, "backup_issue": glob_issue}
+
+
+def do_propose(s, cols, now_s=None, dry=False):
+    now_s = now_s or time.time()
+    scope = load_scope(s)
+    props = []
+    for c in cols:
+        r = row(c, scope, s, now_s)
+        if not r["exists"]:
+            continue
+        if c.get("max_gb") and (r["size"] or 0) > c["max_gb"] * 1024 ** 3:
+            props.append({"collection": c["id"], "item": None, "action": "review size",
+                          "why": f"collection {fmt_size(r['size'])} over its {c['max_gb']} G budget"})
+        if c["privacy"] == "private" or c.get("backup") in ("target", "remote"):
+            continue   # private: collection-level only; targets are handled by the backup module's retention
+        for name, (size, newest) in sorted(r["_items"].items()):
+            age = age_days(newest, now_s) or 0
+            if c["tier"] == "fast" and age > s["cold_days_fast"]:
+                props.append({"collection": c["id"], "item": name, "action": "move to long-term",
+                              "why": f"fast tier, untouched {age:.0f} d (> {s['cold_days_fast']} d), {fmt_size(size)}"})
+            elif c["tier"] == "long-term" and age > s["cold_days_long"] and size >= s["propose_min_mb"] * 1024 ** 2:
+                props.append({"collection": c["id"], "item": name, "action": "archive",
+                              "why": f"untouched {age:.0f} d (> {s['cold_days_long']} d), {fmt_size(size)}"})
+    date = time.strftime("%Y-%m-%d", time.localtime(now_s))
+    files = []
+    if not dry:
+        pdir = os.path.join(STATE_DIR, "proposals")
+        os.makedirs(pdir, exist_ok=True)
+        md = [f"# Retention proposals {date}", "",
+              "Proposals only (rule R-002): nothing was deleted, moved or archived. The owner decides each line.", ""]
+        md += [f"- [ ] `{p['collection']}`" + (f" / `{p['item']}`" if p["item"] else "") + f": {p['action']} ({p['why']})"
+               for p in props] or ["Nothing to propose."]
+        for ext, body in (("md", "\n".join(md) + "\n"), ("json", json.dumps({"date": date, "proposals": props}, indent=1))):
+            fp = os.path.join(pdir, f"retention-{date}.{ext}")
+            with safe_open(fp, "w") as f:
+                f.write(body)
+            files.append(fp)
+    return {"proposals": props, "files": files, "dry": dry}
+
+
+def ledger(verb, marker, counts, dry=False, now_s=None):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    line = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now_s or time.time())), "verb": verb,
+            "marker": marker, "counts": counts, "dry": dry}
+    with safe_open(os.path.join(STATE_DIR, "runs.jsonl"), "a") as f:
+        f.write(json.dumps(line, sort_keys=True) + "\n")
+
+
+def cmd_check():
+    fails, warns = [], []
+    bad = guard_source(read_text(SELF))
+    if bad:
+        fails.append("source guard: " + "; ".join(bad[:5]))
+    try:
+        data = toml_loads(read_text(COLLECTIONS))
+    except (OSError, ValueError) as e:
+        print(f"FAIL collections file {COLLECTIONS}: {e}")
+        return 1
+    s = dict(DEFAULTS)
+    s.update(data.get("settings") or {})
+    errs = validate(data, manifest_ids(s))
+    fails += errs
+    sc = load_scope(s)
+    for k in ("include", "exclude", "dumps"):
+        if sc[k] is None:
+            fails.append(f"backup scope file {k} unreadable")
+    if not os.path.isdir(os.path.dirname(STATE_DIR.rstrip("/"))):
+        warns.append(f"state dir parent missing: {os.path.dirname(STATE_DIR)}")
+    for f in fails:
+        print("FAIL", f)
+    for w in warns:
+        print("WARN", w)
+    if not fails:
+        print(f"OK state-act check: {len(data.get('collection') or [])} collections valid, source guard clean, "
+              f"backup scope readable")
+    return 1 if fails else 0
+
+# ---------------------------------------------------------------- selftest
+
+
+def selftest():
+    import builtins, tempfile
+    global STATE_DIR
+    ok = [0]
+    failures = []
+
+    def t(name, cond):
+        if cond:
+            ok[0] += 1
+        else:
+            failures.append(name)
+
+    saved_state = STATE_DIR
+    t("no env override of the paths", "ALTA_STATE_DIR" not in read_text(SELF).split("def selftest")[0]
+      and "ALTA_COLLECTIONS" not in read_text(SELF).split("def selftest")[0])
+    t("env vars do not move the write root", os.path.join(HOME, ".local/share/alta-state") == saved_state)
+    # 0 static guard (runs even if the fixture part crashes)
+    t("own source passes the guard", guard_source(read_text(SELF)) == [])
+    t("guard catches open() outside safe_open", guard_source("def f():\n    open('x')\n") != [])
+    t("guard catches os.remove", guard_source("import os\nos.remove('x')\n") != [])
+    t("guard catches subprocess import", guard_source("import subprocess\n") != [])
+    t("guard catches pathlib read_text", guard_source("p.read_text()\n") != [])
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)
+            STATE_DIR = os.path.join(tmp, "state")
+            del _PRIVATE_ROOTS[:]
+            del _WRITE_ROOTS[:]
+            _WRITE_ROOTS.append(tmp)
+            home = os.path.join(tmp, "h")
+            SECRET_N, SECRET_C = "zzSECRETNAMEzz", "zzSECRETCONTENTzz"
+
+            def mk(rel, body="x"):
+                fp = os.path.join(home, rel)
+                os.makedirs(os.path.dirname(fp), exist_ok=True)
+                with safe_open(fp, "w") as f:
+                    f.write(body)
+                return fp
+
+            mk("notes/2026-01-01.md", "a" * 100)
+            mk("notes/today.md", "b")
+            mk("journal/2026/" + SECRET_N + ".md", SECRET_C * 10)
+            mk("journal/" + SECRET_N + "-dir/inner.md", SECRET_C)
+            mk("kb/big/doc.md", "c" * 2000)
+            mk("dumps/d1/x.dump", "d")
+            mk("excluded/cache/f", "e")
+            mk("outside/f", "f")
+            os.symlink(os.path.join(home, "journal", "2026", SECRET_N + ".md"), os.path.join(home, "kb", "alias.md"))
+            mk("scope/include.txt", f"{home}/notes\n{home}/journal\n{home}/kb\n{home}/excluded\n")
+            mk("scope/exclude.txt", f"node_modules\n{home}/excluded/cache\n{home}/kb/big\n")
+            mk("scope/dumps.yaml", "dumps:\n  - name: pg\n")
+            mk("scope/state/x.json", json.dumps({"backup": {"ok": True, "ended": "2026-01-01T07:00:00+07:00",
+                                                          "details": {"repository": "zzREPOzz"}}}))
+            conf = f'''# fixture
+    [settings]
+    backup_include = "{home}/scope/include.txt"
+    backup_exclude = "{home}/scope/exclude.txt"
+    backup_dumps = "{home}/scope/dumps.yaml"
+    backup_state_dir = "{home}/scope/state"
+    propose_min_mb = 0
+    [[collection]]
+    id = "notes"
+    path = "{home}/notes"
+    tier = "fast"
+    module = "external:test"
+    privacy = "personal"
+    writer = "main only"
+    backup = "scope"
+    stale_days = 2
+    [[collection]]
+    id = "journal"
+    path = "{home}/journal"
+    tier = "long-term"
+    module = "external:test"
+    privacy = "private"
+    rules = ["R-009", "R-027"]
+    writer = "brief"
+    backup = "scope"
+    [[collection]]
+    id = "kb"
+    path = "{home}/kb"
+    tier = "long-term"
+    module = "external:test"
+    privacy = "internal"
+    writer = "agents" # comment with "quote"
+    backup = "scope"
+    max_gb = 0.000001
+    [[collection]]
+    id = "db"
+    path = "{home}/dumps"
+    tier = "fast"
+    module = "external:test"
+    privacy = "personal"
+    writer = "db"
+    backup = "dump:pg"
+    [[collection]]
+    id = "cache"
+    path = "{home}/excluded/cache"
+    tier = "fast"
+    module = "external:test"
+    privacy = "internal"
+    writer = "x"
+    backup = "scope"
+    [[collection]]
+    id = "outside"
+    path = "{home}/outside"
+    tier = "archive"
+    module = "external:test"
+    privacy = "internal"
+    writer = "x"
+    backup = "scope"
+    [[collection]]
+    id = "disk"
+    path = "{home}/no-such-volume"
+    tier = "archive"
+    module = "external:test"
+    privacy = "personal"
+    writer = "backup"
+    backup = "target"
+    connector = "x"
+    removable = true
+    walk = "none"
+    '''
+            cpath = mk("collections.toml", conf)
+            # 1 TOML reader: mini parser agrees with tomllib when available
+            mini = toml_loads_mini(conf)
+            t("toml mini parses 7 collections", len(mini["collection"]) == 7 and mini["collection"][2]["writer"] == "agents")
+            try:
+                import tomllib
+                t("toml mini == tomllib (fixture)", mini == tomllib.loads(conf))
+                t("toml mini == tomllib (instance file)",
+                  toml_loads_mini(read_text(COLLECTIONS)) == tomllib.loads(read_text(COLLECTIONS)))
+            except ImportError:
+                pass
+            except OSError:
+                failures.append("instance collections file unreadable")
+            s, cols = load(cpath)
+            t("private root registered", _under(os.path.join(home, "journal", "x"), _PRIVATE_ROOTS))
+            # 2 the guard refuses private content, in any mode, and through a symlink
+            for mode in ("r", "a", "w"):
+                try:
+                    safe_open(os.path.join(home, "journal", "2026", SECRET_N + ".md"), mode)
+                    failures.append(f"guard let a private file open ({mode})")
+                except PrivateContent:
+                    ok[0] += 1
+            try:
+                safe_open(os.path.join(home, "kb", "alias.md"))
+                failures.append("guard followed a symlink into a private collection")
+            except PrivateContent:
+                ok[0] += 1
+            t("write root is the state dir only", _WRITE_ROOTS and all(_inside(r, os.path.realpath(STATE_DIR)) or
+                                                                     _inside(r, os.path.abspath(STATE_DIR)) for r in _WRITE_ROOTS))
+            try:
+                safe_open(os.path.join(home, "notes", "x.md"), "w")
+                failures.append("guard let a write happen outside the state dir")
+            except PermissionError:
+                ok[0] += 1
+            # 3 runtime proof: map, verify, propose-retention open nothing inside a private collection, leak no name
+            opened = []
+            real_open, real_os_open = builtins.open, os.open
+
+            def spy_open(f, *a, **k):
+                opened.append(os.path.realpath(f) if isinstance(f, (str, bytes)) else str(f))
+                return real_open(f, *a, **k)
+
+            def spy_os_open(f, *a, **k):
+                opened.append(os.path.realpath(f))
+                return real_os_open(f, *a, **k)
+            snap_before = sorted((p, os.lstat(os.path.join(dp, p)).st_size, os.lstat(os.path.join(dp, p)).st_mtime)
+                                 for dp, dn, fn in os.walk(home) for p in fn + dn)
+            builtins.open, os.open = spy_open, spy_os_open
+            try:
+                now = time.time() + 400 * 86400
+                m = do_map(s, cols, now)
+                v = do_verify(s, cols, now)
+                pr = do_propose(s, cols, now)
+                ledger("selftest", "OK", {"n": 1})
+            finally:
+                builtins.open, os.open = real_open, real_os_open
+            jroot = os.path.realpath(os.path.join(home, "journal"))
+            t("no file opened inside the private collection", not any(_inside(p, jroot) for p in opened))
+            blob = json.dumps([m, v, pr])
+            for fp in pr["files"] + [os.path.join(STATE_DIR, "runs.jsonl")]:
+                blob += read_text(fp)
+            t("no private name or content in outputs, proposals or ledger", SECRET_N not in blob and SECRET_C not in blob)
+            jr = [r for r in m["collections"] if r["id"] == "journal"][0]
+            t("private collection still measured (stat)", jr["exists"] and jr["files"] == 2 and jr["size"] > 0)
+            jc = [c for c in cols if c["id"] == "journal"][0]
+            t("private walk keeps no item name", walk_stats(jc, s, now)["items"] == {})
+            t("non-private walk keeps item names", "2026-01-01.md" in walk_stats(cols[0], s, now)["items"])
+            t("map row has all fields", set(("tier", "path", "module", "privacy", "backup", "writer", "size",
+                                             "newest_age_d")) <= set(m["collections"][0]))
+            snap_after = sorted((p, os.lstat(os.path.join(dp, p)).st_size, os.lstat(os.path.join(dp, p)).st_mtime)
+                                for dp, dn, fn in os.walk(home) for p in fn + dn)
+            t("propose-retention changed nothing in the collections", snap_before == snap_after)
+            # 4 coverage and verify levels
+            lv = {r["id"]: r for r in v["results"]}
+            t("scope covered -> OK", lv["notes"]["level"] in ("OK", "WARN") and not any("backup" in i for i in lv["notes"]["issues"]))
+            t("dump present -> covered", [r for r in m["collections"] if r["id"] == "db"][0]["backup"] == "dump:pg")
+            t("excluded path -> FAIL", lv["cache"]["level"] == "FAIL")
+            t("outside include -> FAIL", lv["outside"]["level"] == "FAIL")
+            t("partial exclude reported", [r for r in m["collections"] if r["id"] == "kb"][0]["backup"] == "scope(-1)")
+            t("removable target missing -> WARN", lv["disk"]["level"] == "WARN")
+            t("stale fast tier -> WARN", any("stale" in i for i in lv["notes"]["issues"]))
+            t("size budget -> WARN", any("over" in i for i in lv["kb"]["issues"]))
+            t("old backup run -> WARN", bool(v["backup_issue"]) and any("last backup" in i for i in lv["disk"]["issues"]))
+            t("no restore test -> WARN", any("restore test" in i for i in lv["disk"]["issues"]))
+            t("repository name never copied", "zzREPOzz" not in blob)
+            t("parse_ts honours the offset", parse_ts("2026-01-01T07:00:00+07:00") == parse_ts("2026-01-01T00:00:00Z"))
+            t("target without connector -> invalid", any("connector" in e for e in validate(
+                {"collection": [dict(mini["collection"][6], connector="")]})))
+            c2 = dict(cols[3], backup="dump:nope")
+            t("missing dump -> FAIL", coverage(c2, load_scope(s))[1] == "FAIL")
+            # 5 proposals
+            acts = {(p["collection"], p["item"], p["action"]) for p in pr["proposals"]}
+            t("fast-tier cold item proposed to long-term", ("notes", "2026-01-01.md", "move to long-term") in acts)
+            t("no item-level proposal for a private collection", not any(p["collection"] == "journal" and p["item"] for p in pr["proposals"]))
+            t("proposal files written in the state dir", all(_inside(f, os.path.realpath(STATE_DIR)) for f in pr["files"]))
+            # 6 schema rules
+            bad = toml_loads_mini(re.sub(r'privacy = "private"', 'privacy = "personal"', conf))
+            t("private-rule collection not private -> invalid", any("R-009" in e for e in validate(bad)))
+            t("unknown module -> invalid", any("not a MANIFEST module" in e for e in
+                                               validate({"collection": [dict(mini["collection"][0], module="nope")]}, {"x"})))
+            t("backup none without waiver -> invalid", any("waiver" in e for e in
+                                                           validate({"collection": [dict(mini["collection"][0], backup="none")]})))
+    except Exception as e:   # a crash is a failure with its type, never a traceback through the guard
+        failures.append(f"selftest crashed: {type(e).__name__}: {str(e)[:120]}")
+    STATE_DIR = saved_state
+    del _PRIVATE_ROOTS[:]
+    del _WRITE_ROOTS[:]
+    for f in failures:
+        print("FAIL", f)
+    print(("OK" if not failures else "FAIL") + f" state-act selftest: {ok[0]} passed, {len(failures)} failed "
+          f"(python {sys.version_info[0]}.{sys.version_info[1]})")
+    return 1 if failures else 0
+
+# ---------------------------------------------------------------- CLI
+
+
+def print_map(res):
+    print(f"{'ID':<20} {'TIER':<9} {'PRIVACY':<8} {'BACKUP':<22} {'SIZE':>8} {'FILES':>8} {'AGE_D':>6}  MODULE / WRITER / PATH")
+    for r in res["collections"]:
+        ex = "" if r["exists"] is not False else "MISSING "
+        age = "-" if r["newest_age_d"] is None else f"{r['newest_age_d']:.0f}"
+        bk = r["backup"]
+        tg = r.get("target") or {}
+        if r.get("target") is not None:
+            b = tg.get("backup")
+            if not b:
+                bk += " none"
+            else:
+                bk += " " + ("ok" if b["ok"] else "FAILED") + (f"/{b['age_h']:.0f}h" if b["age_h"] is not None else "")
+        size = "-" if r["size"] is None else fmt_size(r["size"])
+        files = "-" if r["files"] is None else str(r["files"])
+        print(f"{r['id']:<20} {r['tier']:<9} {r['privacy']:<8} {bk:<22} {size:>8} "
+              f"{files:>8} {age:>6}  {r['module']} / {r['writer']} / {ex}{r['path']}" + (" (partial)" if r["partial"] else ""))
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0 if argv else 2
+    verb, rest = argv[0], argv[1:]
+    as_json, dry = "--json" in rest, "--dry-run" in rest
+    only = rest[rest.index("--only") + 1] if "--only" in rest and rest.index("--only") + 1 < len(rest) else None
+    known = {"--json", "--dry-run", "--only"} | ({only} if only else set())
+    extra = [a for a in rest if a not in known]
+    if verb not in ("map", "verify", "propose-retention", "check", "selftest") or extra:
+        print(f"FAIL usage: unknown verb or argument {' '.join([verb] + extra)[:80]}")
+        return 2
+    if verb == "selftest":
+        return selftest()
+    if verb == "check":
+        return cmd_check()
+    try:
+        s, cols = load()
+    except (OSError, ValueError) as e:
+        print(f"FAIL collections: {e}")
+        return 2
+    try:
+        if verb == "map":
+            res = do_map(s, cols, only=only)
+            ledger("map", "OK", {"collections": len(res["collections"])})
+            print(json.dumps(res, indent=1)) if as_json else print_map(res)
+            return 0
+        if verb == "verify":
+            res = do_verify(s, cols, only=only)
+            n = {k: sum(1 for r in res["results"] if r["level"] == k) for k in ("OK", "WARN", "FAIL")}
+            marker = "FAIL" if n["FAIL"] else ("WARN" if n["WARN"] or res["backup_issue"] else "OK")
+            ledger("verify", marker, n)
+            if as_json:
+                print(json.dumps(res, indent=1))
+            else:
+                for r in res["results"]:
+                    print(f"{r['level']} {r['id']}" + ("" if not r["issues"] else ": " + "; ".join(r["issues"])))
+                if res["backup_issue"]:
+                    print(res["backup_issue"])
+                print(f"{marker} verify: {n['OK']} OK, {n['WARN']} WARN, {n['FAIL']} FAIL")
+            return 1 if n["FAIL"] else 0
+        res = do_propose(s, cols, dry=dry)
+        ledger("propose-retention", "DRY" if dry else "OK", {"proposals": len(res["proposals"])}, dry=dry)
+        if as_json:
+            print(json.dumps(res, indent=1))
+        else:
+            for p in res["proposals"]:
+                print(f"PROPOSE {p['collection']}" + (f" / {p['item']}" if p["item"] else "") + f": {p['action']} ({p['why']})")
+            print(("DRY" if dry else "OK") + f" {len(res['proposals'])} proposals; nothing deleted or moved (R-002)"
+                  + ("" if dry else "; written to " + ", ".join(res["files"])))
+        return 0
+    except PrivateContent as e:
+        print(f"FAIL {e}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

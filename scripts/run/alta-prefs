@@ -1,0 +1,525 @@
+#!/usr/bin/env -S /usr/bin/python3 -I
+"""alta-prefs : per-user preferences of the shared tools (Engine module `prefs`; idea from alta-brain-setup PR #9).
+
+A preference is data the user chooses (never code): defaults live in each tool's module.toml under [prefs], the
+user's overrides in ~/.config/alta/prefs/<tool>.json (mode 600, never in a repo). Objects merge, lists and scalars
+replace. A key absent from the defaults is refused, so a new key always ships with a default that keeps today's
+behaviour.
+
+  alta-prefs show [<tool>[.<key>]]                   merged preferences as JSON (all tools when no argument)
+  alta-prefs get <tool>.<key>                        one merged value as JSON (exit 2 on an unknown tool or key)
+  alta-prefs set <tool>.<key> <json> --why "<words>" validate against the default's type, write atomically,
+                                                     log; --why holds the user's verbatim words and is required
+  alta-prefs unset <tool>.<key> [--why "<words>"]    drop the override (back to the default), log
+  alta-prefs list                                    tools that declare [prefs], their override file and its state
+  alta-prefs check [<tool>]                          read-only: every [prefs] parses, every override file is valid
+                                                     JSON, mode 600, known keys, default types; exit 1 on any FAIL
+  alta-prefs selftest                                temp HOME and fake tools; exit 1 on any failed assertion
+
+Tool lookup is alta-hook's (first hit wins): $ALTA_TOOL_DIRS, <owner repo>/tools/, <engine>/tools/.
+$ALTA_PREFS_DIR overrides ~/.config/alta/prefs. Change log: ~/.local/share/<tool>/prefs-log.jsonl (date, key, old,
+new, why). Stdlib only; runs on the system /usr/bin/python3 (3.9, TOML subset parser of lib/alta_hooks.py)."""
+import copy
+import datetime as _dt
+import glob
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib"))
+import alta_hooks as H  # noqa: E402
+
+SELF = os.path.realpath(__file__)
+
+
+class PrefsError(Exception):
+    pass
+
+
+def usage(code=64):
+    print(__doc__, file=sys.stderr if code else sys.stdout)
+    sys.exit(code)
+
+
+# ------------------------------------------------------------------ places
+def home():
+    return os.path.expanduser("~")
+
+
+def prefs_dir():
+    return os.path.expanduser(os.environ.get("ALTA_PREFS_DIR") or os.path.join(home(), ".config", "alta", "prefs"))
+
+
+def user_file(tool):
+    return os.path.join(prefs_dir(), tool + ".json")
+
+
+def log_file(tool):
+    return os.path.join(home(), ".local", "share", tool, "prefs-log.jsonl")
+
+
+def tool_dirs():
+    dirs = [d for d in os.environ.get("ALTA_TOOL_DIRS", "").split(":") if d]
+    dirs += [os.path.join(H.core_repo(), "tools"), os.path.join(H.engine_root(), "tools")]
+    return [os.path.expanduser(d) for d in dirs]
+
+
+def tools_with_prefs():
+    """{tool: module.toml path} for every tool whose module.toml has a [prefs] table; first hit wins."""
+    out = {}
+    for d in tool_dirs():
+        for p in sorted(glob.glob(os.path.join(d, "*", "module.toml"))):
+            tool = os.path.basename(os.path.dirname(p))
+            if tool in out or not H.NAME_RE.match(tool):
+                continue
+            try:
+                m = H.load_toml(p)
+            except Exception:
+                out[tool] = p          # parse error reported by check / defaults()
+                continue
+            if "prefs" in m:
+                out[tool] = p
+    return out
+
+
+def defaults(tool):
+    try:
+        p = os.path.join(H.tool_dir(tool), "module.toml")
+    except H.HookError as e:
+        raise PrefsError(str(e))
+    try:
+        m = H.load_toml(p)
+    except H.HookError as e:
+        raise PrefsError(str(e))
+    d = m.get("prefs")
+    if d is None:
+        raise PrefsError(f"tool {tool}: no [prefs] in {p}")
+    if not isinstance(d, dict):
+        raise PrefsError(f"tool {tool}: [prefs] must be a table")
+    errs = []
+    _plain(d, tool, errs)
+    if errs:
+        raise PrefsError("; ".join(errs))
+    return d
+
+
+def _plain(v, path, errs):
+    """Defaults must be JSON-representable: bool, number, string, list, table (no TOML dates)."""
+    if isinstance(v, dict):
+        for k, x in v.items():
+            _plain(x, f"{path}.{k}", errs)
+    elif isinstance(v, list):
+        for i, x in enumerate(v):
+            _plain(x, f"{path}[{i}]", errs)
+    elif not isinstance(v, (bool, int, float, str)):
+        errs.append(f"{path}: unsupported default type {type(v).__name__}")
+
+
+# ------------------------------------------------------------------ data
+def tname(v):
+    if isinstance(v, bool):
+        return "bool"
+    if isinstance(v, (int, float)):
+        return "number"
+    if isinstance(v, str):
+        return "string"
+    if isinstance(v, list):
+        return "list"
+    if isinstance(v, dict):
+        return "object"
+    return "null"
+
+
+def merge(base, over):
+    """Objects merge recursively; everything else (lists included) replaces."""
+    out = copy.deepcopy(base)
+    for k, v in over.items():
+        out[k] = merge(out[k], v) if isinstance(out.get(k), dict) and isinstance(v, dict) else copy.deepcopy(v)
+    return out
+
+
+def validate(default, value, path, errs):
+    """value has the default's type; objects take only keys the defaults know; a non-empty default list fixes the item
+    type (an empty default list accepts any JSON items)."""
+    if tname(default) != tname(value):
+        errs.append(f"{path}: expected {tname(default)}, got {tname(value)}")
+        return
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k not in default:
+                errs.append(f"{path}.{k}: unknown key")
+            else:
+                validate(default[k], v, f"{path}.{k}", errs)
+    elif isinstance(value, list) and default:
+        want = tname(default[0])
+        for i, v in enumerate(value):
+            if tname(v) != want:
+                errs.append(f"{path}[{i}]: expected {want}, got {tname(v)}")
+
+
+def lookup(d, parts):
+    cur = d
+    for p in parts:
+        if not isinstance(cur, dict) or p not in cur:
+            raise KeyError(".".join(parts))
+        cur = cur[p]
+    return cur
+
+
+def split_key(key):
+    parts = (key or "").split(".")
+    if len(parts) < 2 or not all(parts) or not H.NAME_RE.match(parts[0]):
+        raise PrefsError(f"bad key {key!r} (expected <tool>.<key>[.<key>...])")
+    return parts[0], parts[1:]
+
+
+def load_user(tool):
+    p = user_file(tool)
+    if not os.path.exists(p):
+        return {}
+    try:
+        with open(p, encoding="utf-8") as f:
+            u = json.load(f)
+    except Exception as e:
+        raise PrefsError(f"{p}: {e}")
+    if not isinstance(u, dict):
+        raise PrefsError(f"{p}: top level must be an object")
+    return u
+
+
+def write_atomic(tool, data):
+    p = user_file(tool)
+    os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(p), prefix="." + tool + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False, sort_keys=True)
+            f.write("\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, p)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def log_change(tool, key, old, new, why):
+    p = log_file(tool)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    ts = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"date": ts, "key": key, "old": old, "new": new, "why": why}, ensure_ascii=False) + "\n")
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
+
+
+def merged(tool):
+    return merge(defaults(tool), load_user(tool))
+
+
+def pop_opt(args, name):
+    if name in args:
+        i = args.index(name)
+        if i + 1 >= len(args):
+            raise PrefsError(f"{name} needs a value")
+        v = args[i + 1]
+        del args[i:i + 2]
+        return v
+    return None
+
+
+# ------------------------------------------------------------------ commands
+def cmd_show(args):
+    if not args:
+        out = {t: merged(t) for t in sorted(tools_with_prefs())}
+    else:
+        parts = args[0].split(".")
+        tool = parts[0]
+        try:
+            out = lookup(merged(tool), parts[1:])
+        except KeyError:
+            print(f"unknown key {args[0]}", file=sys.stderr)
+            return 2
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_get(args):
+    if len(args) != 1:
+        raise PrefsError("usage: get <tool>.<key>")
+    tool, parts = split_key(args[0])
+    try:
+        print(json.dumps(lookup(merged(tool), parts), ensure_ascii=False))
+    except KeyError:
+        print(f"unknown key {args[0]}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def cmd_set(args):
+    why = pop_opt(args, "--why")
+    if len(args) != 2 or not (why or "").strip():
+        raise PrefsError('usage: set <tool>.<key> <json> --why "<the user\'s verbatim words>"')
+    key, raw = args
+    tool, parts = split_key(key)
+    try:
+        val = json.loads(raw)
+    except ValueError:
+        raise PrefsError(f"value is not JSON: {raw!r} (quote strings: '\"text\"')")
+    D = defaults(tool)
+    try:
+        dflt = lookup(D, parts)
+    except KeyError:
+        raise PrefsError(f"unknown key {key}")
+    errs = []
+    validate(dflt, val, key, errs)
+    if errs:
+        raise PrefsError("; ".join(errs))
+    U = load_user(tool)
+    old = lookup(merge(D, U), parts)
+    new_u = copy.deepcopy(U)
+    cur = new_u
+    for p in parts[:-1]:
+        if not isinstance(cur.get(p), dict):
+            cur[p] = {}
+        cur = cur[p]
+    cur[parts[-1]] = val
+    write_atomic(tool, new_u)
+    log_change(tool, key, old, val, why)
+    print(f"SET {key} = {json.dumps(val, ensure_ascii=False)} (was {json.dumps(old, ensure_ascii=False)})")
+    return 0
+
+
+def cmd_unset(args):
+    why = pop_opt(args, "--why") or "unset"
+    if len(args) != 1:
+        raise PrefsError("usage: unset <tool>.<key>")
+    key = args[0]
+    tool, parts = split_key(key)
+    D = defaults(tool)
+    U = load_user(tool)
+    try:
+        old = lookup(U, parts)
+    except KeyError:
+        print(f"NOOP {key} has no override")
+        return 0
+    new_u = copy.deepcopy(U)
+    chain = [new_u]
+    for p in parts[:-1]:
+        chain.append(chain[-1][p])
+    del chain[-1][parts[-1]]
+    for i in range(len(parts) - 1, 0, -1):   # prune emptied parents
+        if not chain[i]:
+            del chain[i - 1][parts[i - 1]]
+    write_atomic(tool, new_u)
+    log_change(tool, key, old, None, why)
+    try:
+        d = json.dumps(lookup(D, parts), ensure_ascii=False)
+    except KeyError:
+        d = "none: key no longer in the defaults"
+    print(f"UNSET {key} (default {d})")
+    return 0
+
+
+def cmd_list(args):
+    for tool, p in sorted(tools_with_prefs().items()):
+        u = user_file(tool)
+        state = "overrides" if os.path.exists(u) else "defaults only"
+        print(f"{tool}\t{p}\t{u}\t{state}")
+    return 0
+
+
+def check_tool(tool, fails, oks):
+    try:
+        D = defaults(tool)
+    except PrefsError as e:
+        fails.append(f"{tool}: {e}")
+        return
+    p = user_file(tool)
+    if not os.path.exists(p):
+        oks.append(f"{tool}: defaults only")
+        return
+    mode = stat.S_IMODE(os.stat(p).st_mode)
+    if mode & 0o077:
+        fails.append(f"{tool}: {p} mode {oct(mode)}, expected 0o600")
+    try:
+        U = load_user(tool)
+    except PrefsError as e:
+        fails.append(f"{tool}: {e}")
+        return
+    errs = []
+    validate(D, U, tool, errs)
+    fails.extend(f"{tool}: {e}" for e in errs)
+    if not errs:
+        oks.append(f"{tool}: {p}")
+
+
+def cmd_check(args):
+    fails, oks = [], []
+    known = tools_with_prefs()
+    if args:
+        for t in args:
+            check_tool(t, fails, oks)
+    else:
+        for t in sorted(known):
+            check_tool(t, fails, oks)
+        for p in sorted(glob.glob(os.path.join(prefs_dir(), "*.json"))):
+            t = os.path.basename(p)[:-5]
+            if t not in known:
+                fails.append(f"{t}: {p} has no tool declaring [prefs]")
+    for o in oks:
+        print("OK", o)
+    for f in fails:
+        print("FAIL", f)
+    if not fails:
+        print(f"OK prefs: {len(oks)} tool(s)")
+    return 1 if fails else 0
+
+
+# ------------------------------------------------------------------ selftest
+FAKE_TOML = '''schema = 1
+id = "demo"
+
+[prefs.audio]
+read_personal = false
+
+[prefs.evening_check]
+scores = ["day", "mood"]
+nutrition = true
+
+[prefs.podcast]
+max_minutes = 6
+topics = []
+calendar = { source = "briefing-inputs", detail = "full" }
+'''
+
+
+def cmd_selftest(args):
+    fails = []
+    tmp = tempfile.mkdtemp(prefix="alta-prefs-selftest.")
+    try:
+        tools = os.path.join(tmp, "tools")
+        os.makedirs(os.path.join(tools, "demo"))
+        os.makedirs(os.path.join(tools, "noprefs"))
+        os.makedirs(os.path.join(tools, "broken"))
+        with open(os.path.join(tools, "demo", "module.toml"), "w") as f:
+            f.write(FAKE_TOML)
+        with open(os.path.join(tools, "noprefs", "module.toml"), "w") as f:
+            f.write('schema = 1\nid = "noprefs"\n')
+        env = dict(os.environ, HOME=os.path.join(tmp, "home"), ALTA_TOOL_DIRS=tools,
+                   ALTA_PREFS_DIR=os.path.join(tmp, "home", ".config", "alta", "prefs"))
+        os.makedirs(env["HOME"])
+        user = os.path.join(env["ALTA_PREFS_DIR"], "demo.json")
+        logp = os.path.join(env["HOME"], ".local", "share", "demo", "prefs-log.jsonl")
+
+        def run(*a):
+            return subprocess.run([sys.executable, "-I", SELF, *a], capture_output=True, text=True, env=env, timeout=30)
+
+        def expect(name, cond, detail=""):
+            if not cond:
+                fails.append(f"{name} {detail}".strip())
+
+        r = run("show", "demo")
+        D = json.loads(r.stdout) if r.returncode == 0 else {}
+        expect("absent/show", D.get("audio") == {"read_personal": False}, r.stderr)
+        expect("absent/check", run("check").returncode == 0)
+        expect("absent/no-file", not os.path.exists(user))
+        expect("list", "demo" in run("list").stdout and "noprefs" not in run("list").stdout)
+
+        r = run("set", "demo.evening_check.scores", '["day"]', "--why", "plus que le score du jour")
+        expect("set/list", r.returncode == 0 and r.stdout.startswith("SET"), r.stderr)
+        expect("set/mode600", os.path.exists(user) and stat.S_IMODE(os.stat(user).st_mode) == 0o600)
+        r = run("set", "demo.podcast.calendar.source", '"gog"', "--why", "test")
+        expect("set/nested", r.returncode == 0, r.stderr)
+        r = run("set", "demo.podcast.topics", '[{"id": "x"}]', "--why", "test")
+        expect("set/any-items-on-empty-default", r.returncode == 0, r.stderr)
+        M = json.loads(run("show", "demo").stdout)
+        expect("merge/list-replaces", M["evening_check"]["scores"] == ["day"])
+        expect("merge/sibling-kept", M["evening_check"]["nutrition"] is True)
+        expect("merge/nested-sibling-kept", M["podcast"]["calendar"] == {"source": "gog", "detail": "full"})
+        expect("get", run("get", "demo.podcast.calendar.source").stdout.strip() == '"gog"')
+        expect("get/unknown-exit2", run("get", "demo.nope").returncode == 2)
+        expect("get/unknown-tool-fails", run("get", "ghost.x").returncode != 0)
+
+        lines = [json.loads(x) for x in open(logp)] if os.path.exists(logp) else []
+        expect("log/count", len(lines) == 3, str(len(lines)))
+        expect("log/fields", bool(lines) and lines[0]["key"] == "demo.evening_check.scores"
+               and lines[0]["old"] == ["day", "mood"] and lines[0]["new"] == ["day"]
+               and lines[0]["why"] == "plus que le score du jour" and bool(lines[0]["date"]))
+
+        before = open(user).read()
+        expect("set/needs-why", run("set", "demo.podcast.max_minutes", "5").returncode != 0)
+        expect("set/blank-why", run("set", "demo.podcast.max_minutes", "5", "--why", " ").returncode != 0)
+        expect("set/unknown-key", run("set", "demo.podcast.nope", "1", "--why", "x").returncode != 0)
+        expect("set/wrong-type", run("set", "demo.podcast.max_minutes", '"five"', "--why", "x").returncode != 0)
+        expect("set/wrong-item", run("set", "demo.evening_check.scores", "[1]", "--why", "x").returncode != 0)
+        expect("set/not-json", run("set", "demo.podcast.max_minutes", "five", "--why", "x").returncode != 0)
+        expect("set/no-prefs-tool", run("set", "noprefs.a", "1", "--why", "x").returncode != 0)
+        expect("set/bad-tool-name", run("set", "../x.a", "1", "--why", "x").returncode != 0)
+        expect("set/untouched", open(user).read() == before)
+
+        r = run("unset", "demo.podcast.calendar.source")
+        expect("unset", r.returncode == 0 and r.stdout.startswith("UNSET"), r.stderr)
+        U = json.load(open(user))
+        expect("unset/pruned", "calendar" not in U.get("podcast", {}), json.dumps(U))
+        expect("unset/default", run("get", "demo.podcast.calendar.source").stdout.strip() == '"briefing-inputs"')
+        expect("unset/noop", "NOOP" in run("unset", "demo.podcast.calendar.source").stdout)
+        expect("check/valid", run("check").returncode == 0)
+
+        with open(user, "w") as f:
+            json.dump({"podcast": {"bogus": 1}}, f)
+        os.chmod(user, 0o600)
+        expect("check/unknown-key", run("check").returncode == 1)
+        with open(user, "w") as f:
+            json.dump({"audio": {"read_personal": "yes"}}, f)
+        expect("check/wrong-type", run("check").returncode == 1)
+        with open(user, "w") as f:
+            json.dump({}, f)
+        os.chmod(user, 0o644)
+        expect("check/mode", run("check").returncode == 1)
+        os.chmod(user, 0o600)
+        with open(user, "w") as f:
+            f.write("{not json")
+        expect("check/bad-json", run("check").returncode == 1)
+        os.unlink(user)
+        with open(os.path.join(env["ALTA_PREFS_DIR"], "ghost.json"), "w") as f:
+            f.write("{}")
+        expect("check/orphan-file", run("check").returncode == 1)
+        os.unlink(os.path.join(env["ALTA_PREFS_DIR"], "ghost.json"))
+        with open(os.path.join(tools, "broken", "module.toml"), "w") as f:
+            f.write("[prefs\nx = 1\n")
+        expect("check/broken-toml", run("check").returncode == 1)
+        expect("check/one-tool-ok", run("check", "demo").returncode == 0)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    for f in fails:
+        print("FAIL", f)
+    print("OK alta-prefs selftest" if not fails else f"FAIL alta-prefs selftest: {len(fails)} failed")
+    return 1 if fails else 0
+
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] in ("-h", "--help", "help"):
+        usage(0)
+    cmd, args = a[0], a[1:]
+    fn = {"show": cmd_show, "get": cmd_get, "set": cmd_set, "unset": cmd_unset, "list": cmd_list,
+          "check": cmd_check, "selftest": cmd_selftest}.get(cmd)
+    if not fn:
+        usage()
+    try:
+        return fn(args)
+    except PrefsError as e:
+        print(f"FAIL {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

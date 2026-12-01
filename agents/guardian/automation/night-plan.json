@@ -1,0 +1,39 @@
+{
+  "_proposal": "Definition to create with `openclaw automations create` at cutover (step 6 of architect/plans/2026-11-25-guardian-water-cutover.md). The Gateway assigns the id; then scripts/sync/export-automations.sh writes automations/<id>.json and MANIFEST agent-guardian.automations gets that id. enabled is decided by main.",
+  "agentId": "guardian",
+  "delivery": {
+    "channel": "last",
+    "mode": "none"
+  },
+  "description": "Module agent-guardian: nightly before the night window, Guardian (core) reads the reserves with guardian-act (status, restore-report, plan-night) and proposes the night queue as one Workboard card; deferrals are comments, never moves. Never a brake (R-050). Source: <owner>-guardian/automation/.",
+  "displayName": "Guardian · night plan",
+  "enabled": false,
+  "name": "Guardian · night plan",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@night-plan.message.md",
+    "model": "{{model_primary}}",
+    "timeoutSeconds": 600,
+    "toolsAllow": [
+      "exec",
+      "message",
+      "sessions_send",
+      "workboard_list",
+      "workboard_read",
+      "workboard_create",
+      "workboard_comment"
+    ]
+  },
+  "schedule": {
+    "expr": "15 0 * * *",
+    "kind": "cron",
+    "tz": "{{timezone}}"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "wakeMode": "now"
+}

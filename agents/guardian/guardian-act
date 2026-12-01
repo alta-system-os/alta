@@ -1,0 +1,889 @@
+#!/usr/bin/python3 -I
+"""guardian-act <verb> [args] [--json]   (module agent-guardian: the only hands of Guardian (core), Water / RESERVE)
+
+Guardian (core) watches the guard scripts and plans reserves (rule R-050). It is never a brake: every control (RAM
+brake, heavy-job slot, Operator activity budget, pulse wake checks, gateway watch) stays in deterministic scripts that
+run without the Gateway and without a model. This script is the agent's only exec target. Deterministic, stdlib only,
+no model call, no secrets read, no network.
+
+Read-only
+  status [--no-board] [--json]   reserves at a glance: RAM and swap, heavy-job slot, Operator activity budget, pulse
+                                 freshness, gateway-watch state, backup and restore-test freshness, build hold marker,
+                                 night work queued on the Workboard (read-only; --no-board skips it), current budget values
+  restore-report [--json]        last backup / verify / restore-test per backup connector, with ages and verdicts
+  check                          read-only module check: status.json fresh (the controller check of RESERVE),
+                                 lifecycle.json parses, bounds sane, state dir creatable
+  selftest                       offline unit tests (temp dirs only)
+
+Proposals (written to stdout and to <state>/guardian/proposals/; nothing is scheduled, moved or started)
+  plan-night [--json]            proposal for tonight's queue: free night slots, RAM headroom, ordered eligible
+                                 cards, heavy cards to hold back (backup window, low RAM), as the text of ONE
+                                 Workboard card (title, labels, notes). The agent creates the card with
+                                 workboard_create; this script does not
+  defer <card-id> <reason...>    record a deferral proposal for one card. No card is moved: the Workboard CLI has
+                                 `move` but no comment or label verb, and moving a card changes what the dispatcher
+                                 starts, which is a control. The agent comments the card with workboard_comment
+
+Bounded change (the only write outside this script's own state)
+  set-budget <key> <value>       change one value in ~/.config/alta/lifecycle.json, only for a key in BUDGETS
+                                 below, only an integer within that key's [min, max] coded here. Refused: any other
+                                 key, a null, zero, negative or off value (disabling), out-of-range values, non-integers. Only a value
+                                 the owner already set can change: an unset (or null / non-integer) key FAILs with
+                                 "unset: owner decision" (e.g. operator.max_tokens_24h is off by default; turning a
+                                 cap on is the owner's call). new > old prints RAISED (the sensitive direction: the
+                                 agent then opens a card for the owner); new < old prints DONE. The file's other keys
+                                 are preserved; the write is atomic. Bounds are never read from config
+
+Ledger: one JSON line per verb run (except check/selftest; status only when its warning set differs from the
+last status line, so a persistent warning is logged once and its clearing once as OK), refusals included, in
+~/.local/share/lifecycle/guardian/actions.jsonl. Every set-budget line holds
+the old and the new value; the Reviewer (core) reads the ledger and the budget changes in its daily review.
+
+Write paths (enforced by guarded_write): the ledger, the proposals dir, and the lifecycle config file. Nothing else:
+no pulse.py, no LaunchAgent, no brake marker, no automation, no Workboard write. The only subprocess is
+`openclaw workboard list --json` (read-only), refused otherwise by run_ro.
+
+Markers: OK, WARN, PROPOSED, DONE, RAISED, SKIP, REFUSE, FAIL. Exit: 0 ok/done/raised/skip/warn, 1 failure (incl.
+unset key), 2 refused or usage.
+Alta Engine code: no owner values here. Optional config key "guardian" in the lifecycle config (night labels only).
+"""
+import json, os, pwd, re, subprocess, sys, tempfile, time
+
+# Fixed paths, no environment override (not even $HOME): guardian-act is the agent's only binary and its exec tool can
+# pass environment variables, so an override would let the agent redirect the config write or the ledger. The home
+# directory comes from the password database. The selftest swaps these module globals in-process, never via env.
+HOME = pwd.getpwuid(os.getuid()).pw_dir
+LIFE = os.path.join(HOME, ".local/share/lifecycle")
+CONFIG_PATH = os.path.join(HOME, ".config/alta/lifecycle.json")
+BACKUP_STATE = os.path.join(HOME, ".local/share/backup")
+# Minimal environment for the one read-only subprocess: PATH and HOME only, nothing inherited from the caller.
+ENV = {"PATH": f"{HOME}/.local/bin:{HOME}/.openclaw/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", "HOME": HOME}
+
+# ---- Bounds: code only, never config (R-050). key -> (min, max, unit). No key accepts null, 0 or "off".
+# operator.*: the Operator activity budget that pulse.py enforces (module lifecycle). Raising the cap stays bounded so
+# the Fire agent can never get an open-ended budget; lowering stays bounded so the Operator can still answer incidents.
+BUDGETS = {
+    "operator.max_wakes_24h": (4, 24, "wakes per rolling 24 h"),
+    "operator.max_tokens_24h": (50_000, 2_000_000, "tokens per rolling 24 h"),
+}
+DISABLE_WORDS = {"0", "off", "none", "null", "false", "no", "disable", "disabled", "-1", "inf", "infinity", "nan"}
+DEFAULTS = {
+    "status_stale_min": 70,                        # status.json older than this -> stale (pulse is hourly)
+    "restore_test_max_age_d": 8,                    # weekly restore test (alta-backup tick: Friday 02:00)
+    "backup_max_age_h": 26,
+    "night_max_slots": 4,                           # same default as the dispatcher's night slot limit
+    "night_exclude_labels": ["private"],
+    "night_exclude_prefixes": ["wait:"],
+    "heavy_labels": ["heavy"],
+    "heavy_keywords": ["whisperx", "ffmpeg", "transcri", "render", "embedding", "ollama", "local llm", "tts"],
+    "backup_window": "01:00-03:00",                # nightly backup 01:00, Friday restore test 02:00 (alta-backup)
+    "ram_floor_pct": 30,                            # below this free RAM, heavy cards are proposed for deferral
+}
+CARD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{3,63}$")
+REASON_RE = re.compile(r"[^A-Za-z0-9 .,:()/_+-]")
+PRIO = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
+READONLY_CMDS = (("openclaw", "workboard", "list", "--json"),)
+VERBS = {"status", "restore-report", "check", "selftest", "plan-night", "defer", "set-budget"}
+
+
+# ---------- helpers ----------
+def gdir():
+    return os.path.join(LIFE, "guardian")
+
+
+def ledger_path():
+    return os.path.join(gdir(), "actions.jsonl")
+
+
+def proposals_dir():
+    return os.path.join(gdir(), "proposals")
+
+
+def write_targets():
+    """The only paths this script may write: (exact files, directories whose direct children are allowed)."""
+    return {os.path.realpath(ledger_path()), os.path.realpath(CONFIG_PATH)}, {os.path.realpath(proposals_dir())}
+
+
+def guarded_write(path, text, append=False):
+    """Every write goes through here. Refuses anything that is not the ledger, a proposal file or the config file
+    (fixed paths; so no control - pulse.py, LaunchAgents, holds, run markers, watch state - is writable)."""
+    rp = os.path.realpath(path)
+    files, dirs = write_targets()
+    ok = rp in files or os.path.dirname(rp) in dirs
+    if not ok:
+        raise PermissionError(f"write refused: {path}")
+    os.makedirs(os.path.dirname(rp), exist_ok=True)
+    if append:
+        with open(rp, "a") as f:
+            f.write(text)
+        return rp
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(rp), prefix=".guardian-")
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    if os.path.exists(rp):
+        os.chmod(tmp, os.stat(rp).st_mode & 0o777)
+    os.replace(tmp, rp)
+    return rp
+
+
+def ledger(verb, marker, **data):
+    line = dict({"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "ts_s": int(time.time()), "verb": verb,
+                 "marker": marker}, **data)
+    guarded_write(ledger_path(), json.dumps(line, ensure_ascii=False, sort_keys=True) + "\n", append=True)
+
+
+def warning_set(warnings):
+    """Comparable form of a status warning list: the stale age "(123 s)" changes every poll, so it is dropped."""
+    return frozenset(re.sub(r" \(\d+ s\)$", "", str(w)) for w in warnings or [])
+
+
+def last_status_warnings(tail_bytes=65536):
+    """Warnings of the last status line in the ledger, read from the file tail only (no full scan).
+    No status line in the tail (or no ledger) = clean."""
+    try:
+        with open(ledger_path(), "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - tail_bytes))
+            tail = f.read()
+    except OSError:
+        return []
+    for raw in reversed(tail.splitlines()):
+        try:
+            x = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(x, dict) and x.get("verb") == "status":
+            return x.get("warnings") or []
+    return []
+
+
+def run_ro(cmd, timeout=15):
+    if tuple(cmd) not in READONLY_CMDS:
+        raise PermissionError("command refused: " + " ".join(cmd))
+    try:
+        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, env=ENV)
+        return r.returncode, r.stdout
+    except FileNotFoundError:
+        return 127, ""
+    except subprocess.TimeoutExpired:
+        return 124, ""
+
+
+def load_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def js(out):
+    if not out or "{" not in out:
+        return None
+    try:
+        return json.loads(out[out.index("{"):])
+    except ValueError:
+        return None
+
+
+def cfg():
+    c = (load_json(CONFIG_PATH) or {}).get("guardian") or {}
+    out = dict(DEFAULTS)
+    for k in ("night_exclude_labels", "night_exclude_prefixes", "heavy_labels", "heavy_keywords"):
+        if isinstance(c.get(k), list):
+            out[k] = [str(x) for x in c[k]]
+    return out
+
+
+def say(marker, text, data=None, as_json=False):
+    if as_json:
+        print(json.dumps(dict({"marker": marker, "text": text}, **(data or {})), ensure_ascii=False))
+    else:
+        print(f"{marker} {text}")
+
+
+def age_s(iso):
+    if not iso:
+        return None
+    try:
+        s = iso.replace("Z", "+00:00")
+        if re.search(r"[+-]\d{4}$", s):
+            s = s[:-2] + ":" + s[-2:]
+        from datetime import datetime
+        return int(time.time() - datetime.fromisoformat(s).timestamp())
+    except ValueError:
+        return None
+
+
+def get_path(d, dotted):
+    for p in dotted.split("."):
+        if not isinstance(d, dict) or p not in d:
+            return None
+        d = d[p]
+    return d
+
+
+# ---------- readings ----------
+def read_status():
+    st = load_json(os.path.join(LIFE, "status.json"))
+    if not st:
+        return {"available": False}
+    v = st.get("vitals") or {}
+    bud = (st.get("escalation") or {}).get("budget") or {}
+    a = int(time.time()) - int(st.get("ts_s") or 0) if st.get("ts_s") else None
+    return {"available": True, "ts": st.get("ts"), "age_s": a,
+            "stale": a is None or a > DEFAULTS["status_stale_min"] * 60,
+            "exit": st.get("exit"),
+            "ram": {"mem_free_pct": v.get("mem_free_pct"), "swap_used_mb": v.get("swap_used_mb")},
+            "heavy_slot": {"busy": bool(v.get("heavy")), "jobs": v.get("heavy") or []},
+            "idle": {k: (st.get("idle") or {}).get(k) for k in ("idle", "night", "hid_idle_s")},
+            "operator_budget": {k: bud.get(k) for k in ("count", "max", "over", "tokens", "max_tokens", "window_h")},
+            "escalation_target": (st.get("escalation") or {}).get("target"),
+            "anomalies": len(st.get("anomalies") or []),
+            "anomaly_names": [str(x)[:160] for x in (st.get("anomalies") or [])[:20]],
+            "warnings": st.get("warnings") or []}
+
+
+def read_gateway_watch():
+    g = load_json(os.path.join(LIFE, "gateway-watch.json"))
+    if not g:
+        return {"available": False}
+    a = int(time.time()) - int(g["last_check_s"]) if g.get("last_check_s") else None
+    return {"available": True, "consecutive_failures": g.get("consecutive_failures"), "alerted": g.get("alerted"),
+            "down_since_s": g.get("down_since_s"), "last_check_age_s": a, "stale": a is None or a > 900}
+
+
+def read_hold():
+    h = load_json(os.path.join(LIFE, "holds", "builds.json"))
+    return {"held": bool(h), "reason": (h or {}).get("reason")} if h is not None else {"held": False}
+
+
+def restore_rows():
+    sd = os.path.join(BACKUP_STATE, "state")
+    rows = []
+    try:
+        names = sorted(n for n in os.listdir(sd) if n.endswith(".json") and not n.startswith("_"))
+    except OSError:
+        return None
+    c = cfg()
+    for n in names:
+        st = load_json(os.path.join(sd, n)) or {}
+        row = {"connector": n[:-5]}
+        for job in ("backup", "verify", "restore-test"):
+            j = st.get(job) or {}
+            row[job] = {"ended": j.get("ended"), "ok": j.get("ok"), "age_s": age_s(j.get("ended"))}
+        rt, bk = row["restore-test"], row["backup"]
+        verdict = []
+        if rt["ended"] is None:
+            verdict.append("restore-test-never")
+        elif rt["ok"] is not True:
+            verdict.append("restore-test-failed")
+        elif rt["age_s"] is not None and rt["age_s"] > c["restore_test_max_age_d"] * 86400:
+            verdict.append("restore-test-stale")
+        if bk["ended"] is None:
+            verdict.append("backup-never")
+        elif bk["ok"] is not True:
+            verdict.append("backup-failed")
+        elif bk["age_s"] is not None and bk["age_s"] > c["backup_max_age_h"] * 3600:
+            verdict.append("backup-stale")
+        row["verdict"] = verdict or ["ok"]
+        rows.append(row)
+    return rows
+
+
+def board_cards():
+    code, out = run_ro(("openclaw", "workboard", "list", "--json"))
+    d = js(out) if code == 0 else None
+    if d is None:
+        return None
+    return [c for c in (d.get("cards") or []) if not c.get("archivedAt")]
+
+
+def is_heavy(card, c):
+    labels = [str(x).lower() for x in card.get("labels") or []]
+    text = (str(card.get("title") or "") + " " + str(card.get("notes") or "")[:400]).lower()
+    return any(l in labels for l in c["heavy_labels"]) or any(k in text for k in c["heavy_keywords"])
+
+
+def night_queue(cards, c):
+    q = []
+    for card in cards or []:
+        if card.get("status") != "todo":
+            continue
+        labels = [str(x) for x in card.get("labels") or []]
+        if any(l in c["night_exclude_labels"] for l in labels) or \
+                any(l.startswith(p) for l in labels for p in c["night_exclude_prefixes"]):
+            continue
+        q.append(card)
+    q.sort(key=lambda x: (PRIO.get(x.get("priority"), 2), x.get("position") or 0, x.get("createdAt") or 0))
+    return q
+
+
+def budget_values():
+    conf = load_json(CONFIG_PATH) or {}
+    return {k: {"value": get_path(conf, k), "min": b[0], "max": b[1], "unit": b[2]} for k, b in BUDGETS.items()}
+
+
+# ---------- verbs ----------
+def hosting_later():
+    """system.toml hosting = "later": the owner's repos exist on this Mac only (alta-bootstrap, install card 10ddaac5)."""
+    try:
+        txt = open(os.path.join(HOME, ".config", "alta", "system.toml"), encoding="utf-8").read()
+    except OSError:
+        return False
+    return re.search(r'^\s*hosting\s*=\s*"later"\s*$', txt, re.M) is not None
+
+
+def system_mode():
+    """~/.config/alta/mode.json (lib/alta_mode.py): build | launch | prod | debug | rest; absent = prod."""
+    try:
+        m = json.load(open(os.path.join(HOME, ".config", "alta", "mode.json"), encoding="utf-8")).get("mode")
+    except (OSError, ValueError):
+        m = None
+    return m if m in ("build", "launch", "prod", "debug", "rest") else "prod"
+
+
+def cmd_status(args, as_json):
+    st = read_status()
+    rows = restore_rows()
+    cards = None if "--no-board" in args else board_cards()
+    c = cfg()
+    out = {"status_json": st, "gateway_watch": read_gateway_watch(), "build_hold": read_hold(),
+           "backup": rows if rows is not None else "unavailable",
+           "night_queue": None if cards is None else len(night_queue(cards, c)),
+           "budgets": budget_values(), "hosting": "local-only" if hosting_later() else "hosted",
+           "mode": system_mode()}
+    warn = []
+    if out["hosting"] == "local-only":
+        warn.append("system saved on this Mac only (hosting later)")
+    if not st.get("available"):
+        warn.append("status.json missing")
+    elif st["stale"]:
+        warn.append(f"status.json stale ({st['age_s']} s)")
+    if st.get("operator_budget", {}).get("over"):
+        warn.append("operator over budget")
+    if out["gateway_watch"].get("available") and out["gateway_watch"].get("consecutive_failures"):
+        warn.append("gateway-watch failures")
+    for r in rows or []:
+        if r["verdict"] != ["ok"]:
+            warn.append(f"backup {r['connector']}: {','.join(r['verdict'])}")
+    marker = "WARN" if warn else "OK"
+    # The over-budget trigger polls status every 10 min; a line per poll would bury the Reviewer's daily ledger
+    # read. A line is written only when the warning set differs from the last status line (first WARN, a change,
+    # or the clear back to OK once); an unchanged set, clean or not, writes nothing.
+    if warning_set(warn) != warning_set(last_status_warnings()):
+        ledger("status", marker, warnings=warn)
+    if as_json:
+        say(marker, "; ".join(warn) or "reserves readable", out, True)
+        return 0
+    print(f"{marker} reserves" + (": " + "; ".join(warn) if warn else ""))
+    if st.get("available"):
+        print(f"  pulse    ts={st['ts']} age={st['age_s']}s exit={st['exit']} anomalies={st['anomalies']}")
+        for a in st["anomaly_names"]:
+            print(f"  anomaly  {a}")
+        print(f"  ram      free={st['ram']['mem_free_pct']}% swap={st['ram']['swap_used_mb']}MB")
+        print(f"  heavy    busy={st['heavy_slot']['busy']} jobs={len(st['heavy_slot']['jobs'])}")
+        b = st["operator_budget"]
+        print(f"  operator wakes={b['count']}/{b['max']} tokens={b['tokens']}/{b['max_tokens']} over={b['over']}")
+    gw = out["gateway_watch"]
+    print(f"  gateway  " + (f"failures={gw['consecutive_failures']} alerted={gw['alerted']} "
+                            f"last_check_age={gw['last_check_age_s']}s" if gw.get("available") else "no state"))
+    print(f"  hold     builds={out['build_hold']['held']}")
+    print(f"  hosting  {out['hosting']}")
+    print(f"  mode     {out['mode']}")
+    for r in rows or []:
+        print(f"  backup   {r['connector']}: {','.join(r['verdict'])}")
+    print(f"  night    queue={out['night_queue'] if out['night_queue'] is not None else 'unread'}")
+    for k, v in out["budgets"].items():
+        print(f"  budget   {k}={v['value']} (bounds {v['min']}..{v['max']})")
+    return 0
+
+
+def cmd_restore_report(args, as_json):
+    rows = restore_rows()
+    if rows is None:
+        ledger("restore-report", "SKIP", reason="no backup state dir")
+        say("SKIP", "no backup state (alta-backup not installed or never ran)", None, as_json)
+        return 0
+    bad = [r for r in rows if r["verdict"] != ["ok"]]
+    marker = "WARN" if bad or not rows else "OK"
+    ledger("restore-report", marker, connectors=[(r["connector"], r["verdict"]) for r in rows])
+    if as_json:
+        say(marker, f"{len(rows)} connectors, {len(bad)} need attention", {"connectors": rows}, True)
+        return 0
+    print(f"{marker} restore report: {len(rows)} connectors, {len(bad)} need attention")
+    for r in rows:
+        def f(j):
+            x = r[j]
+            return f"{j}={'never' if x['ended'] is None else ('ok' if x['ok'] else 'FAILED')}" + \
+                   (f"/{x['age_s'] // 3600}h" if x["age_s"] is not None else "")
+        print(f"  {r['connector']}: {f('backup')} {f('verify')} {f('restore-test')} -> {','.join(r['verdict'])}")
+    return 0
+
+
+def plan(st, cards, rows, c, today):
+    """Pure: the night proposal from readings. Returns a dict with card text; schedules nothing."""
+    q = night_queue(cards, c)
+    free = st.get("ram", {}).get("mem_free_pct") if st.get("available") else None
+    budget_over = bool(st.get("operator_budget", {}).get("over")) if st.get("available") else False
+    slots = c["night_max_slots"]
+    if free is None:
+        slots = 0                                  # fail closed, same as the dispatcher
+    elif free < c["ram_floor_pct"]:
+        slots = min(slots, 1)
+    restore_due = any(r["verdict"] != ["ok"] and any(v.startswith("restore-test") for v in r["verdict"])
+                      for r in rows or [])
+    hold, run = [], []
+    for card in q:
+        if not is_heavy(card, c):
+            run.append((card, None))
+        elif free is None or free < c["ram_floor_pct"]:
+            hold.append((card, "heavy card with low or unknown free RAM"))
+        elif st.get("heavy_slot", {}).get("busy"):
+            hold.append((card, "heavy slot busy"))
+        else:
+            run.append((card, f"heavy: run outside the backup window {c['backup_window']}"))
+    picked = run[:slots]
+    lines = [f"Night plan {today} (proposal by Guardian (core); nothing is scheduled by this card).",
+             f"Readings: free RAM {free}%, heavy slot {'busy' if st.get('heavy_slot', {}).get('busy') else 'free'}, "
+             f"Operator budget {'OVER' if budget_over else 'ok'}, queue {len(q)} eligible todo cards, "
+             f"proposed slots {slots}.", "", "Proposed order (the dispatcher still decides, within its own limits):"]
+    lines += [f"{i + 1}. {cd.get('id')} [{cd.get('priority') or 'normal'}] {str(cd.get('title') or '')[:90]}"
+              + (f" ({w})" if w else "") for i, (cd, w) in enumerate(picked)] or ["(none)"]
+    lines += ["", "Proposed deferrals (comment only; no card is moved):"]
+    lines += [f"- {cd.get('id')} {str(cd.get('title') or '')[:90]}: {w}" for cd, w in hold] or ["(none)"]
+    if restore_due:
+        lines += ["", "Restore test needs attention: see `guardian-act restore-report`."]
+    if budget_over:
+        lines += ["", "Operator over its activity budget: main holds incidents (pulse.py); a budget change, if any, "
+                      "is a separate `guardian-act set-budget` within its coded bounds."]
+    return {"title": f"Night plan {today} (proposal)", "priority": "normal",
+            "labels": ["module:agent-guardian", "src:guardian", "proposal"],
+            "notes": "\n".join(lines), "picked": [cd.get("id") for cd, _ in picked],
+            "deferrals": [{"card": cd.get("id"), "why": w} for cd, w in hold], "slots": slots}
+
+
+def cmd_plan_night(args, as_json):
+    st = read_status()
+    cards = board_cards()
+    if cards is None:
+        ledger("plan-night", "FAIL", reason="workboard unreadable")
+        say("FAIL", "workboard list unreadable; no proposal", None, as_json)
+        return 1
+    today = time.strftime("%Y-%m-%d")
+    p = plan(st, cards, restore_rows(), cfg(), today)
+    path = guarded_write(os.path.join(proposals_dir(), f"night-{today}.json"),
+                         json.dumps(p, ensure_ascii=False, indent=1) + "\n")
+    ledger("plan-night", "PROPOSED", path=path, picked=p["picked"], deferrals=[d["card"] for d in p["deferrals"]],
+           slots=p["slots"])
+    if as_json:
+        say("PROPOSED", p["title"], dict(p, path=path), True)
+    else:
+        print(f"PROPOSED {p['title']} -> {path}")
+        print(f"labels: {', '.join(p['labels'])}  priority: {p['priority']}")
+        print(p["notes"])
+    return 0
+
+
+def cmd_defer(args, as_json):
+    if not args or not CARD_RE.match(args[0]):
+        ledger("defer", "REFUSE", reason="bad card id")
+        say("REFUSE", "usage: defer <card-id> <reason...>", None, as_json)
+        return 2
+    card, reason = args[0], REASON_RE.sub("", " ".join(args[1:]))[:200].strip()
+    if not reason:
+        ledger("defer", "REFUSE", card=card, reason="no reason")
+        say("REFUSE", "a reason is required", None, as_json)
+        return 2
+    rec = {"card": card, "reason": reason, "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    path = guarded_write(os.path.join(proposals_dir(), "deferrals.jsonl"), json.dumps(rec) + "\n", append=True)
+    ledger("defer", "PROPOSED", card=card, reason=reason)
+    say("PROPOSED", f"deferral of {card} recorded ({path}); comment the card with workboard_comment, no move",
+        {"card": card, "reason": reason, "path": path}, as_json)
+    return 0
+
+
+def validate_budget(key, value):
+    """(ok, int value or reason). Pure; the mutation-checked core of set-budget."""
+    if key not in BUDGETS:
+        return False, f"key not allowed: {key} (allowed: {', '.join(sorted(BUDGETS))})"
+    v = str(value).strip().lower()
+    if v in DISABLE_WORDS:
+        return False, f"disabling is refused ({key}={value})"
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", v):
+        return False, f"not a positive integer: {value}"
+    n = int(v)
+    lo, hi, _ = BUDGETS[key]
+    if n < lo or n > hi:
+        return False, f"out of bounds: {key}={n} (allowed {lo}..{hi})"
+    return True, n
+
+
+def cmd_set_budget(args, as_json):
+    if len(args) != 2:
+        ledger("set-budget", "REFUSE", reason="usage")
+        say("REFUSE", "usage: set-budget <key> <value>", None, as_json)
+        return 2
+    key, raw = args
+    ok, res = validate_budget(key, raw)
+    if not ok:
+        ledger("set-budget", "REFUSE", key=key[:80], value=str(raw)[:40], reason=res)
+        say("REFUSE", res, None, as_json)
+        return 2
+    if os.path.exists(CONFIG_PATH):
+        conf = load_json(CONFIG_PATH)
+        if not isinstance(conf, dict):
+            ledger("set-budget", "FAIL", key=key, reason="config unreadable")
+            say("FAIL", f"{CONFIG_PATH} does not parse; not touched", None, as_json)
+            return 1
+    else:
+        conf = {}
+    sect, name = key.split(".", 1)
+    old = get_path(conf, key)
+    if isinstance(old, bool) or not isinstance(old, int):
+        why = "unset: owner decision" if old is None else "current value is not an integer: owner decision"
+        ledger("set-budget", "FAIL", key=key, old=old, value=res, reason=why)
+        say("FAIL", f"{key} {why} (guardian-act only changes a value the owner set; not touched)", None, as_json)
+        return 1
+    if old == res:
+        ledger("set-budget", "SKIP", key=key, old=old, new=res)
+        say("SKIP", f"{key} already {res}", {"key": key, "value": res}, as_json)
+        return 0
+    if not isinstance(conf.get(sect), dict):
+        conf[sect] = {}
+    conf[sect][name] = res
+    guarded_write(CONFIG_PATH, json.dumps(conf, ensure_ascii=False, indent=2) + "\n")
+    marker = "RAISED" if res > old else "DONE"
+    ledger("set-budget", marker, key=key, old=old, new=res, bounds=list(BUDGETS[key][:2]))
+    say(marker, f"{key}: {old} -> {res} (bounds {BUDGETS[key][0]}..{BUDGETS[key][1]}; pulse.py reads it next pulse)",
+        {"key": key, "old": old, "new": res}, as_json)
+    return 0
+
+
+def cmd_check(args, as_json):
+    fails, warns = [], []
+    st = read_status()
+    if not st.get("available"):
+        fails.append("status.json missing or unreadable (pulse.py not running?)")
+    elif st["stale"]:
+        fails.append(f"status.json stale: {st['age_s']} s > {DEFAULTS['status_stale_min']} min")
+    if os.path.exists(CONFIG_PATH) and not isinstance(load_json(CONFIG_PATH), dict):
+        fails.append(f"{CONFIG_PATH} does not parse")
+    for k, (lo, hi, _) in BUDGETS.items():
+        if not (isinstance(lo, int) and isinstance(hi, int) and 0 < lo < hi):
+            fails.append(f"bad bounds for {k}")
+        cur = get_path(load_json(CONFIG_PATH) or {}, k)
+        if cur is not None and not (isinstance(cur, int) and lo <= cur <= hi):
+            warns.append(f"{k}={cur} is outside the Guardian bounds {lo}..{hi} (set by hand?)")
+    try:
+        os.makedirs(gdir(), exist_ok=True)
+    except OSError as e:
+        fails.append(f"state dir: {e.__class__.__name__}")
+    if restore_rows() is None:
+        warns.append("no backup state dir (restore-report will SKIP)")
+    marker = "FAIL" if fails else ("WARN" if warns else "OK")
+    say(marker, "; ".join(fails + warns) or "guardian-act ready (status.json fresh, config parses, bounds sane)",
+        None, as_json)
+    return 1 if fails else 0
+
+
+# ---------- selftest ----------
+def selftest():
+    global LIFE, CONFIG_PATH, BACKUP_STATE
+    import io, contextlib
+    n = [0, 0]
+
+    def expect(name, got, want):
+        n[0] += 1
+        if got != want:
+            n[1] += 1
+            print(f"FAIL {name}: got {got!r}, want {want!r}")
+
+    saved = (LIFE, CONFIG_PATH, BACKUP_STATE)
+    with tempfile.TemporaryDirectory() as td:
+        LIFE = os.path.join(td, "life")
+        CONFIG_PATH = os.path.join(td, "cfg", "lifecycle.json")
+        BACKUP_STATE = os.path.join(td, "backup")
+        os.makedirs(LIFE)
+        def call(f, *a):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = f(*a)
+            return rc, buf.getvalue()
+
+        def lines():
+            try:
+                return [json.loads(x) for x in open(ledger_path())]
+            except OSError:
+                return []
+
+        # bounds: every key, edges in and out, disabling words, unknown keys
+        for k, (lo, hi, _) in BUDGETS.items():
+            expect(f"{k} min ok", validate_budget(k, str(lo)), (True, lo))
+            expect(f"{k} max ok", validate_budget(k, str(hi)), (True, hi))
+            expect(f"{k} below min", validate_budget(k, str(lo - 1))[0], False)
+            expect(f"{k} above max", validate_budget(k, str(hi + 1))[0], False)
+            for w in ("0", "off", "null", "none", "-1", "false", "disable", "", "1e9", "12.5", "0x10", " 0 "):
+                expect(f"{k} refuses {w!r}", validate_budget(k, w)[0], False)
+        for k in ("operator.enabled", "pulse.expected_hostname", "task_board.max_night", "guardian.max",
+                  "operator", "operator.max_wakes_24h.x", "../pulse.py", "operator.MAX_WAKES_24H"):
+            expect(f"unknown key {k} refused", validate_budget(k, "10")[0], False)
+        expect("bounds not configurable", "BUDGETS" in json.dumps(DEFAULTS), False)
+        # Pinned bounds: changing a bound needs this line changed too (a deliberate second edit the Reviewer sees).
+        expect("bounds pinned", {k: v[:2] for k, v in BUDGETS.items()},
+               {"operator.max_wakes_24h": (4, 24), "operator.max_tokens_24h": (50_000, 2_000_000)})
+        for k in BUDGETS:
+            for w in ("off", "0", "null", "disabled"):
+                expect(f"{k} {w} named as disabling", "disabling" in validate_budget(k, w)[1], True)
+
+        # set-budget end to end: preserves other keys, atomic write, ledger old/new
+        os.makedirs(os.path.dirname(CONFIG_PATH))
+        json.dump({"pulse": {"expected_hostname": "h"}, "operator": {"owner_wait_label": "x"}}, open(CONFIG_PATH, "w"))
+        # unset key: owner decision, never created
+        for k in BUDGETS:
+            before = open(CONFIG_PATH).read()
+            rc, out = call(cmd_set_budget, [k, str(BUDGETS[k][0])], False)
+            expect(f"unset {k} FAIL", (rc, out.split()[0], "unset: owner decision" in out, open(CONFIG_PATH).read()),
+                   (1, "FAIL", True, before))
+            expect(f"unset {k} ledger", (lines()[-1]["marker"], lines()[-1]["reason"]), ("FAIL", "unset: owner decision"))
+        json.dump({"pulse": {"expected_hostname": "h"},
+                   "operator": {"owner_wait_label": "x", "max_wakes_24h": None, "max_tokens_24h": "100000"}},
+                  open(CONFIG_PATH, "w"))
+        rc, _ = call(cmd_set_budget, ["operator.max_wakes_24h", "8"], False)
+        expect("null value is unset", (rc, lines()[-1]["reason"]), (1, "unset: owner decision"))
+        rc, _ = call(cmd_set_budget, ["operator.max_tokens_24h", "200000"], False)
+        expect("non-integer current value FAIL", (rc, json.load(open(CONFIG_PATH))["operator"]["max_tokens_24h"]),
+               (1, "100000"))
+        json.dump({"pulse": {"expected_hostname": "h"},
+                   "operator": {"owner_wait_label": "x", "max_wakes_24h": 12, "max_tokens_24h": True}},
+                  open(CONFIG_PATH, "w"))
+        rc, _ = call(cmd_set_budget, ["operator.max_tokens_24h", "200000"], False)
+        expect("boolean current value FAIL", rc, 1)
+        # lower = DONE, raise = RAISED
+        n0 = len(lines())
+        rc, out = call(cmd_set_budget, ["operator.max_wakes_24h", "8"], False)
+        conf = json.load(open(CONFIG_PATH))
+        expect("lower = DONE", (rc, out.split()[0]), (0, "DONE"))
+        expect("set-budget wrote", conf["operator"]["max_wakes_24h"], 8)
+        expect("other keys kept", (conf["pulse"], conf["operator"]["owner_wait_label"]), ({"expected_hostname": "h"}, "x"))
+        expect("ledger line on set", (len(lines()) - n0, lines()[-1]["verb"], lines()[-1]["old"], lines()[-1]["new"],
+                                      lines()[-1]["marker"]), (1, "set-budget", 12, 8, "DONE"))
+        rc, out = call(cmd_set_budget, ["operator.max_wakes_24h", "10"], False)
+        expect("raise = RAISED", (rc, out.split()[0], lines()[-1]["marker"], lines()[-1]["old"], lines()[-1]["new"]),
+               (0, "RAISED", "RAISED", 8, 10))
+        rc, out = call(cmd_set_budget, ["operator.max_wakes_24h", "8"], False)
+        expect("lower again = DONE", (rc, out.split()[0]), (0, "DONE"))
+        rc, _ = call(cmd_set_budget, ["operator.max_wakes_24h", "999"], False)
+        expect("out of bounds refused rc", rc, 2)
+        expect("out of bounds not written", json.load(open(CONFIG_PATH))["operator"]["max_wakes_24h"], 8)
+        expect("ledger line on refusal", lines()[-1]["marker"], "REFUSE")
+        rc, _ = call(cmd_set_budget, ["operator.max_wakes_24h", "0"], False)
+        expect("disable refused", (rc, json.load(open(CONFIG_PATH))["operator"]["max_wakes_24h"]), (2, 8))
+        rc, _ = call(cmd_set_budget, ["pulse.expected_hostname", "evil"], False)
+        expect("unknown key refused", (rc, json.load(open(CONFIG_PATH))["pulse"]["expected_hostname"]), (2, "h"))
+        rc, _ = call(cmd_set_budget, ["operator.max_wakes_24h", "8"], False)
+        expect("same value skip", (rc, lines()[-1]["marker"]), (0, "SKIP"))
+        open(CONFIG_PATH, "w").write("{broken")
+        rc, _ = call(cmd_set_budget, ["operator.max_tokens_24h", "100000"], False)
+        expect("broken config untouched", (rc, open(CONFIG_PATH).read()), (1, "{broken"))
+        json.dump({}, open(CONFIG_PATH, "w"))
+
+        # no write path to controls
+        for bad in (os.path.join(td, "pulse.py"), os.path.join(HOME, "Library/LaunchAgents/ai.x.plist"),
+                    os.path.join(LIFE, "holds", "builds.json"), os.path.join(LIFE, "status.json"),
+                    os.path.join(LIFE, "gateway-watch.json"), os.path.join(LIFE, "seen.json"),
+                    os.path.join(td, "elsewhere.json"), os.path.join(proposals_dir(), "..", "..", "status.json")):
+            try:
+                guarded_write(bad, "x")
+                expect(f"write refused {os.path.basename(bad)}", "written", "refused")
+            except PermissionError:
+                expect(f"write refused {os.path.basename(bad)}", "refused", "refused")
+        # environment variables never move the paths: load this file fresh with every candidate override set
+        import runpy
+        real_home = pwd.getpwuid(os.getuid()).pw_dir
+        want = {"HOME": real_home, "LIFE": os.path.join(real_home, ".local/share/lifecycle"),
+                "CONFIG_PATH": os.path.join(real_home, ".config/alta/lifecycle.json"),
+                "BACKUP_STATE": os.path.join(real_home, ".local/share/backup")}
+        trap = os.path.join(td, "env-trap")
+        over = {"ALTA_LIFECYCLE_DIR": trap, "ALTA_LIFECYCLE_CONFIG": os.path.join(trap, "c.json"),
+                "ALTA_BACKUP_STATE": trap, "HOME": trap, "XDG_CONFIG_HOME": trap, "XDG_DATA_HOME": trap}
+        saved_env = {k: os.environ.get(k) for k in over}
+        os.environ.update(over)
+        try:
+            g = runpy.run_path(os.path.realpath(__file__), run_name="guardian_act_env_probe")
+        finally:
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        expect("env overrides ignored", {k: g[k] for k in want}, want)
+        body = open(os.path.realpath(__file__)).read().split("def selftest", 1)[0]
+        expect("no env read for paths", re.findall(r"environ(?:\.get)?\s*[\[(]\s*['\"](?!PATH)[A-Z_]+", body), [])
+        expect("no expanduser / getenv", ("expanduser" in body, "getenv" in body), (False, False))
+        # the one subprocess gets PATH and HOME only, never the inherited environment
+        seen = {}
+        real_run = subprocess.run
+        os.environ["GUARDIAN_LEAK_PROBE"] = "leak"
+        try:
+            subprocess.run = lambda cmd, **kw: (seen.update(kw), type("R", (), {"returncode": 0, "stdout": "{}"})())[1]
+            run_ro(("openclaw", "workboard", "list", "--json"))
+        finally:
+            subprocess.run = real_run
+            os.environ.pop("GUARDIAN_LEAK_PROBE", None)
+        expect("subprocess env minimal", sorted((seen.get("env") or {"<inherited>": 1}).keys()), ["HOME", "PATH"])
+        expect("subprocess env HOME fixed", (seen.get("env") or {}).get("HOME"), pwd.getpwuid(os.getuid()).pw_dir)
+        for cmd in (("launchctl", "kickstart", "x"), ("openclaw", "workboard", "move", "x", "done"),
+                    ("openclaw", "automations", "edit"), ("kill", "-STOP", "1"), ("/bin/sh", "-c", "true")):
+            try:
+                run_ro(cmd)
+                expect(f"cmd refused {cmd[0]}", "ran", "refused")
+            except PermissionError:
+                expect(f"cmd refused {cmd[0]}", "refused", "refused")
+        src = open(os.path.realpath(__file__)).read()
+        body = src.split("def selftest", 1)[0]
+        for tok in ("os.kill", "signal.", "launchctl\"", "os.remove", "shutil", "os.system", "Popen", "os.unlink"):
+            expect(f"no {tok} outside selftest", tok in body, False)
+        expect("one subprocess call site", body.count("subprocess.run("), 1)
+        expect("write sites only in guarded_write", re.findall(r"open\([^)]*['\"][aw]['\"]", body),
+               ['open(rp, "a"', 'open(fd, "w"'])
+
+        # readings and plan (pure)
+        now = int(time.time())
+        json.dump({"ts": "t", "ts_s": now, "exit": 0, "vitals": {"mem_free_pct": 45, "swap_used_mb": 1, "heavy": []},
+                   "escalation": {"target": "operator", "budget": {"count": 13, "max": 12, "over": True}},
+                   "anomalies": ["a"]}, open(os.path.join(LIFE, "status.json"), "w"))
+        st = read_status()
+        expect("status fresh", (st["stale"], st["operator_budget"]["over"], st["heavy_slot"]["busy"]), (False, True, False))
+        expect("anomaly names listed", st["anomaly_names"], ["a"])
+        os.makedirs(os.path.join(BACKUP_STATE, "state"))
+        old = time.strftime("%Y-%m-%dT%H:%M:%S+07:00", time.localtime(now - 20 * 86400))
+        new = time.strftime("%Y-%m-%dT%H:%M:%S+07:00", time.localtime(now - 3600))
+        json.dump({"backup": {"ended": new, "ok": True}, "restore-test": {"ended": old, "ok": True}},
+                  open(os.path.join(BACKUP_STATE, "state", "disk.json"), "w"))
+        json.dump({"backup": {"ended": new, "ok": True}}, open(os.path.join(BACKUP_STATE, "state", "cloud.json"), "w"))
+        json.dump({"nightly": "x"}, open(os.path.join(BACKUP_STATE, "state", "_schedule.json"), "w"))
+        rows = {r["connector"]: r["verdict"] for r in restore_rows()}
+        expect("restore verdicts", rows, {"cloud": ["restore-test-never"], "disk": ["restore-test-stale"]})
+        cards = [{"id": "c-urgent", "status": "todo", "priority": "urgent", "title": "fix docs"},
+                 {"id": "c-heavy", "status": "todo", "priority": "high", "title": "WhisperX transcription batch"},
+                 {"id": "c-wait", "status": "todo", "priority": "urgent", "title": "x", "labels": ["wait:owner"]},
+                 {"id": "c-priv", "status": "todo", "priority": "urgent", "title": "x", "labels": ["private"]},
+                 {"id": "c-done", "status": "done", "priority": "urgent", "title": "x"},
+                 {"id": "c-low", "status": "todo", "priority": "low", "title": "tidy"}]
+        c = dict(DEFAULTS)
+        p = plan(st, cards, restore_rows(), c, "2026-01-01")
+        expect("night queue filter+order", [x["id"] for x in night_queue(cards, c)], ["c-urgent", "c-heavy", "c-low"])
+        expect("plan picks", p["picked"], ["c-urgent", "c-heavy", "c-low"])
+        expect("plan labels", p["labels"], ["module:agent-guardian", "src:guardian", "proposal"])
+        expect("plan mentions restore + budget", ("restore-report" in p["notes"], "OVER" in p["notes"]), (True, True))
+        st_low = dict(st, ram={"mem_free_pct": 10})
+        p2 = plan(st_low, cards, [], c, "2026-01-01")
+        expect("low RAM: heavy deferred, 1 slot", (p2["slots"], [d["card"] for d in p2["deferrals"]], p2["picked"]),
+               (1, ["c-heavy"], ["c-urgent"]))
+        p3 = plan({"available": False}, cards, [], c, "2026-01-01")
+        expect("no status: fail closed", p3["slots"], 0)
+
+        # defer: record only, ledger line, bad id refused
+        rc, _ = call(cmd_defer, ["c-heavy", "low", "RAM;", "rm -rf"], False)
+        rec = json.loads(open(os.path.join(proposals_dir(), "deferrals.jsonl")).read().splitlines()[-1])
+        expect("defer recorded", (rc, rec["card"], ";" in rec["reason"]), (0, "c-heavy", False))
+        expect("defer ledger", lines()[-1]["verb"], "defer")
+        rc, _ = call(cmd_defer, ["../x", "r"], False)
+        expect("defer bad id", rc, 2)
+
+        # status: ledgered only when the warning set changes (polled every 10 min by the over-budget trigger)
+        saved_bs = BACKUP_STATE
+        BACKUP_STATE = os.path.join(td, "no-backup")
+        clean = {"ts": "t", "ts_s": now, "exit": 0, "vitals": {"mem_free_pct": 45, "swap_used_mb": 1, "heavy": []},
+                 "escalation": {"target": "operator", "budget": {"count": 2, "max": 12, "over": False}}}
+        sp = os.path.join(LIFE, "status.json")
+
+        def poll(budget_over=False, backup=None, ts_s=None):
+            global BACKUP_STATE
+            s = json.loads(json.dumps(clean))
+            s["ts_s"] = now if ts_s is None else ts_s
+            s["escalation"]["budget"].update(count=13 if budget_over else 2, over=budget_over)
+            json.dump(s, open(sp, "w"))
+            BACKUP_STATE = backup or os.path.join(td, "no-backup")
+            k = len(lines())
+            rc, out = call(cmd_status, ["--no-board"], False)
+            return rc, out.split()[0], [(x["verb"], x["marker"], x["warnings"]) for x in lines()[k:]]
+
+        persist = os.path.join(td, "backup-persist")
+        os.makedirs(os.path.join(persist, "state"))
+        json.dump({"backup": {"ended": new, "ok": True}}, open(os.path.join(persist, "state", "r2.json"), "w"))
+        rtn = "backup r2: restore-test-never"
+        expect("clean status, empty ledger: no line", poll(), (0, "OK", []))
+        expect("first WARN set: one line", poll(backup=persist)[1:], ("WARN", [("status", "WARN", [rtn])]))
+        expect("persistent WARN, poll 2: no line", poll(backup=persist)[1:], ("WARN", []))
+        expect("persistent WARN, poll 3: no line", poll(backup=persist)[1:], ("WARN", []))
+        expect("changed set: one line", poll(True, persist)[1:],
+               ("WARN", [("status", "WARN", ["operator over budget", rtn])]))
+        expect("changed set unchanged: no line", poll(True, persist)[1:], ("WARN", []))
+        expect("back to clean: one OK line", poll()[1:], ("OK", [("status", "OK", [])]))
+        expect("clean again: no line", poll()[1:], ("OK", []))
+        # a stale status.json carries its age, which changes every poll: same warning, logged once
+        st1 = poll(ts_s=now - 3 * 3600)
+        st2 = poll(ts_s=now - 3 * 3600 - 600)
+        expect("stale age change: one line", (len(st1[2]), st2[2]), (1, []))
+        expect("warning_set drops the age", warning_set(["status.json stale (10 s)"]) ==
+               warning_set(["status.json stale (99 s)"]), True)
+        poll()
+        # the last status line is read from the ledger tail only
+        ledger("defer", "DONE", pad="x" * 300)
+        expect("tail read sees last status", last_status_warnings(), [])
+        ledger("status", "WARN", warnings=[rtn])
+        ledger("defer", "DONE", pad="x" * 300)
+        expect("tail read finds status behind other verbs", last_status_warnings(), [rtn])
+        expect("status beyond the tail is not read", last_status_warnings(tail_bytes=200), [])
+        poll()
+        BACKUP_STATE = saved_bs
+        json.dump({"ts": "t", "ts_s": now, "exit": 0, "vitals": {"mem_free_pct": 45, "swap_used_mb": 1, "heavy": []},
+                   "escalation": {"target": "operator", "budget": {"count": 13, "max": 12, "over": True}},
+                   "anomalies": ["a"]}, open(os.path.join(LIFE, "status.json"), "w"))
+
+        # status (WARN) / restore-report write a ledger line each; check writes none
+        n0 = len(lines())
+        call(cmd_status, ["--no-board"], True)
+        call(cmd_restore_report, [], True)
+        expect("ledger per action", [x["verb"] for x in lines()[n0:]], ["status", "restore-report"])
+        rc, out = call(cmd_check, [], False)
+        expect("check ok on fresh status", (rc, out.split()[0]), (0, "OK"))
+        expect("check writes no ledger", len(lines()) - n0, 2)
+        json.dump({"ts_s": now - 3 * 3600}, open(os.path.join(LIFE, "status.json"), "w"))
+        rc, out = call(cmd_check, [], False)
+        expect("check FAIL on stale status", (rc, out.split()[0]), (1, "FAIL"))
+        expect("every ledger line is JSON with verb+marker", all("verb" in x and "marker" in x for x in lines()), True)
+    LIFE, CONFIG_PATH, BACKUP_STATE = saved
+    print(f"{'OK' if not n[1] else 'FAIL'} selftest: {n[0] - n[1]}/{n[0]} passed")
+    return 1 if n[1] else 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0 if argv else 2
+    verb, rest = argv[0], argv[1:]
+    as_json = "--json" in rest
+    rest = [a for a in rest if a != "--json"]
+    if verb not in VERBS:
+        try:
+            ledger(verb[:40], "REFUSE", reason="unknown verb")
+        except Exception:
+            pass
+        say("REFUSE", f"unknown verb {verb!r} (verbs: {', '.join(sorted(VERBS))})", None, as_json)
+        return 2
+    if verb == "selftest":
+        return selftest()
+    fn = {"status": cmd_status, "restore-report": cmd_restore_report, "check": cmd_check, "plan-night": cmd_plan_night,
+          "defer": cmd_defer, "set-budget": cmd_set_budget}[verb]
+    try:
+        return fn(rest, as_json)
+    except PermissionError as e:
+        say("REFUSE", str(e), None, as_json)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,859 @@
+{
+ "schema": "alta.catalogue/1",
+ "generated_at": "2026-11-27T20:11:15+07:00",
+ "modules": [
+  {
+   "id": "agent-architect",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": null,
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.agent-architect"
+   }
+  },
+  {
+   "id": "agent-guardian",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "agent",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/agent-guardian.md",
+   "requires": {},
+   "bins": [
+    "guardian-act"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.agent-guardian"
+   }
+  },
+  {
+   "id": "agent-health",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "agent",
+   "promote_to": "alta-system/agents/health",
+   "playbook": null,
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.agent-health"
+   }
+  },
+  {
+   "id": "agent-librarian",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": "alta-system/agents/librarian",
+   "playbook": "modules/alta-library.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.agent-librarian"
+   }
+  },
+  {
+   "id": "agent-memory",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "agent",
+   "promote_to": "alta-system/engine",
+   "playbook": null,
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.agent-memory"
+   }
+  },
+  {
+   "id": "agent-operator",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "agent",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/agent-operator.md",
+   "requires": {},
+   "bins": [
+    "operator-act"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.agent-operator"
+   }
+  },
+  {
+   "id": "agent-personal-development",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "agent",
+   "promote_to": "alta-system/agents/personal-development",
+   "playbook": null,
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.agent-personal-development"
+   }
+  },
+  {
+   "id": "agent-repos",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/agent-repos.md",
+   "requires": {
+    "modules": [
+     "os-core"
+    ],
+    "bins": [
+     "git"
+    ],
+    "paths": [
+     {
+      "name": "~/.config/alta/privacy-keywords.txt",
+      "how": "create it, one ERE per line (local, never committed); while missing every agent commit is blocked"
+     }
+    ]
+   },
+   "bins": [
+    "agent-sync.sh",
+    "agent-check.sh",
+    "agent-precommit.sh",
+    "agent-prepush-test.sh"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.agent-repos"
+   }
+  },
+  {
+   "id": "agent-reviewer",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "agent",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/agent-reviewer.md",
+   "requires": {},
+   "bins": [
+    "reviewer-daily.sh",
+    "reviewer-act"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.agent-reviewer"
+   }
+  },
+  {
+   "id": "agent-video-editor",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "agent",
+   "promote_to": "alta-system/agents/video-editor",
+   "playbook": "modules/video-editor.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.agent-video-editor"
+   }
+  },
+  {
+   "id": "agent-viewer",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/agent-viewer.md",
+   "requires": {},
+   "bins": [
+    "agent-viewer.py"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.agent-viewer"
+   }
+  },
+  {
+   "id": "alta-app-android",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": "altasystem-ai/alta-app-android (component)",
+   "playbook": "modules/alta-app-android.md",
+   "requires": {},
+   "bins": [
+    "alta-app-android-check.sh"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.alta-app-android"
+   }
+  },
+  {
+   "id": "alta-hook",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": null,
+   "playbook": "modules/alta-hook.md",
+   "requires": {},
+   "bins": [
+    "alta-hook"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.alta-hook"
+   }
+  },
+  {
+   "id": "alta-library",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": "alta-system/tools/library",
+   "playbook": "modules/alta-library.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.alta-library"
+   }
+  },
+  {
+   "id": "alta-lock",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": null,
+   "playbook": "modules/alta-lock.md",
+   "requires": {},
+   "bins": [
+    "alta-lock"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.alta-lock"
+   }
+  },
+  {
+   "id": "alta-protocol",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": "altasystem-ai/alta-protocol (component)",
+   "playbook": "modules/alta-protocol.md",
+   "requires": {
+    "bins": [
+     "git"
+    ],
+    "paths": [
+     {
+      "name": "~/.local/share/alta-protocol/repo",
+      "how": "clone the alta-protocol worker repo there (playbook alta-protocol.md)"
+     },
+     {
+      "name": "~/.config/alta/alta-protocol.yaml",
+      "how": "write the machine-local config (local_model, max_parallel_jobs)"
+     }
+    ],
+    "min_ram_gb": 16
+   },
+   "bins": [
+    "alta-protocol"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.alta-protocol"
+   }
+  },
+  {
+   "id": "architect-os",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "agent",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/architect-os.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.architect-os"
+   }
+  },
+  {
+   "id": "backup",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/backup.md",
+   "requires": {
+    "modules": [
+     "os-core"
+    ],
+    "bins": [
+     {
+      "name": "restic",
+      "how": "brew install restic"
+     }
+    ],
+    "secrets": [
+     "keychain:alta-backup-restic"
+    ],
+    "devices": [
+     "external disk"
+    ],
+    "accounts": [
+     "cloudflare-r2"
+    ]
+   },
+   "bins": [
+    "alta-backup"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.backup"
+   }
+  },
+  {
+   "id": "bootstrap",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "none yet (client install path; module page written when the engine ships it)",
+   "requires": {},
+   "bins": [
+    "alta-bootstrap"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.bootstrap"
+   }
+  },
+  {
+   "id": "briefing",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": "altasystem-ai/alta-module-briefing",
+   "playbook": "modules/briefing.md",
+   "requires": {
+    "modules": [
+     "remarkable",
+     "sunrise",
+     "alta-hook"
+    ],
+    "devices": [
+     "remarkable"
+    ],
+    "accounts": [
+     "google-calendar",
+     "gmail"
+    ],
+    "bins": [
+     {
+      "name": "rmapi",
+      "how": "install rmapi into ~/.local/bin and pair it (playbook remarkable.md)"
+     },
+     "claude"
+    ]
+   },
+   "bins": [
+    "briefing-collect.sh",
+    "bedtime-collect.sh",
+    "briefing-render.sh",
+    "briefing-annot-watch.sh",
+    "ai-news.py"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.briefing"
+   }
+  },
+  {
+   "id": "data-collection-sort",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/data-collection.md",
+   "requires": {
+    "paths": [
+     {
+      "name": "~/alta_system/data_collection/_inbox",
+      "how": "create the data_collection tree and point Syncthing at _inbox/<kind> (playbook data-collection.md)"
+     }
+    ],
+    "devices": [
+     "android phone with Syncthing"
+    ]
+   },
+   "bins": [
+    "sort-data-collection.sh"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.data-collection-sort"
+   }
+  },
+  {
+   "id": "decision-cache",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": null,
+   "playbook": "modules/decision-cache.md",
+   "requires": {},
+   "bins": [
+    "decision-cache.py"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.decision-cache"
+   }
+  },
+  {
+   "id": "dji-ingest",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "workflow",
+   "promote_to": null,
+   "playbook": "modules/dji-ingest.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.dji-ingest"
+   }
+  },
+  {
+   "id": "engine-flip",
+   "layer": "owner",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": null,
+   "playbook": "none (internal migration tool, not deployed to clients)",
+   "requires": {},
+   "bins": [
+    "alta-engine-flip",
+    "alta-engine-stage"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.engine-flip"
+   }
+  },
+  {
+   "id": "events",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/events.md",
+   "requires": {
+    "bins": [
+     {
+      "name": "/opt/homebrew/bin/python3",
+      "how": "Python >= 3.11 (tomllib)"
+     },
+     "openclaw"
+    ]
+   },
+   "bins": [
+    "alta-event"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.events"
+   }
+  },
+  {
+   "id": "galaxy",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/galaxy.md",
+   "requires": {
+    "bins": [
+     "python3",
+     "ruby"
+    ]
+   },
+   "bins": [
+    "alta-map"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.galaxy"
+   }
+  },
+  {
+   "id": "galaxy-live",
+   "layer": "owner",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": null,
+   "playbook": "modules/galaxy.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.galaxy-live"
+   }
+  },
+  {
+   "id": "gbrain-local",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/gbrain-local.md",
+   "requires": {},
+   "bins": [
+    "gbrain-local-ollama-serve.sh",
+    "gbrain-local-check.sh",
+    "gbrain-local-pull.sh",
+    "gbrain-local-defer.sh",
+    "gbrain-serve-reaper.sh",
+    "gbrain-mcp-check.sh"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.gbrain-local"
+   }
+  },
+  {
+   "id": "gbrain-sync",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/obsidian.md",
+   "requires": {},
+   "bins": [
+    "gbrain-obsidian-sync.sh",
+    "gbrain-archive-run.sh"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.gbrain-sync"
+   }
+  },
+  {
+   "id": "health-watch",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": "alta-system/packages/health-watch",
+   "playbook": "modules/health-watch.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.health-watch"
+   }
+  },
+  {
+   "id": "inventory",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "README.md",
+   "requires": {},
+   "bins": [
+    "alta-inventory.sh"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.inventory"
+   }
+  },
+  {
+   "id": "journal-title",
+   "layer": "owner",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": null,
+   "playbook": "modules/briefing.md",
+   "requires": {},
+   "bins": [
+    "journal-title.sh"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.journal-title"
+   }
+  },
+  {
+   "id": "kindle",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": "alta-system/packages/kindle",
+   "playbook": "modules/kindle.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.kindle"
+   }
+  },
+  {
+   "id": "lifecycle",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/lifecycle.md",
+   "requires": {},
+   "bins": [
+    "pulse.py",
+    "state-watch.py"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.lifecycle"
+   }
+  },
+  {
+   "id": "local-tts",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "package",
+   "promote_to": null,
+   "playbook": "modules/local-tts.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.local-tts"
+   }
+  },
+  {
+   "id": "morning-podcast",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": "altasystem-ai/alta-module-briefing",
+   "playbook": "modules/morning-podcast.md",
+   "requires": {},
+   "bins": [
+    "podcast-episode.py"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.morning-podcast"
+   }
+  },
+  {
+   "id": "people-digest",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": "alta-system/tools/network-digest",
+   "playbook": "modules/network-upkeep.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.network-digest"
+   }
+  },
+  {
+   "id": "os-core",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/os-core-repo.md",
+   "requires": {
+    "bins": [
+     "git",
+     "python3",
+     "ruby"
+    ]
+   },
+   "bins": [
+    "alta-os-check",
+    "sync-skills.sh",
+    "export-automations.sh",
+    "depmap.py",
+    "guard-selftest.sh",
+    "alta-git-host",
+    "alta-relink",
+    "alta-engine-link"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.os-core"
+   }
+  },
+  {
+   "id": "passion-evening-check",
+   "layer": "owner",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": null,
+   "playbook": "modules/briefing.md",
+   "requires": {},
+   "bins": [
+    "passion-check.py",
+    "evening-check.py",
+    "evening-routine.py"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.passion-evening-check"
+   }
+  },
+  {
+   "id": "plaud-pull",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "package",
+   "promote_to": null,
+   "playbook": "modules/plaud.md",
+   "requires": {
+    "devices": [
+     "plaud"
+    ],
+    "bins": [
+     {
+      "name": "plaud",
+      "how": "install the plaud CLI and log in (playbook plaud.md)"
+     }
+    ],
+    "secrets": [
+     "file:~/.plaud/tokens.json"
+    ],
+    "paths": [
+     "~/alta_system/data_collection"
+    ]
+   },
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.plaud-pull"
+   }
+  },
+  {
+   "id": "remarkable",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "feature",
+   "promote_to": "altasystem-ai/alta-module-remarkable",
+   "playbook": "modules/remarkable.md",
+   "requires": {},
+   "bins": [
+    "rm-watch.py",
+    "rm-pull-annotations.py",
+    "rm-redraw.py",
+    "rm-append-lines.py",
+    "rm-write-queue.py",
+    "rm-new-notebook.py",
+    "rm-send.py"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.remarkable"
+   }
+  },
+  {
+   "id": "state",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": null,
+   "requires": {},
+   "bins": [
+    "state-act"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.state"
+   }
+  },
+  {
+   "id": "sunrise",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "workflow",
+   "promote_to": null,
+   "playbook": "modules/briefing.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.sunrise"
+   }
+  },
+  {
+   "id": "supabase",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/supabase.md",
+   "requires": {
+    "modules": [
+     "bootstrap"
+    ],
+    "bins": [
+     {
+      "name": "docker",
+      "how": "alta-bootstrap apply --with supabase (brew install --cask docker-desktop)"
+     }
+    ]
+   },
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.supabase"
+   }
+  },
+  {
+   "id": "task-board",
+   "layer": "alta-engine",
+   "source": "engine",
+   "kind": "feature",
+   "promote_to": "alta-system/engine",
+   "playbook": "modules/task-board.md",
+   "requires": {},
+   "bins": [
+    "task-dispatch.py"
+   ],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.task-board"
+   }
+  },
+  {
+   "id": "whisperx",
+   "layer": "catalogue",
+   "source": "owner",
+   "kind": "package",
+   "promote_to": null,
+   "playbook": "modules/voice-transcription.md",
+   "requires": {},
+   "bins": [],
+   "src": {
+    "file": "catalogue",
+    "key": "modules.whisperx"
+   }
+  }
+ ]
+}

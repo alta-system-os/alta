@@ -1,0 +1,48 @@
+{
+  "_template": "Module improve (R-057, plan 2026-11-27-improve-loop-and-catalogue-taxonomy part A4), created by alta-bootstrap M3 (templates/automations/<module>/<slug>.json, same format as step 6), disabled, identity alta:improve:monthly (declarationKey). Agent architect: the owner's request (message 0ccca682) is the go that ARCHITECT.md section 4 needs for the Architect's own automations. Placeholders: {{home}}, {{os_repo}}, {{timezone}}, {{owner_name}}, {{owner_slug}}, {{model_architect}}, {{model_long_review_architect}}. Delivery none: the morning brief reads the board.",
+  "agentId": "architect",
+  "delivery": {
+    "channel": "last",
+    "mode": "none"
+  },
+  "description": "Module improve: monthly improve pass (1st of the month, 18:00) by the Architect (core), model {{model_long_review_architect}} with fallback {{model_architect}}. Trends, post-mortem to rule candidates (lifecycle H8) proposed to the owner, lane calibration proposals (A2), modules with the most signals to refactor or dissolve proposals. Trigger refreshes the collect and always fires. Playbook modules/improve.md.",
+  "displayName": "Architect · improve monthly",
+  "enabled": false,
+  "name": "Architect · improve monthly",
+  "payload": {
+    "fallbacks": [
+      "{{model_architect}}"
+    ],
+    "kind": "agentTurn",
+    "message": "@monthly.message.md",
+    "model": "{{model_long_review_architect}}",
+    "timeoutSeconds": 2400,
+    "toolsAllow": [
+      "read",
+      "write",
+      "edit",
+      "exec",
+      "sessions_send",
+      "workboard_list",
+      "workboard_read",
+      "workboard_create",
+      "workboard_comment",
+      "workboard_block",
+      "workboard_move"
+    ]
+  },
+  "schedule": {
+    "expr": "0 18 1 * *",
+    "kind": "cron",
+    "tz": "{{timezone}}"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "trigger": {
+    "script": "@monthly.trigger.js"
+  },
+  "wakeMode": "now"
+}

@@ -1,0 +1,43 @@
+{
+  "_proposal": "Definition to create with `openclaw automations add` (alta-bootstrap step 6 creates it disabled; main or the owner enables it once the agent passed its posture probe). The Gateway assigns the id; then scripts/sync/export-automations.sh writes automations/<id>.json and MANIFEST agent-operator.automations gets that id. trigger.script = pulse-anomaly.trigger.js and payload.message = pulse-anomaly.message.md, both with {{home}}, {{language}}, {{telegram_group}}, {{telegram_topic}} rendered.",
+  "agentId": "operator",
+  "delivery": {
+    "channel": "last",
+    "mode": "none"
+  },
+  "description": "Module agent-operator: every 5 min, trigger runs operator-act anomalies --json and fires only on a new pulse anomaly (6 h dedupe in trigger.state; anomalies about the Operator itself go to main via pulse.py). No model call when healthy. Source: <owner>-operator/automation/.",
+  "displayName": "Operator · pulse anomaly",
+  "enabled": false,
+  "name": "Operator · pulse anomaly",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@pulse-anomaly.message.md",
+    "model": "{{model_primary}}",
+    "timeoutSeconds": 600,
+    "toolsAllow": [
+      "read",
+      "exec",
+      "message",
+      "sessions_send",
+      "workboard_list",
+      "workboard_read",
+      "workboard_create",
+      "workboard_comment",
+      "workboard_block"
+    ]
+  },
+  "schedule": {
+    "everyMs": 300000,
+    "kind": "every"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "trigger": {
+    "script": "@pulse-anomaly.trigger.js"
+  },
+  "wakeMode": "now"
+}

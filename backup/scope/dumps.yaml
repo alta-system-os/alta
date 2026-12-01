@@ -1,0 +1,15 @@
+# Database pre-dumps, run before every backup. Databases are dumped, never copied as raw files.
+keep_local_days: 3          # alta-backup keeps the last 3 dump folders in ~/.local/share/backup/dumps/
+dumps:
+  - name: gbrain-postgres   # the brain: native Homebrew postgresql@N, N from pgvector's majors (@18 in rc18; decision gbrain-store = homebrew-postgres)
+    kind: local-pg_dump     # Homebrew pg_dump -Fc on 127.0.0.1:5432 as the owner's user (loopback trust: no password)
+    database: gbrain
+    host: 127.0.0.1
+    port: 5432
+    globals: true           # also pg_dumpall -g (roles)
+    docker_fallback:        # used only when no native cluster is live: a Mac not yet migrated off the Supabase stack,
+      container: supabase-db  # where gbrain (engine postgres) still shares the container's postgres database
+      user: postgres
+      database: postgres
+# kind docker-pg_dump (pg_dump inside a container: container, user, database, globals) stays for the opt-in add-on
+# supabase; that module declares its own dump when it is installed.

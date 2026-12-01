@@ -1,0 +1,273 @@
+#!/usr/bin/env -S /usr/bin/python3 -I
+"""alta-relink [plan|apply|check|selftest] [--repo PATH] [--link-dir DIR] [--approvals]   (module os-core)
+
+Re-points ~/.local/bin after scripts moved inside a repo (folder layout, R-038 point 13; R-051). The flat list keeps
+its names; only the link targets change.
+
+  links      every linked command of the repo (lib/alta_owner.py linked_files: executable agents/<id>/*,
+             scripts/<folder>/*, tools/<module>/*, views/*) gets ~/.local/bin/<name> -> <repo>/<path>:
+               RELINK  the link points into the repo (or its main checkout) at another path, e.g. the old bin/<name>
+               LINK    no entry yet (a command new to the flat list)
+               KEEP    an entry that is not a link into the repo (regular file, link elsewhere): reported, untouched
+               STALE   a link into the repo whose name no command has any more: reported, never removed
+  --approvals  exec approvals (openclaw approvals get --json) whose pattern or argPattern names an old repo path
+             (`<repo>/bin/<name>`, `<repo>/scripts/<name>`, worktree globs `.../bin/<name>`, `\\S+/scripts/depmap\\.py`)
+             are rewritten to the new path; a `bin/*` wildcard becomes agents/*/*, scripts/*/*, tools/*/*, views/*.
+             Approvals match the resolved path, so after the relink an old pattern denies (R-051).
+
+Modes: plan (default, read-only), apply (links: ln -sfn; approvals: backup to
+~/.local/share/archive/<date>/relink/approvals.before.json then `openclaw approvals set --file`), check (plan, exit 1
+on any RELINK/LINK or approval change), selftest (temp dirs, no openclaw call). --repo defaults to the main checkout of
+this code's repo (links point at the runtime checkout, never at a worktree). Never deletes a link or a file.
+"""
+import datetime, json, os, re, subprocess, sys, tempfile, uuid
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib"))
+import alta_owner  # noqa: E402
+
+HOME = os.path.expanduser("~")
+WILDCARD_DIRS = ("agents/*/*", "scripts/*/*", "tools/*/*", "views/*")
+OLD_TOPS = ("bin", "scripts")   # where a command lived before the folder layout: bin/<name>, scripts/<name>
+
+
+def main_checkout(path):
+    try:
+        c = subprocess.run(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True, timeout=10).stdout.strip()
+        return os.path.realpath(os.path.dirname(c)) if c.endswith("/.git") else os.path.realpath(path)
+    except Exception:
+        return os.path.realpath(path)
+
+
+def link_plan(repo, link_dir):
+    """[(action, name, current, target)] for every linked command and every stale link into the repo."""
+    repo = os.path.realpath(repo)
+    cmds = {}
+    for rel in alta_owner.linked_files(repo):
+        cmds.setdefault(os.path.basename(rel), os.path.join(repo, rel))
+    out = []
+    for name, target in sorted(cmds.items()):
+        l = os.path.join(link_dir, name)
+        if os.path.islink(l):
+            cur = os.readlink(l)
+            curabs = os.path.normpath(os.path.join(link_dir, cur))
+            if curabs == target or os.path.realpath(l) == target:
+                out.append(("OK", name, cur, target))
+            elif curabs.startswith(repo + os.sep):
+                out.append(("RELINK", name, cur, target))
+            else:
+                out.append(("KEEP", name, cur, target))
+        elif os.path.exists(l):
+            out.append(("KEEP", name, "regular file", target))
+        else:
+            out.append(("LINK", name, None, target))
+    if os.path.isdir(link_dir):
+        for name in sorted(os.listdir(link_dir)):
+            l = os.path.join(link_dir, name)
+            if name in cmds or not os.path.islink(l):
+                continue
+            curabs = os.path.normpath(os.path.join(link_dir, os.readlink(l)))
+            if curabs.startswith(repo + os.sep):
+                out.append(("STALE", name, os.readlink(l), None))
+    return out
+
+
+def path_map(repo):
+    """{old repo-relative path: new repo-relative path} for every linked command (bin/<name>, scripts/<name>)."""
+    m = {}
+    for rel in alta_owner.linked_files(repo):
+        n = os.path.basename(rel)
+        for top in OLD_TOPS:
+            old = f"{top}/{n}"
+            if old != rel and not os.path.exists(os.path.join(repo, old)):
+                m[old] = rel
+    return m
+
+
+def rewrite_text(s, pmap):
+    if not isinstance(s, str):
+        return s
+    for old, new in sorted(pmap.items(), key=lambda kv: -len(kv[0])):
+        s = re.sub(r"(?<![\w.-])(?<!\.local/)" + re.escape(old) + r"(?![\w-]|\.\w)", new, s)
+        eo = old.replace(".", r"\.")
+        if eo != old:
+            s = re.sub(r"(?<![\w.-])(?<!\.local/)" + re.escape(eo) + r"(?![\w-])", new.replace(".", r"\."), s)
+    return s
+
+
+def rewrite_approvals(doc, repo, pmap):
+    """New approvals file object and [(agent, before, after)] changes. `doc` is the `file` object of approvals get."""
+    doc = json.loads(json.dumps(doc))
+    changes = []
+    for aid, a in (doc.get("agents") or {}).items():
+        new_list = []
+        for e in a.get("allowlist") or []:
+            pat = e.get("pattern")
+            if isinstance(pat, str) and re.search(r"/bin/\*$", pat) and (pat.startswith(repo + "/") or "worktrees" in pat):
+                base = pat[: -len("bin/*")]
+                for i, d in enumerate(WILDCARD_DIRS):
+                    n = dict(e, pattern=base + d)
+                    if i:
+                        n["id"] = str(uuid.uuid4())
+                        for k in ("lastUsedAt", "lastUsedCommand", "lastResolvedPath"):
+                            n.pop(k, None)
+                    new_list.append(n)
+                changes.append((aid, pat, ", ".join(base + d for d in WILDCARD_DIRS)))
+                continue
+            n = dict(e)
+            n["pattern"] = rewrite_text(pat, pmap)
+            if "argPattern" in e:
+                n["argPattern"] = rewrite_text(e["argPattern"], pmap)
+            for k in ("pattern", "argPattern"):
+                if e.get(k) != n.get(k):
+                    changes.append((aid, e.get(k), n.get(k)))
+            new_list.append(n)
+        if "allowlist" in a:
+            a["allowlist"] = new_list
+    return doc, changes
+
+
+def approvals_get():
+    r = subprocess.run(["openclaw", "approvals", "get", "--json"], capture_output=True, text=True, timeout=60)
+    raw = r.stdout
+    return json.loads(raw[raw.index("{"):])
+
+
+def run(mode, repo, link_dir, approvals):
+    plan = link_plan(repo, link_dir)
+    todo = [p for p in plan if p[0] in ("RELINK", "LINK")]
+    for act, name, cur, tgt in plan:
+        if act == "OK":
+            continue
+        print(f"  {act:<6} {name}" + (f": {cur}" if cur else "") + (f" -> {tgt}" if tgt and act != "KEEP" else ""))
+    print(f"== links: {len(todo)} to change ({sum(p[0] == 'RELINK' for p in plan)} relink, "
+          f"{sum(p[0] == 'LINK' for p in plan)} new), {sum(p[0] == 'OK' for p in plan)} OK, "
+          f"{sum(p[0] == 'KEEP' for p in plan)} kept, {sum(p[0] == 'STALE' for p in plan)} stale (link dir {link_dir})")
+    nchg = 0
+    if approvals:
+        got = approvals_get()
+        new, changes = rewrite_approvals(got.get("file") or {}, repo, path_map(repo))
+        for aid, b, a in changes:
+            print(f"  APPROVAL {aid}: {b}  ->  {a}")
+        print(f"== approvals: {len(changes)} entries to rewrite")
+        nchg = len(changes)
+    if mode == "check":
+        return 1 if (todo or nchg) else 0
+    if mode != "apply":
+        print("plan only: re-run with apply to change them")
+        return 0
+    os.makedirs(link_dir, exist_ok=True)
+    for act, name, cur, tgt in todo:
+        l = os.path.join(link_dir, name)
+        subprocess.run(["ln", "-sfn", tgt, l], check=True)
+        print(f"  done {act} {name} -> {tgt}")
+    if approvals and nchg:
+        d = os.path.join(HOME, ".local/share/archive", datetime.date.today().isoformat(), "relink")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        b = os.path.join(d, "approvals.before.json")
+        with open(os.open(b, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(got.get("file"), f, indent=1)
+        n = os.path.join(d, "approvals.after.json")
+        with open(os.open(n, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(new, f, indent=1)
+        r = subprocess.run(["openclaw", "approvals", "set", "--file", n], capture_output=True, text=True, timeout=60)
+        print(f"  approvals set: exit {r.returncode} (backup {b})")
+        if r.returncode:
+            print((r.stderr or r.stdout).strip()[-300:])
+            return 1
+    left = [p for p in link_plan(repo, link_dir) if p[0] in ("RELINK", "LINK")]
+    print(f"== after apply: {len(left)} links left to change")
+    return 1 if left else 0
+
+
+def selftest():
+    passed, failed = [0], []
+
+    def t(name, cond, info=""):
+        if cond:
+            passed[0] += 1
+        else:
+            failed.append(name)
+            print(f"FAIL {name} {info}")
+    tmp = os.path.realpath(tempfile.mkdtemp(prefix="alta-relink-selftest-"))
+    repo, ld = os.path.join(tmp, "repo"), os.path.join(tmp, "bin")
+    for rel in ("lib/alta_owner.py", "agents/x/x-act", "scripts/run/y.py", "views/v", "tools/t/t.sh", "tools/t/module.toml"):
+        p = os.path.join(repo, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").write("#!/bin/sh\n")
+        os.chmod(p, 0o644 if rel.endswith((".toml", ".py")) and "lib/" in rel or rel.endswith(".toml") else 0o755)
+    os.makedirs(ld)
+    os.symlink(os.path.join(repo, "bin", "x-act"), os.path.join(ld, "x-act"))        # old path, dangling
+    os.symlink(os.path.join(repo, "scripts", "y.py"), os.path.join(ld, "y.py"))      # old flat scripts/
+    os.symlink(os.path.join(repo, "bin", "gone"), os.path.join(ld, "gone"))          # stale
+    open(os.path.join(ld, "v"), "w").write("foreign\n")                              # regular file: kept
+    plan = {p[1]: p[0] for p in link_plan(repo, ld)}
+    t("old bin/ link -> RELINK", plan.get("x-act") == "RELINK", plan)
+    t("old scripts/ link -> RELINK", plan.get("y.py") == "RELINK", plan)
+    t("missing link -> LINK", plan.get("t.sh") == "LINK", plan)
+    t("regular file -> KEEP", plan.get("v") == "KEEP", plan)
+    t("stale link reported", plan.get("gone") == "STALE", plan)
+    t("module.toml never linked", "module.toml" not in plan, plan)
+    import io, contextlib
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = run("apply", repo, ld, False)
+    t("apply: exit 0", rc == 0, rc)
+    t("apply: x-act re-pointed", os.readlink(os.path.join(ld, "x-act")) == os.path.join(repo, "agents/x/x-act"))
+    t("apply: regular file untouched", open(os.path.join(ld, "v")).read() == "foreign\n")
+    t("apply: stale link left in place", os.path.islink(os.path.join(ld, "gone")))
+    with contextlib.redirect_stdout(io.StringIO()):
+        t("check after apply: exit 0", run("check", repo, ld, False) == 0)
+    pm = path_map(repo)
+    t("path map bin/x-act", pm.get("bin/x-act") == "agents/x/x-act", pm)
+    doc = {"version": 1, "agents": {"a": {"allowlist": [
+        {"id": "1", "pattern": repo + "/bin/x-act"},
+        {"id": "2", "pattern": repo + "/bin/*", "argPattern": "^(check)$", "lastUsedAt": 1},
+        {"id": "3", "pattern": HOME + "/.local/share/worktrees/*/*/bin/x-act"},
+        {"id": "4", "pattern": "python3", "argPattern": r"^-I \S+/scripts/y\.py$"},
+        {"id": "5", "pattern": HOME + "/.local/bin/x-act"},
+        {"id": "6", "pattern": "/usr/bin/git"}]}}}
+    new, ch = rewrite_approvals(doc, repo, pm)
+    al = new["agents"]["a"]["allowlist"]
+    pats = [e["pattern"] for e in al]
+    t("approval exact path rewritten", repo + "/agents/x/x-act" in pats, pats)
+    t("approval bin/* expanded to 4 folders", all(repo + "/" + d in pats for d in WILDCARD_DIRS), pats)
+    t("expanded entries keep argPattern", all(e.get("argPattern") == "^(check)$" for e in al if e["pattern"].startswith(repo + "/") and "*" in e["pattern"]))
+    t("approval worktree glob rewritten", HOME + "/.local/share/worktrees/*/*/agents/x/x-act" in pats, pats)
+    t("approval argPattern rewritten", any(e.get("argPattern") == r"^-I \S+/scripts/run/y\.py$" for e in al), al)
+    t("~/.local/bin pattern untouched", HOME + "/.local/bin/x-act" in pats, pats)
+    t("unrelated entry untouched", "/usr/bin/git" in pats)
+    t("ids unique", len({e["id"] for e in al}) == len(al))
+    import shutil
+    shutil.rmtree(tmp, ignore_errors=True)
+    print(f"{'OK' if not failed else 'FAIL'} alta-relink selftest: {passed[0]} passed, {len(failed)} failed")
+    return 0 if not failed else 1
+
+
+def main(argv):
+    mode, repo, ld, appr = "plan", None, os.path.join(HOME, ".local", "bin"), False
+    it = iter(argv)
+    for a in it:
+        if a in ("plan", "apply", "check", "selftest"):
+            mode = a
+        elif a == "--repo":
+            repo = next(it, None)
+        elif a == "--link-dir":
+            ld = os.path.abspath(os.path.expanduser(next(it, "")))
+        elif a == "--approvals":
+            appr = True
+        elif a in ("-h", "--help"):
+            print(__doc__)
+            return 0
+        else:
+            print(f"unknown argument: {a}", file=sys.stderr)
+            return 64
+    if mode == "selftest":
+        return selftest()
+    repo = os.path.realpath(os.path.expanduser(repo)) if repo else main_checkout(alta_owner.code_root(__file__))
+    print(f"alta-relink {mode} repo={repo}")
+    return run(mode, repo, ld, appr)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

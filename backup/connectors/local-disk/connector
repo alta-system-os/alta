@@ -1,0 +1,4 @@
+#!/bin/zsh
+# connector <verb> [--deep] : local-disk uses the shared restic implementation unchanged (volume detection lives there).
+set -euo pipefail
+exec "${0:A:h}/../../lib/restic-connector" "$@"

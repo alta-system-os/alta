@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ai.altasystem.gbrain-serve-reaper</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{OWNER_HOME}}/.local/bin/gbrain-serve-reaper.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>HOME</key><string>{{OWNER_HOME}}</string>
+  </dict>
+  <key>StartInterval</key><integer>600</integer>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>{{OWNER_HOME}}/Library/Logs/gbrain-serve-reaper.stdout.log</string>
+  <key>StandardErrorPath</key><string>{{OWNER_HOME}}/Library/Logs/gbrain-serve-reaper.stderr.log</string>
+</dict>
+</plist>

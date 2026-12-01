@@ -1,0 +1,44 @@
+{
+  "_template": "Module daemon-memory (the Daemon = main agent + memory), created by alta-bootstrap M3, disabled. From live job 01a633a6 of the reference system, owner values made placeholders.",
+  "agentId": "{{main_agent}}",
+  "delivery": {
+    "channel": "last",
+    "mode": "none"
+  },
+  "description": "Module daemon-memory: daily at 10:15, the trigger runs state-act verify --json and fires only on a WARN/FAIL not seen in the last 24 h (no model call when every collection is OK); the Daemon turns each finding into a Workboard card for main and tells the owner, through main, about a collection with no backup.",
+  "displayName": "Daemon \u00b7 state verify",
+  "enabled": false,
+  "name": "Daemon \u00b7 state verify",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@state-verify.message.md",
+    "model": "{{model_primary}}",
+    "timeoutSeconds": 600,
+    "toolsAllow": [
+      "exec",
+      "gbrain__remember",
+      "message",
+      "sessions_send",
+      "workboard_block",
+      "workboard_comment",
+      "workboard_create",
+      "workboard_list",
+      "workboard_read"
+    ]
+  },
+  "schedule": {
+    "expr": "15 10 * * *",
+    "kind": "cron",
+    "tz": "{{timezone}}"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "trigger": {
+    "script": "@state-verify.trigger.js"
+  },
+  "wakeMode": "now"
+}

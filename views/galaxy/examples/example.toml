@@ -1,0 +1,19 @@
+# Fixture system for the map (plan galaxy-consolidation §3, views/galaxy/examples/). Always drawn as EXAMPLE.
+# Same format as a demos/<owner>.toml file. Fictional owner; used by `alta-map --examples` and by the tests.
+owner = "example"
+org = "example-system"
+date = "2026-11-25"
+status = "fixture"
+
+[answers]
+language = "en"
+
+[core]
+on = ["os-core", "agent-repos", "backup", "not-a-catalogue-module"]
+optional = ["briefing", "plaud-pull"]
+
+[[agents]]
+repo = "example-core"
+id = "main"
+domain = "core"
+status = "build"

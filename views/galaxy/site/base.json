@@ -1,0 +1,881 @@
+{
+ "_note": "Engine base of the galaxy page data (vocabulary, palette, station, generic texts). No owner value. Owner drawings (overlays/galaxy/drawing.json) override it.",
+ "meta": {
+  "title": "Galaxy · the system map",
+  "subtitle": "One galaxy per owner; solar systems are peers. Drawn from system-map.json (alta-map).",
+  "universe": "Alta System",
+  "universeLabel": "ALTA SYSTEM · THE UNIVERSE",
+  "universeFrame": [
+   24,
+   146,
+   1552,
+   840
+  ],
+  "draft": "",
+  "sizeNote": "size = owner's time/energy allocation",
+  "allocationStatus": "allocation, estimate",
+  "source": "alta-map",
+  "universeCopy": "universe"
+ },
+ "palette": {
+  "ink": "#F5F1E8",
+  "muted": "#A9A69E",
+  "cyan": "#5CE1E6",
+  "violet": "#8D7CE8",
+  "gold": "#FFC861",
+  "cobalt": "#4F6BFF",
+  "coral": "#F65C35",
+  "pink": "#FF7AC8",
+  "silver": "#D9DEF2",
+  "rock": "#B8A58C",
+  "ice": "#E8F4FF",
+  "moon": "#FFB199",
+  "sunLabel": "#FFD58A",
+  "companyLabel": "#B9C6FF",
+  "amber": "#F2A93B",
+  "proposedLabel": "#F7A58C",
+  "galaxyFrame": "#C9B8FF",
+  "orbit": "#8A90C0"
+ },
+ "types": {
+  "universe": {
+   "label": "Universe",
+   "gloss": "= Alta System"
+  },
+  "galaxy": {
+   "label": "Galaxy",
+   "gloss": "= a client or group"
+  },
+  "brain": {
+   "label": "Sun · personal brain",
+   "gloss": "= personal brain; its solar system = 1 OpenClaw instance, not sized by allocation"
+  },
+  "company": {
+   "label": "Solar system · company",
+   "gloss": "= 1 OpenClaw instance; Sun = CEO agent"
+  },
+  "planet": {
+   "label": "Planet",
+   "gloss": "= module"
+  },
+  "proposed": {
+   "label": "Proposed module",
+   "gloss": "dashed planet, not validated yet"
+  },
+  "project": {
+   "label": "Project",
+   "gloss": "distinct object type (amber ringed body)"
+  },
+  "moon": {
+   "label": "Moon",
+   "gloss": "= sub-module"
+  },
+  "satellite": {
+   "label": "Satellite",
+   "gloss": "= feature"
+  },
+  "cluster": {
+   "label": "Device cluster",
+   "gloss": "personal devices (amas)"
+  },
+  "device": {
+   "label": "Device",
+   "gloss": "physical object; its collector is the two-way pipe"
+  },
+  "ring": {
+   "label": "Device ring",
+   "gloss": "company devices"
+  },
+  "wormhole": {
+   "label": "Wormhole",
+   "gloss": "= collect / push lanes"
+  },
+  "peer": {
+   "label": "Peer link",
+   "gloss": "two-way (⇄)"
+  },
+  "shared": {
+   "label": "Shared system",
+   "gloss": "same instance, seen from two galaxies"
+  },
+  "dock": {
+   "label": "Docking link",
+   "gloss": "galaxy ⇄ Alta Protocol"
+  },
+  "station": {
+   "label": "Alta Protocol",
+   "gloss": "space station, hub, Alta Library"
+  },
+  "belt": {
+   "label": "Tools belt",
+   "gloss": "asteroid belt of shared tools"
+  },
+  "architect": {
+   "label": "Architect OS",
+   "gloss": "agents sending PRs to the library"
+  },
+  "comet": {
+   "label": "Comet",
+   "gloss": "= AI story (clone to clone)"
+  },
+  "accounts": {
+   "label": "Account cluster",
+   "gloss": "online accounts the brain reads or writes"
+  },
+  "account": {
+   "label": "Account",
+   "gloss": "online service; access read, draft or read + write"
+  },
+  "alanes": {
+   "label": "Account lanes",
+   "gloss": "read / write lanes between accounts and the brain"
+  },
+  "inputs": {
+   "label": "Inputs",
+   "gloss": "open star cluster: devices, accounts and interfaces that feed the brain"
+  },
+  "memory": {
+   "label": "Memory",
+   "gloss": "short-term, long-term and library of a brain"
+  },
+  "memlayer": {
+   "label": "Memory layer",
+   "gloss": "one layer of memory"
+  },
+  "mlanes": {
+   "label": "Recall / remember",
+   "gloss": "lanes between memory and the brain"
+  },
+  "interfaces": {
+   "label": "Interface group",
+   "gloss": "how the owner talks to the brain"
+  },
+  "interface": {
+   "label": "Interface",
+   "gloss": "a way to talk to the brain: voice, chat"
+  },
+  "assistant": {
+   "label": "Assistant",
+   "gloss": "companion star: own agent and soul, own modules"
+  },
+  "pulsar": {
+   "label": "Pulsar",
+   "gloss": "scheduled automation"
+  },
+  "helio": {
+   "label": "Heliosphere",
+   "gloss": "what stays on the Mac"
+  },
+  "cloud": {
+   "label": "Cloud",
+   "gloss": "outside service that receives or sends data"
+  },
+  "exchange": {
+   "label": "alta-exchange",
+   "gloss": "link to a peer system (opaque, nothing inside is read)"
+  },
+  "core": {
+   "label": "Core agent",
+   "gloss": "one lifecycle function (build, run, state, audit, reserve)"
+  }
+ },
+ "station": {
+  "id": "alta-protocol",
+  "name": "Alta Protocol",
+  "x": 800,
+  "y": 470,
+  "scale": 0.72,
+  "status": "built",
+  "desc": "Space station at the centre of the universe, docked to every galaxy. Holds the Alta Library: shared skills, private by default, shared after validation; future App Store.",
+  "labels": [
+   {
+    "text": "ALTA PROTOCOL",
+    "x": 800,
+    "y": 334,
+    "size": 16,
+    "color": "silver",
+    "weight": 700
+   },
+   {
+    "text": "space station · centre of the universe",
+    "x": 800,
+    "y": 350,
+    "size": 11,
+    "color": "muted"
+   },
+   {
+    "text": "Alta Library: shared skills",
+    "x": 800,
+    "y": 374,
+    "size": 12,
+    "color": "ink",
+    "weight": 600
+   },
+   {
+    "text": "private by default, shared after validation",
+    "x": 800,
+    "y": 390,
+    "size": 11,
+    "color": "muted"
+   },
+   {
+    "text": "future App Store",
+    "x": 800,
+    "y": 405,
+    "size": 11,
+    "color": "muted"
+   },
+   {
+    "text": "TOOLS · asteroid belt",
+    "x": 800,
+    "y": 530,
+    "size": 11,
+    "color": "rock",
+    "weight": 700
+   },
+   {
+    "text": "shared tools extracted by the architects",
+    "x": 800,
+    "y": 545,
+    "size": 11,
+    "color": "muted"
+   }
+  ],
+  "belt": {
+   "id": "tools-belt",
+   "name": "Tools belt",
+   "status": "built",
+   "desc": "Asteroid belt around the hub: shared tools extracted by the architects.",
+   "copy": "tools-belt"
+  },
+  "copy": "alta-protocol"
+ },
+ "copy": {
+  "concepts": {
+   "universe": {
+    "quick": {
+     "line": "The whole Alta System: every client, every system, one shared hub.",
+     "value": "The full map in one view."
+    },
+    "advanced": {
+     "what": "The universe is Alta System as a whole: the offer and the company. It holds one galaxy per client or group, and the Alta Protocol station in the middle that links them."
+    }
+   },
+   "galaxy": {
+    "quick": {
+     "line": "One client or group, with everything their AI runs for them.",
+     "value": "See one person's whole setup at once."
+    },
+    "advanced": {
+     "what": "A galaxy is one client or group. Inside it sit their personal brain and the company systems they work on, all as peers. Each galaxy docks to the Alta Protocol station."
+    }
+   },
+   "solar-system": {
+    "quick": {
+     "line": "One AI system: one OpenClaw agent with its own mission and memory.",
+     "value": "One brain per person or company."
+    },
+    "advanced": {
+     "what": "A solar system is one instance: one OpenClaw agent, its configuration, its data and its modules. A personal brain is a solar system, and so is each company's Company OS. Systems are peers, not a hierarchy, so a company can leave with its system."
+    }
+   },
+   "sun": {
+    "quick": {
+     "line": "The agent at the centre of a system, the one everything orbits.",
+     "value": "One clear owner for every system."
+    },
+    "advanced": {}
+   },
+   "planet": {
+    "quick": {
+     "line": "A module: one job the system does for you, like meetings or health.",
+     "value": "Install only what you need."
+    },
+    "advanced": {
+     "what": "A module: a domain of capabilities of the star (agent) it orbits. In a personal brain, the orbit says how often it runs: inner = daily and automatic, middle = weekly or on an event, outer = on demand."
+    }
+   },
+   "proposed-module": {
+    "quick": {
+     "line": "A module or assistant that is still forming: a protoplanetary disk.",
+     "value": "Clear line between real and planned."
+    },
+    "advanced": {
+     "what": "Proposed parts are drawn as protoplanetary disks: rings of dust that condense into a planet as the work advances. Stage idea = a wide diffuse disk; spec = a tighter disk with a small core; build = a dense disk around a visible core, with who is building it. When it ships, it becomes a solid planet (or star, for an assistant)."
+    }
+   },
+   "moon": {
+    "quick": {
+     "line": "A skill of a module (one SKILL.md).",
+     "value": "See how a module is built."
+    },
+    "advanced": {
+     "what": "A moon is a skill: one procedure the agent can run, part of a module. Example: transcription and task extraction are moons of Meeting."
+    }
+   },
+   "satellite": {
+    "quick": {
+     "line": "A tool or script used by a skill.",
+     "value": "The smallest unit you can point to."
+    },
+    "advanced": {
+     "what": "A satellite is a single feature of a sub-module. The word is reserved for features, never for devices or tools."
+    }
+   },
+   "project": {
+    "quick": {
+     "line": "A project a company runs, shown next to its modules.",
+     "value": "Projects visible beside the machinery."
+    },
+    "advanced": {
+     "what": "A project is a distinct object (an amber ringed body), not a module. It is something the company is building, tracked by its system."
+    }
+   },
+   "device": {
+    "quick": {
+     "line": "A physical object that captures data and receives outputs.",
+     "value": "Your gadgets feed one brain."
+    },
+    "advanced": {
+     "what": "A device is a physical object: phone, glasses, watch, reMarkable, Plaud, camera. Each has a collector, the two-way pipe that brings its data in and pushes outputs back."
+    }
+   },
+   "device-cluster": {
+    "quick": {
+     "line": "The cloud of a person's own devices, next to their brain.",
+     "value": "All personal capture in one place."
+    },
+    "advanced": {
+     "what": "The device cluster groups a person's devices. It sits outside the systems and talks to the brain through the wormhole."
+    }
+   },
+   "device-ring": {
+    "quick": {
+     "line": "A company's own small set of devices, ringed around its sun.",
+     "value": "Company capture kept separate."
+    },
+    "advanced": {
+     "what": "Each company system can have its own devices (company phones, glasses, recorders, cameras), drawn as a dotted ring around its sun. They are separate from the owner's personal devices."
+    }
+   },
+   "wormhole": {
+    "quick": {
+     "line": "The two-way lanes between your devices and your brain.",
+     "value": "Capture in, briefings out."
+    },
+    "advanced": {
+     "what": "The wormhole is the pair of lanes itself: cyan carries data collected from the devices to the brain, pink carries outputs pushed back to the devices. There is no separate node."
+    }
+   },
+   "peer-link": {
+    "quick": {
+     "line": "A two-way line between a personal brain and a company system.",
+     "value": "Your brain and companies talk directly."
+    },
+    "advanced": {
+     "what": "A peer link connects two systems as equals. Instructions travel one way (gold), reports and questions the other (violet). The brain is a peer of the companies, not above them."
+    }
+   },
+   "shared-instance": {
+    "quick": {
+     "line": "The same system seen from two galaxies, sized differently in each.",
+     "value": "One company, two owners, no copies."
+    },
+    "advanced": {
+     "what": "A shared system is one OpenClaw instance that appears in two galaxies because two people work on it. Its size differs in each galaxy because each owner gives it a different share of their time."
+    }
+   },
+   "docking-link": {
+    "quick": {
+     "line": "The link from a galaxy to the Alta Protocol station.",
+     "value": "Access to shared skills."
+    },
+    "advanced": {
+     "what": "A docking link joins a galaxy to the central station, where the Alta Library of shared skills lives."
+    }
+   },
+   "comet": {
+    "quick": {
+     "line": "An AI story: a short daily report one clone sends to another.",
+     "value": "Stay in sync without a meeting."
+    },
+    "advanced": {
+     "what": "A comet is an AI story travelling from one person's brain to another's. Each clone writes a short report personalised for each recipient. This is a proposed feature."
+    }
+   },
+   "alta-protocol": {
+    "quick": {
+     "line": "The shared hub between all systems: library, tools, agent network.",
+     "value": "Systems that learn from each other."
+    },
+    "advanced": {
+     "what": "Alta Protocol is the layer above the systems: a Git repository per system plus the Alta Library of shared skills. The larger agent network idea (alta.foundation) is a 2027 project."
+    }
+   },
+   "alta-library": {
+    "quick": {
+     "line": "A shelf of skills: private by default, shared after validation.",
+     "value": "Reuse what already works."
+    },
+    "advanced": {
+     "what": "The Alta Library holds skills. A skill stays private to its system by default and is shared only after validation. A future App Store could grow from it."
+    }
+   },
+   "tools-belt": {
+    "quick": {
+     "line": "Shared tools the architects pull out of individual systems.",
+     "value": "Less duplicated work."
+    },
+    "advanced": {
+     "what": "The Tools belt is the set of tools extracted from individual systems because several of them need the same thing."
+    }
+   },
+   "architect-os": {
+    "quick": {
+     "line": "Agents that review each system and keep it clean.",
+     "value": "A system that tidies itself."
+    },
+    "advanced": {
+     "what": "Architect OS agents review each system daily, weekly and monthly, apply safe fixes, propose risky ones for validation and send good tools to the library."
+    }
+   },
+   "allocation": {
+    "quick": {
+     "line": "Size shows how much of the owner's time and energy goes there.",
+     "value": "See where your time really goes."
+    },
+    "advanced": {
+     "what": "A company system's size is the owner's allocation: their share of time and energy. Values are estimates today; the plan is for the brain to measure them automatically. Moving one slider rebalances the others to 100%."
+    }
+   },
+   "account-cluster": {
+    "quick": {
+     "line": "The set of a person's online accounts that their brain reads or writes.",
+     "value": "Every service in one place, with its access level."
+    },
+    "advanced": {
+     "what": "An account cluster groups online services (mail, calendar, messaging, social, code). Unlike devices, nothing is carried: access goes through APIs, connectors or the browser, each with an explicit level: read, draft, or read + write."
+    }
+   },
+   "account": {
+    "quick": {
+     "line": "One online service connected to a brain, with an explicit access level.",
+     "value": "You always know what the agent can read or do."
+    },
+    "advanced": {
+     "what": "An account is a service the brain uses on its owner's behalf. Its access level is part of its identity: read, draft (prepares, never sends) or read + write."
+    }
+   },
+   "memory-section": {
+    "quick": {
+     "line": "A brain's memory: short-term, long-term and library.",
+     "value": "What the brain keeps."
+    },
+    "advanced": {
+     "what": "Drawn on the right of the brain. Short-term is a swirling nebula (volatile), long-term a dense globular cluster (durable), the library a ringed archive planet. Particles flowing from the nebula to the cluster show nightly consolidation."
+    }
+   },
+   "memory-lanes": {
+    "quick": {
+     "line": "Remember and recall lanes between memory and the brain.",
+     "value": "Memory used in every answer."
+    },
+    "advanced": {
+     "what": "Violet particles go from the brain to memory (remember); gold particles come back (recall)."
+    }
+   },
+   "interface": {
+    "quick": {
+     "line": "A way to talk to the brain directly: voice or chat.",
+     "value": "Talk to it the way that fits the moment."
+    },
+    "advanced": {
+     "what": "Interfaces are drawn as gold four-point stars in the Inputs cluster. They differ from devices (which collect data) and accounts (online services the brain reads or writes)."
+    }
+   },
+   "assistant": {
+    "quick": {
+     "line": "An agent with its own soul, drawn as a companion star with its own planets.",
+     "value": "Specialists that shine on their own."
+    },
+    "advanced": {
+     "what": "A brain can be a multiple-star system. The main assistant is the central star; each other assistant is a smaller companion star on one shared ring around it, with its own planets (its own modules). Like a star, an assistant emits its own light: its own soul and memory. A thin line of light shows that it and the main star can call each other. Dashed = planned."
+    }
+   },
+   "pulsar": {
+    "quick": {
+     "line": "A scheduled automation, flashing at its rhythm.",
+     "value": "What runs on its own."
+    },
+    "advanced": {
+     "what": "A pulsar is a neutron star that sends a beam at a fixed period. On the map, each scheduled automation is a pulsar next to the module it serves: the faster it runs, the faster it flashes. Red = failed, amber = missed."
+    }
+   },
+   "heliosphere": {
+    "quick": {
+     "line": "The boundary of what stays on the owner's machine.",
+     "value": "Privacy you can see."
+    },
+    "advanced": {
+     "what": "The heliosphere is the bubble a star's wind blows around its system. Here it marks the owner's Mac: everything inside is processed locally; lanes crossing it to the clouds outside are the data that leaves."
+    }
+   },
+   "cloud": {
+    "quick": {
+     "line": "An outside service the brain sends data to or gets data from.",
+     "value": "Every exit is named."
+    },
+    "advanced": {
+     "what": "A cloud is an outside service that is not an input. Today only Anthropic (reasoning). Inputs that transit a third-party cloud are marked on the input itself with a dashed halo, not drawn twice."
+    }
+   },
+   "alta-exchange": {
+    "quick": {
+     "line": "The only link between two owners' systems.",
+     "value": "Exchange with a peer; each side keeps its own data."
+    },
+    "advanced": {
+     "what": "alta-exchange joins this owner's brain to a peer system declared in system.toml [peers]. The peer is drawn opaque: a name and this link, nothing measured or read."
+    }
+   },
+   "core-agent": {
+    "quick": {
+     "line": "One of the five agents that keep the system itself alive.",
+     "value": "Each lifecycle function has one owner."
+    },
+    "advanced": {
+     "what": "Core agents sit on the orbit closest to the sun: Architect (Wood, build), Operator (Fire, run), Memory (Earth, state), Reviewer (Metal, audit), Guardian (Water, reserve). The hexagon takes the element colour."
+    }
+   }
+  },
+  "objects": {
+   "universe": {
+    "quick": {
+     "line": "Alta System: personal AI brains and company systems, built for each client.",
+     "value": "Time and energy back, every day."
+    },
+    "advanced": {
+     "what": "Alta System sets up a personal AI brain and company systems on the client's own hardware, shaped around their habits. The brain triages, briefs and acts; company systems run their businesses. Everything is linked through one shared hub.",
+     "how": {
+      "in": [
+       "The client's devices, messages, calendar, files",
+       "Their companies' tools and teams"
+      ],
+      "process": [
+       "One OpenClaw agent per person and per company",
+       "Modules installed per need",
+       "Architect agents keep each system clean"
+      ],
+      "out": [
+       "Briefings, summaries, tasks, drafts",
+       "Alerts only when something matters"
+      ]
+     },
+     "privacy": "Each client's system runs on hardware they own; nothing is hosted by Alta. v1 is hybrid: reasoning calls go to Anthropic (Claude), memory can run on local models, and some devices use their vendor's cloud. A fully local tier is a future option, not a v1 promise.",
+     "status": {
+      "level": "proposed"
+     },
+     "scene": "A founder wakes up to a two-page brief on their tablet, with their phone still on do not disturb. Everything else was handled overnight or routed to the right person.",
+     "faq": [
+      [
+       "Who owns the system?",
+       "The client. It runs on their hardware, and they keep it running if they stop paying; they lose updates only."
+      ],
+      [
+       "Is my data sent to Alta?",
+       "No. Nothing is hosted by Alta. A monthly report reaches Alta only if the client approves it."
+      ],
+      [
+       "Can I resell it?",
+       "No. Reselling or redistributing the system or Alta's modules is the one red line."
+      ]
+     ],
+     "links": [
+      "alta-protocol"
+     ]
+    }
+   },
+   "peer": {
+    "quick": {
+     "line": "A two-way, signed line between a personal brain and a company: reports, questions, instructions.",
+     "value": "Companies report, you decide."
+    },
+    "advanced": {
+     "what": "The brain and the Company OS are peers, not master and slave. The company sends an evening report and the alerts its policy allows (violet); every morning both sides exchange questions like a stand-up; the brain sends answers and instructions (gold), and the company replies with an acknowledgement then a result. Spec: 02-product/brain-companyos-contract-v0.md (alta.exchange/0.1).",
+     "how": {
+      "in": [
+       "Company OS: evening report 18:30, morning questions 07:00, results, alerts",
+       "Brain: the owner's answers, the owner's questions, instructions"
+      ],
+      "process": [
+       "OpenClaw A2A channel over Tailscale, one exchange agent on each side",
+       "Signed envelopes (HMAC per link in the MVP, Ed25519 next), schema check, outbox with retries",
+       "Supervised mode: every instruction waits for a human approval in the company",
+       "Important questions wait for every founder's answer"
+      ],
+      "out": [
+       "One summary per company in the bedtime and morning briefs",
+       "Approved work done by the company's agents"
+      ]
+     },
+     "privacy": "The company decides what leaves it: aggregates and summaries by default, raw content never pushed (references only), HR, health, salaries and customer personal data never. Each link has its own keys and policy; every message is logged on both sides. No exec, file access or config change across the link.",
+     "status": {
+      "level": "beta",
+      "note": "Contract v0 decided 2026-11-23. alta-exchange in build (phase 1 done, 84 tests pass; phase 2 on test profiles). Not live between machines yet."
+     },
+     "scene": "In the evening, three companies send three lines each; the bedtime brief merges them.",
+     "faq": [
+      [
+       "Is the brain the boss of the companies?",
+       "No. They are peers; the brain relays the founder's decisions."
+      ]
+     ],
+     "links": []
+    }
+   },
+   "dock": {
+    "quick": {
+     "line": "Links this galaxy to the Alta Protocol station and its library.",
+     "value": "Access to shared skills."
+    },
+    "advanced": {
+     "what": "The docking link connects a galaxy to the station, where validated skills and tools are shared.",
+     "how": {
+      "in": [
+       "Skills proposed by this galaxy's architect"
+      ],
+      "process": [
+       "Validation"
+      ],
+      "out": [
+       "Library skills available here"
+      ]
+     },
+     "privacy": "Only validated code and skills cross; never personal data.",
+     "status": {
+      "level": "proposed",
+      "note": "Roadmap."
+     },
+     "scene": "A skill validated elsewhere becomes installable in this galaxy.",
+     "faq": [
+      [
+       "Is anything shared by default?",
+       "No."
+      ]
+     ],
+     "links": [
+      "alta-protocol"
+     ]
+    }
+   },
+   "ring": {
+    "quick": {
+     "line": "This company's own devices, kept separate from personal ones.",
+     "value": "Company capture stays with the company."
+    },
+    "advanced": {
+     "what": "A company system can have its own devices: company phones, glasses, recorders, cameras. They feed that company's agent, not the founder's brain.",
+     "how": {
+      "in": [
+       "Company devices"
+      ],
+      "process": [
+       "Company collectors"
+      ],
+      "out": [
+       "Data to the company system"
+      ]
+     },
+     "privacy": "Company data stays in the company's instance.",
+     "status": {
+      "level": "proposed",
+      "note": "Concept; no company devices set up yet."
+     },
+     "scene": "The sales team's shared recorder feeds the company system, not the founder's private memory.",
+     "faq": [
+      [
+       "Why separate?",
+       "So a company can leave with its own data."
+      ]
+     ],
+     "links": []
+    }
+   },
+   "alta-protocol": {
+    "quick": {
+     "line": "The shared hub: skill library, shared tools and links between systems.",
+     "value": "Skills proven elsewhere, ready for you."
+    },
+    "advanced": {
+     "what": "Alta Protocol is the station every galaxy docks to. It holds the Alta Library, where skills are private by default and shared after validation, and the Tools belt. The wider agent network (alta.foundation) is planned for 2027.",
+     "how": {
+      "in": [
+       "Skills and tools proposed by each system's architect",
+       "Opt-in logs, only if the owner agrees"
+      ],
+      "process": [
+       "Validation before anything is shared",
+       "One Git repository per system"
+      ],
+      "out": [
+       "Library skills installable on other systems",
+       "Later: an App Store, common topics between people"
+      ]
+     },
+     "privacy": "Private by default. A skill leaves a system only after validation, and logs are read only with the owner's opt-in. Each client's system keeps running on their own hardware.",
+     "status": {
+      "level": "proposed"
+     },
+     "scene": "An architect notices that two clients built the same calendar cleanup. After validation it becomes one library skill both can install.",
+     "faq": [
+      [
+       "Do other clients see my data?",
+       "No. Only validated skills are shared, never personal content."
+      ],
+      [
+       "Is this live?"
+      ],
+      [
+       "Can I opt out?",
+       "Yes. Sharing is opt-in; private is the default."
+      ]
+     ],
+     "links": [
+      "alta-library",
+      "tools-belt",
+      "architect-os"
+     ]
+    }
+   },
+   "tools-belt": {
+    "quick": {
+     "line": "Shared tools pulled out of individual systems by the architects.",
+     "value": "Fewer duplicated scripts, fewer bugs."
+    },
+    "advanced": {
+     "what": "When several systems need the same tool, an architect extracts it into a shared tool instead of keeping copies. The belt is where those tools live.",
+     "how": {
+      "in": [
+       "Scripts and skills in each system's core repo"
+      ],
+      "process": [
+       "Architect review spots duplicates",
+       "Owner validates before sharing"
+      ],
+      "out": [
+       "One maintained shared tool"
+      ]
+     },
+     "privacy": "Only code moves to the belt, never personal data.",
+     "status": {
+      "level": "proposed"
+     },
+     "scene": "The architect sees the same PDF render step in two skills and proposes one shared tool with a test.",
+     "faq": [
+      [
+       "Who maintains shared tools?",
+       "Alta, through the architects, with owner validation."
+      ],
+      [
+       "Can a tool break my system?",
+       "Breaking changes need the owner's validation first."
+      ]
+     ],
+     "links": [
+      "architect-os",
+      "alta-protocol"
+     ]
+    }
+   },
+   "architect-os": {
+    "quick": {
+     "line": "An agent that reviews your system every night and keeps it clean.",
+     "value": "A system that improves itself safely."
+    },
+    "advanced": {
+     "what": "Architect OS is an agent role on top of the system's core repository. Every evening it reviews what changed, commits safe fixes, prepares risky changes as branches for the owner, and writes a short report. It also keeps every rule with the reason behind it.",
+     "how": {
+      "in": [
+       "Changes to scripts, skills and automations",
+       "Health check results",
+       "Question and idea boxes from other agents"
+      ],
+      "process": [
+       "Daily review (Opus 5.5)",
+       "Weekly and monthly reviews (Fable 5.2)",
+       "Safe vs breaking decision rules"
+      ],
+      "out": [
+       "Commits for safe fixes",
+       "Branches plus a written proposal for risky ones",
+       "One line in the morning briefing"
+      ]
+     },
+     "privacy": "Runs on the owner's machine. Reviews are model calls to Anthropic. Changes stay in the local repository; nothing is pushed without the owner's approval.",
+     "status": {
+      "level": "beta"
+     },
+     "scene": "At 23:15 the architect merges two scripts that did the same thing and parks a riskier rename on a branch. The founder reads one line about it at breakfast.",
+     "faq": [
+      [
+       "Can it break things?",
+       "It applies only changes it judges safe; anything that could break waits for the owner."
+      ],
+      [
+       "Does it push code anywhere?",
+       "No push without the owner's explicit approval."
+      ],
+      [
+       "Do I have to read its reports?",
+       "No. One line in the morning brief; details only if you want them."
+      ]
+     ],
+     "links": [
+      "tools-belt",
+      "alta-protocol"
+     ]
+    }
+   },
+   "peer-system": {
+    "quick": {
+     "line": "Another owner's system, reached through alta-exchange.",
+     "value": "Exchange with a peer without opening either system."
+    },
+    "advanced": {
+     "what": "A peer is another owner's own Alta system, declared by name in system.toml [peers]. It is drawn as one opaque solar system: its name and the alta-exchange link, nothing inside.",
+     "privacy": "Nothing about a peer is read, probed or stored here: no modules, no status, no content.",
+     "status": {
+      "level": "proposed",
+      "note": "Declared in system.toml."
+     }
+    }
+   },
+   "alta-exchange": {
+    "quick": {
+     "line": "The exchange lane between this system and a peer.",
+     "value": "Messages and shared work, each side keeps its own data."
+    },
+    "advanced": {
+     "what": "alta-exchange is the only link between two owners' systems. Each side decides what crosses; neither reads the other.",
+     "status": {
+      "level": "build",
+      "note": "Declared per peer in system.toml (via)."
+     }
+    }
+   },
+   "core-agent": {
+    "quick": {
+     "line": "A core agent of this system: it holds one lifecycle function.",
+     "value": "Build, run, state, audit or reserve, each kept by its own agent."
+    },
+    "advanced": {
+     "what": "The five core agents (Architect, Operator, Memory, Reviewer, Guardian) each hold one function of the system's lifecycle, with an element of the generating cycle (Wood, Fire, Earth, Metal, Water). The panel lists the modules this agent carries and their state, from alta-map.",
+     "status": {
+      "level": "build",
+      "note": "State per agent from alta-map."
+     }
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,29 @@
+#!/bin/zsh
+# scripts/install/alta-engine-link: link every Alta Engine command (agents/<id>/*, scripts/<folder>/*, tools/<module>/*,
+# views/*: lib/alta_owner.py linked_files, R-038 point 13) into ~/.local/bin. alta-bootstrap S4 does the same on install.
+# Dry run by default. Creates missing links only: an existing entry that is not already this engine's link is reported
+# (SKIP) and never replaced, so a machine that runs these tools from another checkout is left as is.
+#
+# usage: alta-engine-link [--apply] [--bin-dir DIR]     (default ~/.local/bin)
+set -uo pipefail
+case "${1:-}" in --help|-h) sed -n 2,7p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+ENGINE="${0:A:h:h:h}" APPLY=0 BIN="$HOME/.local/bin"
+while (( $# )); do
+  case "$1" in --apply) APPLY=1 ;; --bin-dir) BIN="${2:a}"; shift ;; *) echo "unknown argument: $1" >&2; exit 64 ;; esac; shift
+done
+[[ -e "$ENGINE/.alta-engine" ]] || { echo "FAIL $ENGINE is not an Alta Engine checkout (.alta-engine marker missing)" >&2; exit 2; }
+(( APPLY )) && mkdir -p "$BIN"
+new=0 ok=0 skip=0
+rels=(${(f)"$(/usr/bin/python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1] + "/lib"); import alta_owner; print("\n".join(alta_owner.linked_files(sys.argv[1])))' "$ENGINE")"}) \
+  || { echo "FAIL lib/alta_owner.py linked_files" >&2; exit 2; }
+for rel in $rels; do   # one definition of a linked command (lib/alta_owner.py linked_rel); workflows link their own commands
+  f="$ENGINE/$rel" l="$BIN/${rel:t}"
+  if [[ -L "$l" && "${l:A}" == "${f:A}" ]]; then (( ok++ ))
+  elif [[ -e "$l" || -L "$l" ]]; then print -r -- "  SKIP ${f:t}: $l exists ($( [[ -L $l ]] && readlink "$l" || echo file)), not replaced"; (( skip++ ))
+  else
+    if (( APPLY )); then ln -s "$f" "$l" && print -r -- "  LINK ${f:t}"; else print -r -- "  [dry-run] would link ${f:t} -> $f"; fi
+    (( new++ ))
+  fi
+done
+print -r -- "== $new new, $ok already linked, $skip skipped (bin dir $BIN, mode $( (( APPLY )) && echo apply || echo dry-run))"
+[[ ":$PATH:" == *":$BIN:"* ]] || print -r -- "note: $BIN is not on PATH; add it to your shell profile"

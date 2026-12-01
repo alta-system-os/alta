@@ -1,0 +1,41 @@
+{
+  "_template": "Module daemon-memory (the Daemon = main agent + memory), created by alta-bootstrap M3, disabled. From live job 88c50a56 of the reference system, owner values made placeholders.",
+  "agentId": "{{main_agent}}",
+  "delivery": {
+    "channel": "last",
+    "mode": "none"
+  },
+  "description": "Module daemon-memory: weekly (Sunday 10:30), the Daemon runs state-act propose-retention (proposal files only, never moves or deletes) and, when there are proposals, opens one blocked card for the owner and tells the owner through main.",
+  "displayName": "Daemon \u00b7 retention proposals",
+  "enabled": false,
+  "name": "Daemon \u00b7 retention proposals",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@retention-proposals.message.md",
+    "model": "{{model_primary}}",
+    "timeoutSeconds": 600,
+    "toolsAllow": [
+      "exec",
+      "gbrain__remember",
+      "message",
+      "sessions_send",
+      "workboard_block",
+      "workboard_comment",
+      "workboard_create",
+      "workboard_list",
+      "workboard_read"
+    ]
+  },
+  "schedule": {
+    "expr": "30 10 * * 0",
+    "kind": "cron",
+    "tz": "{{timezone}}"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "wakeMode": "now"
+}

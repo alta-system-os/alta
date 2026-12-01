@@ -1,0 +1,92 @@
+# Guardian (core) system agent definition, rendered from alta-system/engine agents/guardian/ into
+# <owner>-guardian at creation (schema: playbook modules/agent-repos.md). Placeholders: see README.md here.
+# Core agent (R-048): the display name is fixed, "Guardian (core)"; it is not a persona the owner renames.
+# Water / RESERVE (R-050): judgement over the guard scripts, never a brake. Every control stays in scripts.
+id = "guardian"
+display_name = "Guardian (core)"
+emoji = "🛡️"
+owner = "{{owner_slug}}"
+domain = "guardian"
+manifest_module = "agent-guardian"
+workspace = "~/.openclaw/workspace-guardian"
+template = "alta-system/engine@{{template_ref}}"  # system agent: template in Alta Engine
+
+[model]
+decision = "guardian-model"            # owner decision-cache id ({{OWNER_NAME}}'s Brain: anthropic/claude-sonnet-5-5, 2026-11-25)
+primary = "{{model_primary}}"
+fallbacks = []
+
+[channel]
+kind = "telegram"
+session = "agent:guardian:main"        # own topic in the owner's group; the topic id lives in openclaw.json
+
+[tools]
+# No write/edit/apply_patch: the agent changes nothing by itself. Its only change path is guardian-act (bounded).
+# No read: guardian-act status / restore-report give it every reading it needs; a file reader would expose private
+# streams (memory, data collection, transcripts) to an agent that has no use for them.
+allow = ["exec", "sessions_send", "message", "workboard_list", "workboard_read", "workboard_create",
+         "workboard_comment"]
+deny = ["read", "write", "edit", "apply_patch", "process", "browser", "computer", "automations", "gateway", "openclaw",
+        "secrets", "sessions_spawn", "sessions_create", "skill_workshop", "gbrain__remember", "gbrain__forget",
+        "workboard_complete", "workboard_move", "workboard_block", "workboard_dispatch", "workboard_claim",
+        "canvas", "nodes", "terminal"]
+
+[tools.exec]                           # allowlist mode, ask = "off": anything else is denied
+# Applied with `openclaw approvals allowlist add --agent guardian <path>` (exec approvals store, not openclaw.json).
+# The entry matches the RESOLVED executable path (found live on the Reviewer: a ~/.local/bin link entry alone denies the
+# script, because the link resolves into the OS repo). So the resolved repo path is the entry that matters; the link
+# path is kept for readability. guardian-act validates its own arguments (verbs, key allowlist, bounds in code).
+mode = "allowlist"
+ask = "off"
+askFallback = "deny"                   # approvals floor (agents/EXEC-APPROVALS-FLOOR.md): mandatory install step
+allow = ["{{engine}}/agents/guardian/guardian-act", "~/.local/bin/guardian-act"]
+
+[wake]
+automations = ["Guardian · night plan", "Guardian · operator over budget"]
+night_plan = "15 0 * * * ({{timezone}})"   # before the night window
+on_budget = "trigger on status.json escalation.budget.over (pulse.py), 6 h dedupe"
+
+[watch]                                 # every holder has two watchers (rule R-043, views.yaml `holders`)
+function = "reserve"                    # RESERVE = Water (lifecycle.md §1)
+controller = "status.json freshness"    # Earth limits Water: guardian-act check FAILs on a stale status.json
+mother = "reviewer"                     # Metal feeds Water: daily read of the guardian ledger and budget changes
+watches = ["run", "build"]              # Water controls Fire (Operator budget, via pulse.py); Water feeds Wood (night plan)
+
+[link]
+files = ["SOUL.md", "IDENTITY.md", "AGENTS.md"]
+
+[instance]
+paths = ["memory/*"]                    # working notes: instance data, never committed
+
+# Hook points (R-053 amendment 2026-11-28, plan architect/plans/2026-11-28-core-agent-overlays-and-hooks.md).
+# The owner fills them in <core>/agents/guardian/hooks.toml (+ addenda/, automations/); alta-bootstrap step 1 renders
+# this template plus the fillers into the workspace. A filler never removes template text, re-allows a denied tool,
+# changes the display name or resolves outside core: that is an Engine change.
+[hooks.charter-addendum]
+when = "render"
+kind = "addendum"
+target = "AGENTS.md"                   # block <!-- alta-engine:hook:charter-addendum BEGIN ref=... --> ... END
+max_lines = 80
+contract = 1
+doc = "Owner-specific rules appended to the agent's AGENTS.md (never replaces template text)."
+
+[hooks.extra-tools]
+when = "render"
+kind = "extend"
+field = "tools.allow"                  # merged into the Gateway entry (step 3); [tools].deny always wins
+contract = 1
+doc = "Extra tools allowed for this agent."
+
+[hooks.extra-exec]
+when = "render"
+kind = "extend"
+field = "tools.exec.allow"             # each entry resolves into the owner's core repo
+contract = 1
+doc = "Extra exec allowlist entries (owner hook commands in core)."
+
+[hooks.extra-automations]
+when = "render"
+kind = "extend"
+field = "automations"                  # agents/guardian/automations/<slug>.json, declarationKey alta:agent-guardian-owner:<slug>
+contract = 1
+doc = "Owner automations run by this agent (created disabled, never overwritten)."

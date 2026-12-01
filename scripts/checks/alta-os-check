@@ -1,0 +1,910 @@
+#!/usr/bin/env -S /usr/bin/python3 -I
+"""alta-os-check [--quiet] [--live] [--module NAME] : read-only health check of the owner OS core.
+
+For every module in MANIFEST.yaml:
+  - syntax of its scripts (zsh -n / bash -n; Python is compiled in memory, no __pycache__ written),
+  - the ~/.local/bin entry of each script is a symlink to the repo copy (run from a worktree, a script that does not
+    exist yet in the runtime checkout is a WARN "not linked yet" (or, if the link to the runtime checkout was created
+    before the merge, a WARN "lands at merge") and its checks run on the worktree copy, so new scripts never need a
+    link into a worktree and a link made before the merge keeps main green after it; a linked script the branch changed
+    also has its checks run on the worktree copy),
+  - every path referenced by its automations (payload message/script, trigger script, `refs` of a redacted private job) exists,
+  - Engine modules (layer alta-engine) list automation templates ({template: <path>}), never Gateway ids: each template and
+    its @files exist and are in the module's files; a live export is matched to its template by declarationKey
+    alta:<module>:<slug> or by name (lib/automation_templates.py); a template no module declares is a WARN,
+  - every script referenced by its skills exists (other missing skill paths are warnings),
+  - its LaunchAgents exist and their ProgramArguments paths exist,
+  - its read-only check commands (MANIFEST `check:`) succeed, each within 600 s ("timeout after N s" otherwise;
+    ALTA_CHECK_TIMEOUT_S=<positive integer> overrides the limit, an invalid value is a WARN and keeps 600 s).
+Repo-wide: every linked script (executable agents/<id>/*, scripts/<folder>/*, tools/<module>/*, views/*), every file
+of a tools/<module>/ folder (and every .py of a tools/<module>/<pkg>/ helper package) belongs to a module, no bin/
+folder, no catalogue/ folder (retired: optional workflows live in alta-system/workflows, R-058 amendment 2026-11-29) and
+no file directly under scripts/ (folder layout, R-038 point 13), every exported automation belongs to a module
+(or is listed in external_automations or transient_automations, or is a deleteAfterRun one-shot; a transient id
+that is gone is never a FAIL),
+MANIFEST used_by matches a fresh scripts/checks/depmap.py run (warning), skills mirror matches the live skills (warning;
+a skill shipped by an Engine workflow or a package is checked against that source, never expected in core skills/).
+Private automations (plan 2026-11-27 engine flip §5): an exported job of an agent with personal_content = true, or
+labelled or flagged private, carries only redaction markers in its free-text fields (FAIL otherwise).
+Host: no dangling ~/.local/bin link (FAIL); every LaunchAgent whose label starts with a MANIFEST `launchagent_prefixes`
+entry (default ai.altasystem.) is listed in a module's launchagents (WARN).
+Reserved ids: a retired or reused agent id appears only in the history files allowlisted for it (FAIL). The table is
+owner data: the MANIFEST top-level key `reserved_ids:` ({word: [glob | {glob: G, lines: REGEX}]}; `{}` disables the
+check). Without that key, the built-in table RESERVED_IDS (one owner's history: guardian Fire -> Water) applies only when
+the owner repo has architect/views.yaml (that owner's layout); otherwise no word is reserved, so a new owner's core can
+name the Guardian core agent (salvaged from Engine kuro/2026-11-25-owner-manifest-list, 6b04255).
+Owner core (alta.lock at the root of an owner repo that is not the Engine checkout; lib/alta_core.py, R-059): a code file
+identical or near-identical to Engine or shared-repo code FAILs, code no owner module (MANIFEST layer: owner, modules/<id>/)
+and no hook filler declares WARNs, personal_content = true FAILs; every agents/<id>/ is checked (form A fillers through
+alta-hook check agent-<id>, form B agent.toml shape).
+--live also compares automations/ with the Gateway (`openclaw automations list`, read-only) and reads each automation's
+enabled flag from the Gateway instead of the export, and runs `alta-bootstrap automation-check` (every Engine template
+present on the Gateway: missing FAIL, disabled WARN before the install marker and FAIL after, drift WARN). Paths under ~/.local/share/worktrees/ are never required paths.
+Watch matrix (R-043): one row per holder of architect/views.yaml `holders`, "N/2 watchers live", from `holder_probes`:
+code probes always (file + literal marker), automation and LaunchAgent probes with --live; a watcher with a dead probe
+or no probes is a WARN. --holders also runs each watcher's `simulate` commands (its simulated miss must trigger it;
+a failing simulation is a FAIL).
+
+--changed (pre-commit): every structure check, but a module's `check:` commands only when the staged paths touch the
+module (its files, its `path`, the folder of its module.toml); the full run stays the Reviewer's merge gate.
+A module with `phase: paused` (turned off on purpose) never FAILs on an absent or disabled LaunchAgent or a failing
+check command: WARN.
+Prints OK / WARN / FAIL per module, then a summary. Exit 1 when any FAIL. Never writes, uploads or sends anything."""
+import filecmp, fnmatch, glob, json, os, plistlib, re, subprocess, sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib"))
+import alta_owner  # noqa: E402  owner OS repo + owner slug: env, then ~/.config/alta/system.toml, then this checkout
+import automation_privacy  # noqa: E402  private automations: redaction markers, refs, plain-text check
+import automation_templates  # noqa: E402  Engine automation templates: paths, declarationKey, @files
+import alta_core  # noqa: E402  owner core repo: no copy of shared code, agent fillers (R-059)
+ENGINE = alta_owner.code_root(__file__)    # this code and the scripts it runs (sync-skills, export, depmap)
+REPO = alta_owner.os_repo(ENGINE)            # owner content: MANIFEST, skills/, automations/ (same dir before the flip)
+# In a linked git worktree, ~/.local/bin links still point at the main checkout: accept both.
+try:
+    _common = subprocess.run(["git", "-C", REPO, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                             capture_output=True, text=True, timeout=5,
+                             env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")}).stdout.strip()
+    LIVE_REPO = os.path.dirname(_common) if _common.endswith("/.git") else REPO
+except Exception:
+    LIVE_REPO = REPO
+HOME = os.path.expanduser("~")
+LINKDIR = os.path.join(HOME, ".local/bin")
+WORKTREES = os.path.join(HOME, ".local/share/worktrees")
+ARGS = sys.argv[1:]
+if "-h" in ARGS or "--help" in ARGS:
+    print(__doc__); sys.exit(0)
+QUIET, LIVE, HOLDERS = "--quiet" in ARGS, "--live" in ARGS, "--holders" in ARGS
+ONLY = ARGS[ARGS.index("--module") + 1] if "--module" in ARGS else None
+CHANGED = "--changed" in ARGS   # pre-commit (thin-core plan §8): module check commands only for modules the staged paths touch
+
+
+PACKAGES = os.environ.get("ALTA_PACKAGES_DIR") or os.path.join(os.path.expanduser("~"), "alta_system", "alta-system", "packages")
+# the alta-system/workflows checkout (INTERFACE.md section 3.1): $ALTA_WORKFLOWS, else system.toml `workflows`, else the
+# default clone path
+WORKFLOWS = os.path.expanduser(os.environ.get("ALTA_WORKFLOWS") or str(alta_owner.system_toml().get("workflows") or "")
+                               or os.path.join("~", "alta_system", "alta-system", "workflows"))
+
+
+def skill_source(m, s):
+    """SKILL.md of skill s of module m: shipped by the module (a file .../skills/<s>/SKILL.md it lists), by a workflow
+    of the alta-system/workflows checkout (<checkout>/<id>/skills/<s>/) or a package clone
+    (~/alta_system/alta-system/packages/<id>/skills/<s>/), else the owner's core mirror skills/<s>/. None when none
+    exists."""
+    for f in m.get("files") or []:
+        if str(f).endswith(f"/skills/{s}/SKILL.md") and os.path.exists(R(f)):
+            return R(f)
+    hits = sorted(os.path.realpath(x) for x in glob.glob(os.path.join(WORKFLOWS, "*", "skills", s, "SKILL.md")))
+    hits += sorted(os.path.realpath(x) for x in glob.glob(os.path.join(PACKAGES, "*", "skills", s, "SKILL.md")))
+    if hits:
+        return hits[0]
+    p = R("skills", s, "SKILL.md")
+    return p if os.path.exists(p) else None
+
+
+def staged_paths():
+    """Repo-relative paths staged in REPO (git diff --cached), or None when git cannot say (then every check runs)."""
+    try:
+        r = subprocess.run(["git", "-C", REPO, "diff", "--cached", "--name-only", "-z"], capture_output=True, timeout=30,
+                           env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+        return [x for x in r.stdout.decode("utf-8", "replace").split("\0") if x] if r.returncode == 0 else None
+    except Exception:
+        return None
+
+
+def module_touched(m, paths):
+    """True when a staged path is one of the module's files, sits under its `path`, or under the folder of a
+    module.toml it owns (tools/<module>/)."""
+    files = [str(f) for f in (m.get("files") or [])]
+    dirs = [os.path.dirname(f) + "/" for f in files if f.endswith("module.toml")]
+    if isinstance(m.get("path"), str):
+        dirs.append(m["path"].rstrip("/") + "/")
+    return any(p in files or any(p.startswith(d) for d in dirs) for p in paths)
+R = lambda *p: os.path.join(REPO, *p)
+E = lambda *p: os.path.join(ENGINE, *p)
+# No GIT_* variable reaches the checks and helpers: under the pre-commit hook git exports GIT_DIR/GIT_INDEX_FILE, and a
+# selftest that builds a temp repo would then write into the real checkout (a re-init sets core.bare=true; card 0dba8f62).
+ENV = dict({k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, ALTA_OS_REPO=REPO, PATH=f"{HOME}/.local/bin:{HOME}/.openclaw/bin:{HOME}/.bun/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+
+
+# Reserved ids (R-050 amendment, 2026-11-25): an id that changed meaning must not survive outside history, or a leftover
+# reference silently points at the wrong agent. `guardian` was the Fire agent (renamed operator) and is reused for the
+# Water agent "Guardian (core)". Each entry lists, as fnmatch globs on repo paths, the only files allowed to contain the
+# word (case-insensitive). An entry is a glob (any line of the file may contain the word) or a (glob, regex) pair: in
+# a shared file, every line containing the word must also match the regex, so only the new meaning's own lines pass.
+# The Water agent's files (build/2026-11-25-guardian-water) are listed below: its script, its template, and its lines
+# in MANIFEST.yaml and views.yaml.
+_GUARDIAN_WATER = (r"agent-guardian|guardian-act|Guardian \(core\)|Guardian core agent|templates/agents/guardian/"
+                   r"|templates/owner-os-repo/agents/guardian/"
+                   r"|lifecycle/guardian/|agent:guardian|optional key guardian|{{OWNER_NAME}} Brain/Guardian"
+                   r'|holder: "guardian \(judgement'
+                   r"|Guardian · (night plan|operator over budget)|agent-check\.sh guardian")
+RESERVED_IDS = {
+    "guardian": (
+        "scripts/checks/alta-os-check",                      # this allowlist
+        "tests/test_reserved_ids.py",                        # this rule's test (template job exports)
+        "tests/test_alta_manifest.py",                       # reserved ids as owner data (fixture word)
+        "architect/rules-registry.md",            # rule history (why/source/amendments)
+        "architect/plans/20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*",      # dated plans
+        "architect/proposals/20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*",  # dated proposals (and their folders)
+        "architect/inbox/*",                      # dated inbox entries (questions, ideas, briefs)
+        "*CHANGELOG*", "*changelog*",
+        "decisions/registry.toml",                # Water agent entry guardian-model + history of operator-*
+        "agents/guardian/guardian-act",                       # Water agent: its hands (R-050)
+        "templates/agents/guardian/*",            # Water agent: its template
+        "templates/owner-os-repo/agents/guardian/*",  # Water agent: its owner fillers skeleton (core-agent hooks plan)
+        "agents/guardian/*",                      # Water agent: its fillers folder in an owner core (form A, R-059)
+        "agents/architect/records/*",             # history: the Architect's records in an owner core (R-059)
+        "scripts/install/alta-bootstrap",                     # Water agent: one of the four core agents it installs (module bootstrap)
+        "scripts/engine-flip/alta-engine-stage",              # Water agent: its agents/guardian/ folder in the stage layout
+        "views/alta-map",                           # Water agent: one of the five core agents of the map (module galaxy, R-050)
+        ("views/galaxy/README.md", _GUARDIAN_WATER), # Water agent: core agent list of the map docs (module galaxy)
+        ("views/galaxy/catalogue.json", _GUARDIAN_WATER), # Water agent: module agent-guardian in the catalogue snapshot (galaxy)
+        "views/galaxy/tests/test_alta_map.py",    # Water agent: core agent order asserted by the map tests (galaxy)
+        ("overlays/galaxy/drawing.json", r'^\s*"guardian": -?\d+,?$'),  # Water agent: its core-slot angle in the owner drawing (galaxy-live)
+        ("views/galaxy/site/base.json", r"Guardian \(Water, reserve\)|Reviewer, Guardian\)"),  # Water agent: core-agent legend text of the galaxy page (galaxy)
+        ("MANIFEST.yaml", _GUARDIAN_WATER),       # Water agent: module agent-guardian lines only
+        ("architect/views.yaml", _GUARDIAN_WATER),  # Water agent: views row and holders.reserve only
+        ("automations/INDEX.md", _GUARDIAN_WATER),  # Water agent: its two automation rows only
+        ("templates/alta-engine/README.md", _GUARDIAN_WATER),  # Water agent: Engine README rows (core agents, module list)
+        ("DEPENDENCIES.md", _GUARDIAN_WATER),     # generated by depmap.py: Water agent's guardian-act, templates and automations only
+        "automations/49c52d3c-bc2c-4414-8d8c-48502079e3c9.json",  # Water agent: Guardian · night plan export
+        "automations/f2b745a9-5ecf-49b2-b8c7-d60cc1b77def.json",  # Water agent: Guardian · operator over budget export
+    ),
+}
+# An automation export whose declarationKey carries this prefix is the new meaning's own Engine template job (alta-bootstrap
+# step 6 / automation-update), whatever its id on this machine: allowed. The two ids above predate declarationKey.
+RESERVED_DECLARATION_PREFIX = {"guardian": "alta:agent-guardian:"}
+
+
+def _template_job_of(repo, path, word):
+    prefix = RESERVED_DECLARATION_PREFIX.get(word)
+    if not prefix or not re.fullmatch(r"automations/[^/]+\.json", path):
+        return False
+    try:
+        with open(os.path.join(repo, path), encoding="utf-8") as f:
+            return str(json.load(f).get("declarationKey") or "").startswith(prefix)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def reserved_ids(man, repo=None):
+    """(table, source, problems): the reserved-id table for this owner, where it comes from, and shape problems of the
+    owner key (warnings; bad entries are dropped)."""
+    repo = repo or REPO
+    raw, problems = (man or {}).get("reserved_ids"), []
+    if raw is None:
+        if os.path.exists(os.path.join(repo, "architect", "views.yaml")):
+            return RESERVED_IDS, "RESERVED_IDS in scripts/checks/alta-os-check", problems
+        return {}, "none (no reserved_ids key in MANIFEST.yaml)", problems
+    if not isinstance(raw, dict):
+        return {}, "MANIFEST.yaml reserved_ids", [f"MANIFEST.yaml reserved_ids must be a mapping, found {type(raw).__name__}"]
+    table = {}
+    for word, allow in raw.items():
+        if not isinstance(allow, list):
+            problems.append(f"MANIFEST.yaml reserved_ids.{word} must be a list of globs"); continue
+        rows = []
+        for a in allow:
+            if isinstance(a, str):
+                rows.append(a)
+            elif isinstance(a, dict) and isinstance(a.get("glob"), str) and isinstance(a.get("lines"), str):
+                try:
+                    re.compile(a["lines"])
+                except re.error as e:
+                    problems.append(f"MANIFEST.yaml reserved_ids.{word}: bad lines regex for {a['glob']}: {e}"); continue
+                rows.append((a["glob"], a["lines"]))
+            else:
+                problems.append(f"MANIFEST.yaml reserved_ids.{word}: entry {a!r} is not a glob nor {{glob, lines}}")
+        table[str(word).lower()] = tuple(rows)
+    return table, "MANIFEST.yaml reserved_ids", problems
+
+
+def reserved_id_hits(repo=None, table=None):
+    """{word: [paths outside its allowlist that contain it]} from git grep on tracked files (names and content)."""
+    import fnmatch
+    repo = repo or REPO
+    out = {}
+    for word, allow in (RESERVED_IDS if table is None else table).items():
+        g = subprocess.run(["git", "-C", repo, "grep", "-I", "-i", "-l", "-F", word], capture_output=True, text=True)
+        n = subprocess.run(["git", "-C", repo, "ls-files"], capture_output=True, text=True)
+        paths = set(g.stdout.split("\n")) | {x for x in n.stdout.split("\n") if word in x.lower()}
+        bad = []
+        for x in sorted(p for p in paths if p):
+            if any(isinstance(a, str) and fnmatch.fnmatch(x, a) for a in allow) or _template_job_of(repo, x, word):
+                continue
+            scoped = [a[1] for a in allow if isinstance(a, tuple) and fnmatch.fnmatch(x, a[0])]
+            if scoped and word not in x.lower():
+                try:
+                    lines = open(os.path.join(repo, x), encoding="utf-8", errors="replace").read().splitlines()
+                except OSError:
+                    lines = []
+                stray = [i + 1 for i, l in enumerate(lines)
+                         if word in l.lower() and not any(re.search(rx, l) for rx in scoped)]
+                if not stray:
+                    continue
+                x = f"{x}:{','.join(map(str, stray[:5]))}"
+            bad.append(x)
+        if bad:
+            out[word] = bad
+    return out
+
+
+MAN_WARNS = []   # (module or None, message) from lib/alta_manifest.py
+
+
+def load_manifest():
+    """The MANIFEST in mapping form, whatever its layout (mapping, or the older list layout of some owner repos), via
+    lib/alta_manifest.py. Its warnings go to the repo row."""
+    import alta_manifest  # noqa: PLC0415
+    try:
+        doc, w = alta_manifest.load(REPO, R("MANIFEST.yaml"))
+    except FileNotFoundError:
+        sys.exit("FAIL MANIFEST.yaml missing")
+    except alta_manifest.ManifestError as e:
+        sys.exit(f"FAIL {e}")
+    MAN_WARNS[:] = w
+    return doc
+
+
+def expand(p):
+    p = re.sub(r"^(~|\$HOME|\$\{HOME\})", HOME, p)
+    return p
+
+
+PATH_RE = re.compile(r"(?:~|\$HOME|\$\{HOME\}|/Users/[A-Za-z0-9_.-]+)/[^\s\"'`<>()|;,*\\]+")
+
+
+# A quoted path may contain spaces ("$HOME/Library/Mobile Documents/..."): read it whole, then blank it out so the
+# unquoted pass does not also report its truncated prefix (salvaged from Engine kuro/2026-11-25-owner-manifest-list).
+QUOTED_PATH_RE = re.compile(r"""(["'])((?:~|\$HOME|\$\{HOME\}|/Users/[A-Za-z0-9_.-]+)/[^"'`\n]* [^"'`\n]*)\1""")
+RUNTIME = []   # optional_paths of every module (set in main): runtime data, never a dependency
+
+
+def is_runtime(ref):
+    """A path matching a module's optional_paths (the path, anything under it, or an fnmatch glob)."""
+    e = expand(ref).rstrip("/")
+    return any(e == r or e.startswith(r + "/") or fnmatch.fnmatch(e, r) for r in RUNTIME)
+
+
+def referenced_paths(text):
+    """Absolute/home paths mentioned in free text, minus placeholders and runtime-built names. Quoted paths keep their
+    spaces; a quoted command with options or arguments ("<script> -x", "<script> today") is not a path with spaces."""
+    out, text, quoted = set(), text or "", []
+
+    def take(q):
+        p = q.group(2)
+        head, rest = p.split(" ", 1)
+        if re.search(r"\s-{1,2}[A-Za-z]", p) or os.path.isfile(expand(head)) or ("/" not in rest and not os.path.exists(expand(p))):
+            return q.group(0)
+        quoted.append(p)
+        return " "
+    text = QUOTED_PATH_RE.sub(take, text)
+    for m in quoted + PATH_RE.findall(text):
+        m = m.rstrip(".:)]}»")
+        if any(x in m for x in ("YYYY", "<", "{", "$(")) or m.endswith("-") or m.endswith("/Library/Application"):
+            continue
+        if "$" in re.sub(r"^(\$HOME|\$\{HOME\})", "", m)[1:]:   # runtime-built name after the home prefix ($Y, $DATE)
+            continue
+        if expand(m).startswith(WORKTREES + "/"):   # worktrees are created on demand (charter 2), never a dependency
+            continue
+        out.add(m)
+    return sorted(out)
+
+
+def live_enabled():
+    """{automation id: enabled} read from the Gateway (list only), or {} when it cannot be read."""
+    try:
+        raw = subprocess.run(["openclaw", "automations", "list", "--all", "--json"], capture_output=True, text=True,
+                             timeout=30, env=ENV).stdout
+        return {j["id"]: bool(j.get("enabled")) for j in json.loads(raw[raw.index("{"):])["jobs"]}
+    except Exception:
+        return {}
+
+
+def live_jobs():
+    """{automation name: enabled} from the Gateway, or None when it cannot be read."""
+    try:
+        raw = subprocess.run(["openclaw", "automations", "list", "--all", "--json"], capture_output=True, text=True,
+                             timeout=30, env=ENV).stdout
+        return {j.get("name") or "": bool(j.get("enabled")) for j in json.loads(raw[raw.index("{"):])["jobs"]}
+    except Exception:
+        return None
+
+
+def loaded_launchagents():
+    try:
+        out = subprocess.run(["/bin/launchctl", "list"], capture_output=True, text=True, timeout=10).stdout
+        return {l.split("\t")[-1] for l in out.splitlines()[1:] if l.strip()}
+    except Exception:
+        return None
+
+
+def probe_dead(p, jobs=None, las=None):
+    """None when the probe holds (or cannot be checked in this mode), else why it is dead."""
+    kind, _, arg = p.partition(":")
+    if kind == "code":
+        rel, _, marker = arg.partition("#")
+        f = next((x for x in (R(rel), E(rel)) if os.path.isfile(x)), None)
+        if not f:
+            return f"{rel} missing"
+        if marker and marker not in open(f, encoding="utf-8", errors="replace").read():
+            return f"{rel} lacks '{marker}'"
+        return None
+    if kind == "automation":
+        if jobs is None:
+            return None if not (LIVE or HOLDERS) else "automation list unreadable"
+        hit = [e for n, e in jobs.items() if (n.startswith(arg[:-1]) if arg.endswith("*") else n == arg)]
+        return None if any(hit) else (f"automation '{arg}' disabled" if hit else f"automation '{arg}' not installed")
+    if kind == "launchagent":
+        if las is None:
+            return None if not (LIVE or HOLDERS) else "launchctl list unreadable"
+        return None if arg in las else f"LaunchAgent {arg} not loaded"
+    return f"unknown probe kind {kind}"
+
+
+def holders_rows(doc, jobs=None, las=None, simulate=False, runner=None):
+    """[(row name, fails, warns)] for the watch matrix (R-043): each holder's two watchers proven by holder_probes."""
+    rows, probes, cache = [], (doc or {}).get("holder_probes") or {}, {}
+    for hname, h in ((doc or {}).get("holders") or {}).items():
+        fails, warns, live = [], [], 0
+        for role in ("controller", "mother"):
+            w = ((h or {}).get("watched_by") or {}).get(role) or {}
+            pr = probes.get(f"{hname}.{role}") or {}
+            if not w.get("who"):
+                continue  # reported by the matrix shape check
+            if not pr.get("probes"):
+                warns.append(f"{role} ({w['who'][:40]}): no holder_probes entry, not proven live")
+                continue
+            dead = [d for d in (probe_dead(p, jobs, las) for p in pr["probes"]) if d]
+            for d in dead:
+                warns.append(f"{role} ({w['who'][:40]}): dead probe: {d}")
+            sim_bad = []
+            if simulate:
+                for cmd in pr.get("simulate") or []:
+                    if cmd not in cache:
+                        cache[cmd] = (runner or run_check)("cd " + ENGINE + " && ./" + cmd)
+                    if cache[cmd]:
+                        sim_bad.append(f"`{cmd}`: {cache[cmd]}")
+                if not pr.get("simulate"):
+                    warns.append(f"{role}: no simulated miss ({pr.get('simulate_note') or 'no simulate entry'})")
+            for b in sim_bad:
+                fails.append(f"{role}: simulated miss not caught: {b}")
+            if not dead and not sim_bad:
+                live += 1
+        rows.append((f"holders.{hname} ({live}/2 watchers live" + (", misses simulated" if simulate else "") + ")",
+                     fails, warns))
+    return rows
+
+
+SCRIPT_TOPS = ("agents", "scripts", "tools", "views")   # top folders of linked scripts (used_by keys = script:<name>)
+
+
+def is_script_path(p):
+    e = expand(p)
+    return e.startswith(LINKDIR + "/") or "/bin/" in e or bool(re.search(r"/(agents|scripts|tools)/[^/]+/[^/]+$", e)) or e.endswith((".py", ".sh"))
+
+
+def shebang(path):
+    try:
+        return open(path, "rb").readline().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def syntax(path):
+    sb = shebang(path)
+    if path.endswith(".py") or "python" in sb:
+        try:
+            compile(open(path, encoding="utf-8").read(), path, "exec")   # in memory: no .pyc written
+            return None
+        except SyntaxError as e:
+            return f"python syntax: {e.msg} line {e.lineno}"
+    shell = "zsh" if ("zsh" in sb or path.endswith(".zsh")) else ("bash" if ("bash" in sb or "/sh" in sb or path.endswith(".sh")) else None)
+    if not shell:
+        return None
+    r = subprocess.run([shell, "-n", path], capture_output=True, text=True)
+    return None if r.returncode == 0 else f"{shell} -n: {(r.stderr or r.stdout).strip()[-200:]}"
+
+
+CHECK_TIMEOUT_DEFAULT = 600   # alta-bootstrap selftest ~136 s alone, past 300 s under parallel load (thin-core plan §8, 2026-11-28)
+
+
+def check_timeout():
+    """Per-command limit of run_check: ALTA_CHECK_TIMEOUT_S (a positive integer), else 600 s.
+    An invalid value falls back to 600 s with a WARN on stderr (it never blocks the check)."""
+    raw = os.environ.get("ALTA_CHECK_TIMEOUT_S", "").strip()
+    if not raw:
+        return CHECK_TIMEOUT_DEFAULT
+    if re.fullmatch(r"[0-9]+", raw) and int(raw) > 0:
+        return int(raw)
+    print(f"WARN  ALTA_CHECK_TIMEOUT_S={raw!r} is not a positive integer, using {CHECK_TIMEOUT_DEFAULT} s", file=sys.stderr)
+    return CHECK_TIMEOUT_DEFAULT
+
+
+CHECK_TIMEOUT_S = check_timeout()
+
+
+CHECK_CWD = ["/tmp"]   # list-layout owner repos run their checks from the repo (MANIFEST check_cwd), set in main
+
+
+def run_check(cmd):
+    try:
+        r = subprocess.run(["/bin/zsh", "-c", cmd], capture_output=True, text=True, timeout=CHECK_TIMEOUT_S, env=ENV,
+                           cwd=CHECK_CWD[0])
+    except subprocess.TimeoutExpired:
+        return f"timeout after {CHECK_TIMEOUT_S} s"
+    if r.returncode == 0:
+        return None
+    # A later OK line must not hide the actual failure (task-dispatch has multiple checks).
+    lines = (r.stderr + "\n" + r.stdout).splitlines()
+    failure = next((line for line in lines if line.lstrip().startswith("FAIL")), None)
+    detail = failure or next((line for line in reversed(lines) if line.strip()), "")
+    return f"exit {r.returncode} {detail[:160]}"
+
+
+class Report:
+    def __init__(self):
+        self.rows = []
+
+    def module(self, name, fails, warns):
+        self.rows.append((name, fails, warns))
+        tag = "FAIL" if fails else ("WARN" if warns else "OK")
+        if QUIET and tag == "OK":
+            return
+        print(f"{tag:<4}  {name}")
+        for f in fails:
+            print(f"        FAIL {f}")
+        for w in warns:
+            print(f"        warn {w}")
+
+
+def main():
+    man = load_manifest()
+    mods = man.get("modules") or {}
+    CHECK_CWD[0] = REPO if man.get("check_cwd") == "repo" else "/tmp"
+    RUNTIME[:] = sorted({expand(str(x)).rstrip("/") for mm in mods.values() if isinstance(mm, dict)
+                         for x in (mm.get("optional_paths") or [])})
+    rep = Report()
+    autos = {}
+    for p in glob.glob(R("automations", "*.json")):
+        a = json.load(open(p)); autos[a["id"]] = a
+    # `enabled` comes from the export, which can be stale; --live reads the flag from the Gateway instead.
+    enabled_src = "in the automations/ export; run with --live or refresh it with scripts/sync/export-automations.sh"
+    if LIVE:
+        le = live_enabled()
+        for i, e in le.items():
+            if i in autos:
+                autos[i]["enabled"] = e
+        if le:
+            enabled_src = "on the Gateway"
+    owner = {}
+    for name, m in mods.items():
+        for f in m.get("files") or []:
+            owner.setdefault(f, []).append(name)
+    auto_owner = {a["id"]: n for n, m in mods.items() for a in (m.get("automations") or []) if a.get("id")}
+    # Engine modules list templates ({template: <path>}); a live export belongs to the module whose template has its
+    # declarationKey (alta:<module>:<slug>) or, for a job created before keys, its name
+    tpl_root = lambda rel: REPO if os.path.exists(R(rel)) else ENGINE
+    tpl_of = {}   # template rel path -> (module, spec, text, refs, error)
+    for n, m in mods.items():
+        for a in m.get("automations") or []:
+            rel = a.get("template")
+            if not rel:
+                continue
+            try:
+                spec, text, refs = automation_templates.load(tpl_root(rel), rel)
+                tpl_of[rel] = (n, spec, text, refs, None)
+            except ValueError as e:
+                tpl_of[rel] = (n, {}, "", [], str(e))
+    tpl_key = {automation_templates.template_key(rel): rel for rel in tpl_of}
+    tpl_name = {v[1].get("name"): rel for rel, v in tpl_of.items() if v[1].get("name")}
+    tpl_live = {}   # template rel path -> export id
+    for i, a in autos.items():
+        rel = tpl_key.get(a.get("declarationKey")) or (tpl_name.get(a.get("name")) if not a.get("declarationKey") else None)
+        if rel and i not in auto_owner:
+            auto_owner[i] = tpl_of[rel][0]
+            tpl_live[rel] = i
+    external = {a["id"] for a in (man.get("external_automations") or [])}
+    # transient_automations: one-shots and self-removing reminders. Known (no "not listed" WARN), never a FAIL once
+    # they delete themselves, no path check, and left out of the used_by comparison (they come and go).
+    transient = {a["id"] for a in (man.get("transient_automations") or [])}
+    # an export with deleteAfterRun is a one-shot by definition: transient without a MANIFEST entry
+    transient |= {i for i, a in autos.items() if a.get("deleteAfterRun") and i not in auto_owner and i not in external}
+
+    # ---- repo-wide checks
+    fails, warns = [], []
+    # folder layout (R-038 point 13): no bin/ and nothing directly under scripts/ (every script sits in a folder)
+    if os.path.exists(R("bin")):
+        fails.append("bin/ exists: scripts live in agents/<id>/, scripts/<folder>/, tools/<module>/ or views/ (R-038 point 13)")
+    loose = sorted(os.path.relpath(x, REPO) for x in glob.glob(R("scripts", "*")) if os.path.isfile(x))
+    if loose:
+        fails.append("files directly under scripts/ (put each in scripts/<purpose>/ or scripts/<module>/): " + ", ".join(loose))
+    # every linked script and every file of a tools/<module>/ folder (helper packages tools/<module>/<pkg>/*.py
+    # included: owned, imported, never linked) belongs to a module
+    bin_entries = list(alta_owner.linked_files(REPO))
+    bin_entries += [os.path.relpath(x, REPO) for x in sorted(glob.glob(R("tools", "*", "*"))) if os.path.isfile(x)]
+    bin_entries += [os.path.relpath(x, REPO) for x in sorted(glob.glob(R("tools", "*", "*", "*.py")))]
+    # catalogue/ is retired (R-058 amendment 2026-11-29): optional workflows live in alta-system/workflows
+    if os.path.lexists(R("catalogue")):
+        fails.append("catalogue/ folder: retired, optional workflows live in alta-system/workflows (R-058 amendment "
+                     "2026-11-29); select one with alta-bootstrap --with <id>")
+    bin_entries = sorted(set(bin_entries))
+    for rel in bin_entries:
+        if rel not in owner:
+            warns.append(f"{rel} is not listed in any module (add it to MANIFEST.yaml)")
+        elif len(owner[rel]) > 1:
+            warns.append(f"{rel} is owned by several modules: {owner[rel]}")
+    for i, a in sorted(autos.items()):
+        if i not in auto_owner and i not in external and i not in transient:
+            warns.append(f"automation {i} ({a['name']}) is not listed in MANIFEST.yaml")
+    for i in sorted(transient & (set(auto_owner) | external)):
+        warns.append(f"automation {i} is listed both as transient and under a module or external_automations (pick one)")
+    # owner core (R-059, {{OWNER_NAME}}'s correction 2026-11-28): owner code allowed, shared code copied into core FAILs,
+    # undeclared code WARNs; core-agent fillers checked with alta-hook's code path (alta-hook check agent-<id>)
+    if alta_core.is_owner_core(REPO, ENGINE):
+        f_core, w_core = alta_core.check(REPO, ENGINE, man)
+        fails += f_core; warns += w_core
+    elif glob.glob(R("agents", "*", "hooks.toml")):
+        f_core, w_core = alta_core.check_agents(REPO)
+        fails += f_core; warns += w_core
+    # private automations (plan 2026-11-27 engine flip §5): an exported job of a personal_content agent, labelled
+    # private (MANIFEST `private: true`, labels, "[private]") or flagged private must carry only redaction markers, never its plain text
+    priv_agents, n_agents = automation_privacy.private_agents()
+    priv_ids = automation_privacy.manifest_private_ids(man)
+    if not n_agents:
+        warns.append(f"no agent config under {automation_privacy.agents_sources()}: private automations checked by their "
+                     "private flag and labels only (set ALTA_AGENTS_ROOT)")
+    for i, a in sorted(autos.items()):
+        bad = automation_privacy.plain_text_fields(a) if automation_privacy.is_private(a, priv_agents, priv_ids) else []
+        if bad:
+            fails.append(f"automation {i} ({automation_privacy.agent_of(a)}) is private but exported with plain text in "
+                         f"{', '.join(bad)} (run scripts/sync/export-automations.sh)")
+    declared = set(tpl_of)
+    for rel in automation_templates.template_paths(REPO):
+        if rel not in declared:
+            warns.append(f"automation template {rel} is not declared in any module's automations: (add {{template: {rel}}})")
+    for i in [x for n, m in mods.items() for x in [a.get("id") for a in (m.get("automations") or [])] if x] + list(external):
+        if i not in autos:
+            fails.append(f"automation {i} listed in MANIFEST.yaml but missing from automations/ (deleted? run scripts/sync/export-automations.sh)")
+    # three views (charter §9): every module mapped to a galaxy node, a body organ and a cycle element/slot
+    vp = R("architect", "views.yaml")
+    if os.path.exists(vp):
+        vo = subprocess.run(["/usr/bin/ruby", "-ryaml", "-rjson", "-e", "puts JSON.dump(YAML.load_file(ARGV[0]))", vp],
+                            capture_output=True, text=True)
+        if vo.returncode:
+            warns.append("architect/views.yaml does not parse: " + vo.stderr.strip()[-200:])
+        else:
+            vm = (json.loads(vo.stdout) or {}).get("modules") or {}
+            elements = {"Wood", "Fire", "Earth", "Metal", "Water"}
+            for name in mods:
+                v = vm.get(name)
+                if not isinstance(v, dict):
+                    warns.append(f"module {name} has no entry in architect/views.yaml (galaxy/organ/cycle, charter §9)")
+                    continue
+                cyc = v.get("cycle") or {}
+                miss = [k for k in ("galaxy", "organ", "why") if not v.get(k)] + [f"cycle.{k}" for k in ("element", "slot") if not cyc.get(k)]
+                if miss:
+                    warns.append(f"architect/views.yaml {name}: missing {', '.join(miss)}")
+                if cyc.get("element") and cyc["element"] not in elements:
+                    warns.append(f"architect/views.yaml {name}: unknown element {cyc['element']}")
+            for name in vm:
+                if name not in mods:
+                    warns.append(f"architect/views.yaml lists {name}, which is not a MANIFEST module")
+            # watch matrix (R-043): every holder has a controller and a mother, from the right elements
+            ke = {"Fire": "Water", "Metal": "Fire", "Wood": "Metal", "Water": "Earth", "Earth": "Wood"}
+            sheng = {"Fire": "Wood", "Earth": "Fire", "Metal": "Earth", "Water": "Metal", "Wood": "Water"}
+            for hname, h in ((json.loads(vo.stdout) or {}).get("holders") or {}).items():
+                h = h if isinstance(h, dict) else {}
+                el, wb = h.get("element"), h.get("watched_by") or {}
+                if el not in elements:
+                    warns.append(f"architect/views.yaml holders.{hname}: unknown element {el}")
+                    continue
+                for role, want in (("controller", ke[el]), ("mother", sheng[el])):
+                    w = wb.get(role) or {}
+                    if not w.get("who"):
+                        warns.append(f"architect/views.yaml holders.{hname}: no {role} (R-043: two watchers per holder)")
+                    elif w.get("element") != want:
+                        warns.append(f"architect/views.yaml holders.{hname}: {role} must be {want}, found {w.get('element')}")
+    # used_by drift against a fresh dependency map
+    dm = subprocess.run(["/usr/bin/python3", "-I", E("scripts", "checks", "depmap.py"), "--json"], capture_output=True, text=True, env=ENV)
+    if dm.returncode:
+        warns.append("scripts/checks/depmap.py failed: " + dm.stderr.strip()[-200:])
+    else:
+        fresh = json.loads(dm.stdout)
+        # users that are transient automations never count (they delete themselves; MANIFEST does not list them)
+        fresh = {k: [u for u in v if not (u.startswith("automation:") and u[11:47] in transient)] for k, v in fresh.items()}
+        fresh = {k: v for k, v in fresh.items() if v or k in {(("script:" + os.path.basename(x)) if x.split("/")[0] in SCRIPT_TOPS else x)
+                                                           for m in mods.values() for x in (m.get("used_by") or {})}}
+        import alta_manifest  # noqa: PLC0415
+        for name, m in mods.items():
+            drift = alta_manifest.used_by_drift(m, fresh)   # list layout: flat used_by vs the union for its files
+            if drift and (drift[0] or drift[1]):
+                warns.append(f"MANIFEST used_by drift for module {name}: depmap adds {drift[0]}, no longer finds {drift[1]}")
+            for key, users in (m.get("used_by") or {}).items():
+                k = ("script:" + os.path.basename(key)) if key.split("/")[0] in SCRIPT_TOPS else key
+                if k in fresh and sorted(users or []) != fresh[k]:
+                    warns.append(f"MANIFEST used_by drift for {key} ({name}): depmap now says {fresh[k]}")
+        ub_keys = {(("script:" + os.path.basename(x)) if x.split("/")[0] in SCRIPT_TOPS else x)
+                   for m in mods.values() for x in (m.get("used_by") or {})}
+        ub_keys |= {k for m in mods.values() if "used_by_flat" in m for k in alta_manifest.module_keys(m)}
+        for k, users in fresh.items():
+            key = k[7:] if k.startswith("script:") else k
+            if k not in ub_keys:
+                warns.append(f"{key} has no used_by entry in MANIFEST.yaml (depmap: {users})")
+    sk = subprocess.run(["/bin/zsh", E("scripts", "sync", "sync-skills.sh"), "--check"], capture_output=True, text=True, env=ENV)
+    if sk.returncode:
+        warns.append("skills mirror differs from the live workshop skills (run scripts/sync/sync-skills.sh): " + " ".join(sk.stdout.split()[7:])[:300])
+    if LIVE and os.path.exists(E("scripts", "install", "alta-bootstrap")):
+        # every Engine template present on the Gateway (the same check as alta-bootstrap check, steps 6 and M3)
+        try:
+            ac = subprocess.run([E("scripts", "install", "alta-bootstrap"), "automation-check"], capture_output=True,
+                                text=True, env=ENV, timeout=120)
+            for ln in ac.stdout.splitlines():
+                mm = re.match(r"^\s+(FAIL|WARN)\s+(.*)$", ln)
+                if mm:
+                    (fails if mm.group(1) == "FAIL" else warns).append("automation-check: " + " ".join(mm.group(2).split()))
+            if ac.returncode not in (0, 1):
+                warns.append(f"alta-bootstrap automation-check exit {ac.returncode}: {(ac.stderr or ac.stdout).strip()[-200:]}")
+        except (OSError, subprocess.TimeoutExpired) as e:
+            warns.append(f"alta-bootstrap automation-check did not run: {e}")
+    if LIVE:
+        ex = subprocess.run(["/bin/zsh", E("scripts", "sync", "export-automations.sh"), "--check"], capture_output=True, text=True, env=ENV)
+        if ex.returncode:
+            warns.append("automations/ differs from the Gateway (run scripts/sync/export-automations.sh): " + " ".join(ex.stdout.split())[:300])
+    rtable, rsource, rproblems = reserved_ids(man)
+    warns += rproblems
+    for word, bad in reserved_id_hits(REPO, rtable).items():
+        fails.append(f"reserved id '{word}' outside its history allowlist ({rsource}): "
+                     + ", ".join(bad[:12]) + (f" (+{len(bad) - 12} more)" if len(bad) > 12 else ""))
+    # every mirrored skill belongs to a module, like automations (salvaged from kuro/2026-11-26-host-checks, WARN)
+    skill_owner = {str(x) for m in mods.values() for x in (m.get("skills") or [])}
+    for sp in sorted(glob.glob(R("skills", "*", "SKILL.md"))):
+        sname = os.path.basename(os.path.dirname(sp))
+        if sname not in skill_owner:
+            warns.append(f"skill {sname} ({os.path.relpath(sp, REPO)}) is not listed in any module's skills:")
+    for mod_name, msg in MAN_WARNS:
+        warns.append(f"MANIFEST ({mod_name}): {msg}" if mod_name else f"MANIFEST: {msg}")
+    for f in ("MANIFEST.yaml", "ARCHITECTURE.md", "AGENTS.md", ".gitignore"):
+        if not os.path.exists(R(f)):
+            fails.append(f"{f} missing")
+    if not ONLY:
+        rep.module("repo", fails, warns)
+
+    # ---- host: what the repo cannot see by itself (salvaged from Engine kuro/2026-11-26-host-checks, f013707)
+    hfails, hwarns = [], []
+    for link in sorted(glob.glob(os.path.join(LINKDIR, "*"))):
+        if os.path.islink(link) and not os.path.exists(link):
+            hfails.append(f"dangling link ~/.local/bin/{os.path.basename(link)} -> {os.readlink(link)} (relink or remove it)")
+    # LaunchAgents of this system (label prefixes: MANIFEST `launchagent_prefixes`, default ai.altasystem.) belong to a
+    # module's `launchagents:`, so their targets are checked
+    prefixes = man.get("launchagent_prefixes") or ["ai.altasystem."]
+    listed = {str(la) for m in mods.values() for la in (m.get("launchagents") or [])}
+    for pl in sorted(glob.glob(os.path.join(HOME, "Library/LaunchAgents", "*.plist"))):
+        label = os.path.basename(pl)[:-len(".plist")]
+        if any(label.startswith(x) for x in prefixes) and label not in listed:
+            hwarns.append(f"LaunchAgent {label} is not listed in any module's launchagents:")
+    if not ONLY:
+        rep.module("host", hfails, hwarns)
+
+    # ---- links that land at merge or move at merge (from a linked worktree): basename -> worktree copy. Global, so a
+    # check or a skill of any module that names ~/.local/bin/<name> runs or finds the worktree copy (R-051).
+    # legacy: a link the branch's new script will take over still points outside the runtime checkout (an old worktree,
+    # R-051 amendment "legacy link"): WARN from the worktree, re-point before the merge; from main it stays a FAIL.
+    pending, moved, legacy = {}, {}, {}
+    if REPO != LIVE_REPO:
+        for m in mods.values():
+            for rel in m.get("files") or []:
+                p = R(rel)
+                if not (os.path.exists(p) and alta_owner.linked_rel(rel, REPO)):
+                    continue
+                b = os.path.basename(rel)
+                link = os.path.join(LINKDIR, b)
+                real = os.path.realpath(link) if os.path.islink(link) else None
+                if not os.path.exists(os.path.join(LIVE_REPO, rel)) and (real is None or real == os.path.realpath(os.path.join(LIVE_REPO, rel))):
+                    pending[b] = p
+                elif real and real.startswith(os.path.realpath(LIVE_REPO) + os.sep) and real != os.path.realpath(os.path.join(LIVE_REPO, rel)) \
+                        and (not os.path.exists(R(os.path.relpath(real, os.path.realpath(LIVE_REPO))))
+                             or os.path.realpath(R(os.path.relpath(real, os.path.realpath(LIVE_REPO)))) == os.path.realpath(p)):
+                    moved[b] = (p, os.path.relpath(real, os.path.realpath(LIVE_REPO)))
+                    pending[b] = p
+                elif real and not os.path.exists(os.path.join(LIVE_REPO, rel)) and real != os.path.realpath(p) \
+                        and not real.startswith(os.path.realpath(LIVE_REPO) + os.sep):
+                    legacy[b] = (p, os.readlink(link))
+                    pending[b] = p
+                elif real == os.path.realpath(os.path.join(LIVE_REPO, rel)) and not filecmp.cmp(p, real, shallow=False):
+                    # changed on this branch: the module checks run the branch's copy, not main's (a fix to an existing
+                    # check script must be judged by itself; card 7774493a). Main still runs the link at the merge.
+                    pending[b] = p
+
+    def lands_at_merge(path):
+        """True when path is in the runtime checkout and missing there, but this worktree has it."""
+        if REPO == LIVE_REPO:
+            return False
+        live = os.path.realpath(LIVE_REPO) + os.sep
+        real = os.path.realpath(path)
+        return real.startswith(live) and os.path.exists(os.path.join(REPO, real[len(live):]))
+
+    # ---- per module
+    staged = staged_paths() if CHANGED else None
+    for name, m in mods.items():
+        if ONLY and name != ONLY:
+            continue
+        fails, warns = [], []
+        paused = str(m.get("phase", "")) == "paused"   # turned off on purpose: its LaunchAgents and checks never FAIL
+        for rel in m.get("files") or []:
+            p = R(rel)
+            if not os.path.exists(p):
+                fails.append(f"{rel} missing from the repo"); continue
+            err = syntax(p) if rel.startswith(("agents/", "scripts/", "hooks/", "tools/", "views/")) and not rel.endswith((".md", ".toml", ".json", ".html")) else None
+            if err:
+                fails.append(f"{rel}: {err}")
+            if alta_owner.linked_rel(rel, REPO):   # tools/<module>/<pkg>/ helpers are imported, not linked
+                link = os.path.join(LINKDIR, os.path.basename(rel))
+                if os.path.basename(rel) in moved:
+                    old = moved[os.path.basename(rel)][1]
+                    via = os.path.islink(R(old))
+                    warns.append(f"~/.local/bin/{os.path.basename(rel)} still links to {old}: the script moves to {rel} at "
+                                 "merge" + (f" and {old} becomes a transition link to it, so the link keeps working; "
+                                            "re-point it after the merge" if via else
+                                            "; re-point the link to the runtime checkout right after the merge")
+                                 + " (checks ran on the worktree copy)")
+                elif os.path.basename(rel) in legacy:
+                    warns.append(f"~/.local/bin/{os.path.basename(rel)} links to {legacy[os.path.basename(rel)][1]}, outside the "
+                                 f"runtime checkout: the branch adds {rel}; re-point to the runtime checkout before the merge "
+                                 "(checks ran on the worktree copy)")
+                elif os.path.islink(link):
+                    if os.path.realpath(link) not in (os.path.realpath(p), os.path.realpath(os.path.join(LIVE_REPO, rel))):
+                        fails.append(f"~/.local/bin/{os.path.basename(rel)} links to {os.readlink(link)}, not to the repo")
+                    elif REPO != LIVE_REPO and not os.path.exists(os.path.join(LIVE_REPO, rel)):
+                        # link created before the merge (cutover order): it resolves once the branch lands
+                        warns.append(f"~/.local/bin/{os.path.basename(rel)} links to the runtime checkout, where the script "
+                                     "lands at merge (checks ran on the worktree copy)")
+                elif os.path.isfile(link):
+                    same = open(link, "rb").read() == open(p, "rb").read()
+                    warns.append(f"~/.local/bin/{os.path.basename(rel)} is a regular file, not a symlink to the repo"
+                                 + ("" if same else " (and its content differs from the repo copy)"))
+                elif REPO != LIVE_REPO and not os.path.exists(os.path.join(LIVE_REPO, rel)):
+                    warns.append(f"~/.local/bin/{os.path.basename(rel)} not linked yet: new in this worktree, link it to the "
+                                 "runtime checkout at merge (checks ran on the worktree copy)")
+                else:
+                    fails.append(f"~/.local/bin/{os.path.basename(rel)} missing")
+                if not os.access(p, os.X_OK):
+                    fails.append(f"{rel} is not executable")
+        for a in m.get("automations") or []:
+            if a.get("template"):
+                rel = a["template"]
+                _, spec, text, refs, err = tpl_of[rel]
+                if err:
+                    fails.append(f"automation template {err}"); continue
+                if not automation_templates.template_key(rel):
+                    fails.append(f"automation template {rel}: not under templates/automations/<module>/ or templates/agents/<id>/automation/")
+                miss = [x for x in [rel] + refs if x not in (m.get("files") or [])]
+                if miss:
+                    fails.append(f"automation template files not in this module's files (the engine stage copies files only): {', '.join(miss)}")
+                for ref in referenced_paths(automation_templates.as_home_paths(text)):
+                    if not os.path.exists(expand(ref)) and not is_runtime(ref) and not (expand(ref).startswith(LINKDIR + "/") and os.path.basename(ref) in pending):
+                        warns.append(f"automation template {rel} references missing path {ref}")
+                if rel not in tpl_live:
+                    continue   # not on this Gateway's export (per install): alta-bootstrap check / --live reports it
+                a = {"id": tpl_live[rel], "name": spec.get("name")}
+            elif m.get("layer") == "alta-engine":
+                warns.append(f"automation {a['id']} ({a.get('name')}): an Engine module lists templates, not Gateway ids "
+                             "(ship it as templates/automations/<module>/<slug>.json, alta-bootstrap M3)")
+            if a.get("id") is None:
+                continue   # an automation named in a list-layout MANIFEST that no export matches: the repo row warns
+            j = autos.get(a["id"])
+            if not j:
+                fails.append(f"automation {a['id']} ({a.get('name')}) not exported"); continue
+            for ref in referenced_paths(automation_privacy.dep_text(j)):   # refs stand in for a private job's text
+                if not os.path.exists(expand(ref)) and not is_runtime(ref):
+                    msg = f"automation '{j['name']}' references missing path {ref}"
+                    if lands_at_merge(expand(ref)):
+                        # the worktree adds the path in the runtime checkout: it resolves once the branch lands
+                        warns.append(msg + " in the runtime checkout; this branch adds it, so it resolves at merge "
+                                           "(checks ran on the worktree copy)"); continue
+                    (fails if j.get("enabled") else warns).append(msg + ("" if j.get("enabled") else f" (automation disabled {enabled_src})"))
+        for s in m.get("skills") or []:
+            p = skill_source(m, s)
+            if not p:
+                fails.append(f"skill {s}: no SKILL.md in core skills/ (run scripts/sync/sync-skills.sh), in the module's "
+                             "files, in an Engine workflow or in a package clone"); continue
+            for ref in referenced_paths(open(p, encoding="utf-8").read()):
+                e = expand(ref)
+                if e.startswith(LINKDIR + "/") and os.path.basename(e) in pending:
+                    if not os.path.exists(e):
+                        warns.append(f"skill {s} references {ref}, which resolves at merge (worktree copy checked)")
+                    continue
+                if not os.path.exists(e) and not is_runtime(ref):
+                    if is_script_path(ref) and not p.startswith(os.path.realpath(PACKAGES) + os.sep):
+                        fails.append(f"skill {s} references missing script {ref}")
+                    elif is_script_path(ref):   # a package's skill: its install and its own check own that script
+                        warns.append(f"skill {s} (package {os.path.relpath(p, PACKAGES).split(os.sep)[0]}) references "
+                                     f"{ref}, not installed here (run the package's scripts/install.sh)")
+                    else:
+                        warns.append(f"skill {s} references missing path {ref}")
+        for la in m.get("launchagents") or []:
+            p = os.path.join(HOME, "Library/LaunchAgents", la + ".plist")
+            if not os.path.exists(p):
+                if m.get("optional"):
+                    continue      # opt-in add-on (alta-bootstrap --with): not installed on this machine is not a failure
+                if paused:
+                    warns.append(f"LaunchAgent {la}.plist absent (module paused)"); continue
+                if REPO != LIVE_REPO and not os.path.exists(os.path.join(LIVE_REPO, "launchagents", la + ".plist")):
+                    # new in this worktree (cutover order): installed and loaded by the live cutover after the merge
+                    warns.append(f"LaunchAgent {la}.plist not installed yet: new in this worktree, install and load it "
+                                 "at the cutover after the merge")
+                else:
+                    fails.append(f"LaunchAgent {la}.plist missing")
+                continue
+            try:
+                pl = plistlib.load(open(p, "rb"))
+                args = pl.get("ProgramArguments") or []
+            except Exception as e:
+                fails.append(f"LaunchAgent {la}.plist unreadable: {e}"); continue
+            if paused:
+                if pl.get("Disabled"):
+                    warns.append(f"LaunchAgent {la} disabled (module paused)")
+                continue
+            for i, x in enumerate(args):
+                if i and args[i - 1] == "-c" and os.path.basename(args[0]) in ("sh", "bash", "zsh"):
+                    continue      # the script string of `<shell> -c`, not a path (card 5daacb0a)
+                if x.startswith("/") and not os.path.exists(x):
+                    fails.append(f"LaunchAgent {la} runs missing path {x}")
+        if staged is not None and not module_touched(m, staged):
+            checks = []   # --changed: this commit does not touch the module; the full run (Reviewer gate) runs them
+        else:
+            checks = m.get("check") or []
+        for cmd in checks:
+            for b, wp in pending.items():
+                cmd = re.sub(r"(~|\$HOME|\$\{HOME\})/\.local/bin/" + re.escape(b) + r"(?![\w.-])", lambda _m: "'" + wp + "'", cmd)
+            err = run_check(cmd)
+            if err:
+                (warns if paused else fails).append(f"check `{cmd}`: {err}" + (" (module paused)" if paused else ""))
+        if str(m.get("status", "")).startswith(("in-progress", "draft")):
+            warns.append(f"status: {m['status']}")
+        rep.module(name, fails, warns)
+
+    # external automations: path check only
+    for a in man.get("external_automations") or []:
+        if ONLY:
+            break
+        j = autos.get(a["id"]) or {}
+        miss = [r for r in referenced_paths(automation_privacy.dep_text(j)) if not os.path.exists(expand(r))]
+        rep.module(f"external:{a['name']}", [f"references missing path {r}" for r in miss] if j.get("enabled") else [], [])
+
+    # watch matrix (R-043): every holder has two live watchers
+    if not ONLY and os.path.exists(R("architect", "views.yaml")):
+        vo = subprocess.run(["/usr/bin/ruby", "-ryaml", "-rjson", "-e", "puts JSON.dump(YAML.load_file(ARGV[0]))",
+                             R("architect", "views.yaml")], capture_output=True, text=True)
+        if vo.returncode == 0:
+            doc = json.loads(vo.stdout) or {}
+            for row in holders_rows(doc, live_jobs() if LIVE or HOLDERS else None,
+                                    loaded_launchagents() if LIVE or HOLDERS else None, simulate=HOLDERS):
+                rep.module(*row)
+    nf = sum(1 for _, f, _ in rep.rows if f); nw = sum(1 for _, f, w in rep.rows if w and not f)
+    print(f"\n{len(rep.rows)} checked: {len(rep.rows) - nf - nw} OK, {nw} WARN, {nf} FAIL")
+    sys.exit(1 if nf else 0)
+
+
+if __name__ == "__main__":
+    main()

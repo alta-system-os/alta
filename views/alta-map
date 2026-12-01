@@ -1,0 +1,1157 @@
+#!/usr/bin/env python3
+"""alta-map: the system map (Alta Engine, module galaxy; plan galaxy-consolidation M1).
+
+One file per machine, ~/.local/share/galaxy/system-map.json (schema alta.map/1), built from the repos of this system:
+MANIFEST.yaml (or, when the system has none yet, its demos/<owner>.toml), agent.toml files (owner agent repos and
+the Engine templates), architect/views.yaml (rows and the holders/watchers matrix), overlays/galaxy/pending.toml,
+the declared peers of ~/.config/alta/system.toml, and read-only probes on this machine. Every element carries `src`;
+its provenance (measured, stale, declared, example, mock) is derived from it. Mock = no source at all, shown as
+MAQUETTE. The map holds only the owner's own system: a peer (another owner's system) is a name and the fact that it
+exists, declared in [peers] of system.toml, never measured across machines ({{OWNER_NAME}}, 2026-11-25).
+Modules carry their source: `engine` (MANIFEST layer alta-engine, or agents/<id>/ of the Engine checkout) or `owner`.
+
+usage: alta-map <command> [options]
+  collect   [--no-checks] [--examples] [--json]   build the map and write system-map.json (read-only elsewhere)
+  build     [--open] [--no-checks]                collect + site/index.html (Galaxy, Body, Cycles) and site/modules.html
+  check     [--quiet]                             read-only: sources parse, views, requires keys, LaunchAgent
+                                                  copies, provenance counts; WARN on every mock element
+  modules   [--owner X] [--state S] [--fresh]     the Modules list in the terminal
+  catalogue [--out FILE]                          generic catalogue snapshot (ids, layers, requires; no descriptions)
+  selftest                                        offline tests in a temp HOME (views/galaxy/tests), exit 0 = pass
+common options:
+  --os-repo DIR    the owner's OS repo (default: lib/alta_owner.py: ALTA_OS_REPO, system.toml os_repo, the current
+                   folder when it is an OS repo, else the checkout holding this script; never an Engine checkout)
+  --owner SLUG     local owner (default: ALTA_OWNER, system.toml owner, demo file, agent.toml, else alta_owner)
+  --engine DIR     Engine checkout whose agents/<id>/agent.toml are Engine modules (default: system.toml engine)
+  --demo FILE      local demo file, used when the OS repo has no MANIFEST.yaml (default: <os-repo>/demos/<owner>.toml)
+  --catalogue FILE catalogue snapshot (alta-map catalogue output, a system-map.json, or a MANIFEST.yaml)
+  --alta-root DIR  folder holding agents/ and orgs/ (default: two levels above the OS repo when they exist)
+Environment: ALTA_MAP_HOME (output folder), ALTA_CONFIG_DIR (default ~/.config/alta; params probes),
+ALTA_SYSTEM_TOML / ALTA_OS_REPO / ALTA_OWNER (read through lib/alta_owner.py).
+Requirements: python3 >= 3.11 (tomllib), /usr/bin/ruby only to read YAML files. No network, no model call, no
+secret value is ever read (secret probes test names only).
+Exit codes: 0 ok (WARN allowed), 1 FAIL, 2 usage or environment error.
+"""
+import sys
+
+if sys.version_info < (3, 11):
+    sys.stderr.write("alta-map needs python3 >= 3.11 (tomllib); this is %d.%d. Install it: brew install python\n"
+                     % sys.version_info[:2])
+    sys.exit(2)
+
+import argparse, html, json, os, shutil, subprocess, time, tomllib   # noqa: E402
+from concurrent.futures import ThreadPoolExecutor                    # noqa: E402
+from datetime import datetime, timezone                              # noqa: E402
+
+SCHEMA = "alta.map/1"
+HOME = os.path.expanduser("~")
+SELF = os.path.realpath(__file__)
+SELF_REPO = os.path.dirname(os.path.dirname(SELF))
+sys.path.insert(0, os.path.join(SELF_REPO, "lib"))
+sys.dont_write_bytecode = True
+import re  # noqa: E402
+import alta_owner  # noqa: E402  owner OS repo + owner slug: env, then ~/.config/alta/system.toml, then this checkout
+VIEWS_DIR = os.path.join(SELF_REPO, "views", "galaxy")
+OUT_DIR = os.environ.get("ALTA_MAP_HOME") or os.path.join(HOME, ".local", "share", "galaxy")
+CONFIG_DIR = os.environ.get("ALTA_CONFIG_DIR") or os.path.join(HOME, ".config", "alta")
+PHASES = ("idea", "design", "build", "run", "paused", "dormant", "archived")
+# The four core agents around the Daemon (engine v0.3.0: Memory merged into the main agent, the Daemon at the centre). Engine constants, not owner values; the element
+# and function come from R-050 (architect/rules-registry.md), the holder/watchers from views.yaml `holders`.
+CORE_AGENTS = (("architect", "Architect (core)", "Wood", "build"), ("operator", "Operator (core)", "Fire", "run"),
+               ("reviewer", "Reviewer (core)", "Metal", "audit"),
+               ("guardian", "Guardian (core)", "Water", "reserve"))
+STATES = ("running", "building", "degraded", "incomplete", "paused", "dormant", "archived", "available",
+          "declared", "unknown")
+REQ_KINDS = ("modules", "bins", "paths", "devices", "accounts", "secrets", "params", "min_ram_gb")
+TTL = {"check": 26 * 3600, "probe": 15 * 60}
+DEFAULT_HOW = {
+    "modules": "install module {name} first (alta-map modules --state available; its playbook page)",
+    "bins": "install the command `{name}` (see the playbook page of this module)",
+    "paths": "create or connect {name} (see the playbook page of this module)",
+    "secrets": "store the secret named {name} (name only; the value never enters a repo)",
+    "params": "set {name} in ~/.config/alta/",
+    "min_ram_gb": "needs a machine with at least {name} GB of RAM",
+    "devices": "connect the device: {name}",
+    "accounts": "connect the account: {name}",
+}
+
+
+# ---------------------------------------------------------------- helpers
+def now_iso():
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def tilde(p):
+    p = str(p)
+    return "~" + p[len(HOME):] if p == HOME or p.startswith(HOME + os.sep) else p
+
+
+def expand(p):
+    return os.path.expanduser(os.path.expandvars(str(p)))
+
+
+def sh(args, timeout=60, cwd=None):
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        return r.returncode, r.stdout, r.stderr
+    except Exception as e:   # missing binary, timeout
+        return 99, "", str(e)
+
+
+def yaml_load(path):
+    if not os.path.exists("/usr/bin/ruby"):
+        raise RuntimeError("reading %s needs /usr/bin/ruby (YAML)" % tilde(path))
+    rc, out, err = sh(["/usr/bin/ruby", "-ryaml", "-rjson", "-e",
+                       "puts JSON.dump(YAML.load_file(ARGV[0]))", path])
+    if rc:
+        raise RuntimeError("%s does not parse: %s" % (tilde(path), err.strip()[-200:]))
+    return json.loads(out) if out.strip() else {}
+
+
+def toml_load(path):
+    with open(path, "rb") as f:
+        return tomllib.load(f)
+
+
+def age_seconds(iso):
+    try:
+        return time.time() - datetime.fromisoformat(iso).timestamp()
+    except Exception:
+        return None
+
+
+def provenance(src, measured_at=None, ttl=None):
+    """Derived, never set by hand (plan §4.3)."""
+    if not src:
+        return "mock"
+    if src.get("example"):
+        return "example"
+    if src.get("probe") and measured_at:
+        a = age_seconds(measured_at)
+        return "stale" if (ttl and a is not None and a > ttl) else "measured"
+    return "declared"
+
+
+# ---------------------------------------------------------------- system resolution
+def is_os_repo(d):
+    if not d:
+        return False
+    if os.path.exists(os.path.join(d, "MANIFEST.yaml")) or os.path.isdir(os.path.join(d, "demos")):
+        return True
+    try:   # an agent repo has agent.toml too; only the core repo (kind = "core") is an OS repo
+        return toml_load(os.path.join(d, "agent.toml")).get("kind") == "core"
+    except Exception:
+        return False
+
+
+def find_os_repo():
+    """The current folder (or a parent) when it is an OS repo (an Engine checkout, marker .alta-engine, never is)."""
+    d = os.getcwd()
+    while d and d != os.path.dirname(d):
+        if is_os_repo(d) and not os.path.exists(os.path.join(d, alta_owner.ENGINE_MARKER)):
+            return d
+        d = os.path.dirname(d)
+    return None   # then lib/alta_owner.py: the checkout holding this script, refused when it is an Engine checkout
+
+
+def main_checkout(path):
+    # alta_owner.live_repo: a worktree gives its main checkout; a plain folder inside another repo stays itself
+    return os.path.realpath(alta_owner.live_repo(path))
+
+
+def system_config():
+    """Full machine config (tables included), parsed with tomllib. Top-level owner/os_repo are read through alta_owner
+    (which exits 2 on a malformed file); this only adds the tables alta-map needs ([peers]) and `engine`."""
+    p = os.environ.get("ALTA_SYSTEM_TOML") or os.path.join(HOME, ".config", "alta", "system.toml")
+    if not os.path.exists(p):
+        return {}, None
+    alta_owner.system_toml()            # same strict checks as every Engine tool (malformed = exit 2)
+    return toml_load(p), p
+
+
+def resolve(args):
+    cfg, sys_toml = system_config()
+    env_repo, _ = alta_owner._source("ALTA_OS_REPO", "os_repo")
+    if args.os_repo:
+        os_repo = expand(args.os_repo)
+    elif env_repo:
+        os_repo = alta_owner.os_repo(SELF_REPO)
+    else:
+        os_repo = find_os_repo() or alta_owner.os_repo(SELF_REPO)
+    if not os_repo or not os.path.isdir(os_repo):
+        raise RuntimeError("no OS repo found: run alta-map from inside your OS repo (the folder with MANIFEST.yaml, "
+                           "agent.toml or demos/<you>.toml), or pass --os-repo DIR, or set os_repo in "
+                           "~/.config/alta/system.toml")
+    os_repo = os.path.realpath(os_repo)
+    manifest = os.path.join(os_repo, "MANIFEST.yaml")
+    manifest = manifest if os.path.exists(manifest) else None
+    owner = args.owner or alta_owner._source("ALTA_OWNER", "owner")[0]
+    demo = expand(args.demo or "") or None
+    demos_dir = os.path.join(os_repo, "demos")
+    if not demo and not manifest and os.path.isdir(demos_dir):
+        cands = sorted(f for f in os.listdir(demos_dir) if f.endswith(".toml"))
+        pick = [f for f in cands if owner and f == owner + ".toml"] or (cands if len(cands) == 1 else [])
+        demo = os.path.join(demos_dir, pick[0]) if pick else None
+    demo_data = toml_load(demo) if demo else {}
+    agent_toml = os.path.join(os_repo, "agent.toml")
+    agent_data = toml_load(agent_toml) if os.path.exists(agent_toml) else {}
+    home_repo = main_checkout(os_repo)      # a worktree resolves to its main checkout (org folder, alta root)
+    org_dir = os.path.basename(os.path.dirname(home_repo))
+    owner = (owner or demo_data.get("owner") or agent_data.get("owner")
+             or (org_dir[:-len("-system")] if org_dir.endswith("-system") else None))
+    if not owner:
+        try:
+            owner = alta_owner.owner(home_repo)
+        except SystemExit:
+            owner = None
+    if not owner or not alta_owner.SLUG_RE.match(owner):
+        raise RuntimeError("local owner unknown or invalid (%r): pass --owner or set owner in "
+                           "~/.config/alta/system.toml" % owner)
+    org = cfg.get("org") or demo_data.get("org") or (org_dir if org_dir.endswith("-system") else owner + "-system")
+    root = expand(args.alta_root or cfg.get("alta_root") or "") or None
+    if not root:
+        up = os.path.dirname(os.path.dirname(home_repo))
+        if os.path.basename(up) == "orgs":
+            up = os.path.dirname(up)
+        root = up if any(os.path.isdir(os.path.join(up, d)) for d in ("agents", "orgs")) else None
+    engine = expand(getattr(args, "engine", None) or (cfg.get("engine") if isinstance(cfg.get("engine"), str) else "")
+                    or "") or None
+    return {"os_repo": os_repo, "manifest": manifest, "owner": owner, "org": org, "demo": demo,
+            "demo_data": demo_data, "agent_toml": agent_toml if agent_data else None, "agent_data": agent_data,
+            "alta_root": root, "system_toml": sys_toml, "config": cfg,
+            "engine": engine if engine and os.path.isdir(engine) else None}
+
+
+# ---------------------------------------------------------------- probes (read-only)
+def ram_gb():
+    rc, out, _ = sh(["/usr/sbin/sysctl", "-n", "hw.memsize"], timeout=5)
+    try:
+        return int(out.strip()) / 2 ** 30 if rc == 0 else None
+    except ValueError:
+        return None
+
+
+def param_present(spec):
+    fname, _, key = spec.partition(":") if ":" in spec else ("system.toml", "", spec)
+    p = os.path.join(CONFIG_DIR, fname)
+    if not fname.endswith(".toml"):
+        return None
+    if not os.path.exists(p):
+        return False
+    try:
+        d = toml_load(p)
+    except Exception:
+        return False
+    for part in key.split("."):
+        if not isinstance(d, dict) or part not in d:
+            return False
+        d = d[part]
+    return d not in ("", None, [])
+
+
+def secret_present(spec):
+    """Name only. keychain:<service> asks for the item's attributes (never -w/-g), file:<path> tests existence,
+    env:<NAME> tests the variable is set. Anything else is not checked."""
+    kind, _, name = spec.partition(":")
+    if kind == "keychain" and name:
+        return sh(["/usr/bin/security", "find-generic-password", "-s", name], timeout=10)[0] == 0
+    if kind == "file" and name:
+        return os.path.exists(expand(name))
+    if kind == "env" and name:
+        return bool(os.environ.get(name))
+    return None
+
+
+def probe(kind, item, ctx):
+    """-> {kind, name, ok: True | False | None (not checked), how}."""
+    if isinstance(item, dict):
+        name, how = str(item.get("name", "")), item.get("how")
+    else:
+        name, how = str(item), None
+    ok = None
+    if kind == "modules":
+        ok = name in ctx["installed"]
+    elif kind == "bins":
+        ok = bool(shutil.which(name) or os.access(os.path.join(HOME, ".local", "bin", name), os.X_OK))
+    elif kind == "paths":
+        ok = os.path.exists(expand(name))
+    elif kind == "secrets":
+        ok = secret_present(name)
+    elif kind == "params":
+        ok = param_present(name)
+    elif kind == "min_ram_gb":
+        r = ctx.get("ram")
+        ok = None if r is None else r + 0.5 >= float(name)
+    return {"kind": kind, "name": name, "ok": ok, "how": how or DEFAULT_HOW[kind].format(name=name)}
+
+
+def module_files_probe(mid, c, ctx):
+    """One item for the module's own commands (bin/ entries): present on PATH or in ~/.local/bin."""
+    bins = c.get("bins") or []
+    if not bins:
+        return []
+    miss = [b for b in bins if not probe("bins", b, ctx)["ok"]]
+    how = "install module %s%s" % (mid, (" (playbook %s)" % c["playbook"]) if c.get("playbook") else "")
+    return [{"kind": "module files", "name": ", ".join(miss or bins), "ok": not miss, "how": how}]
+
+
+def probe_requires(req, ctx):
+    items = []
+    for kind in REQ_KINDS:
+        v = (req or {}).get(kind)
+        if v is None or v == []:
+            continue
+        for it in (v if isinstance(v, list) else [v]):
+            items.append(probe(kind, it, ctx))
+    return items
+
+
+def run_checks(mods, skip_self=True):
+    """Each MANIFEST module's `check` commands (read-only by MANIFEST contract), cwd /tmp, 120 s each."""
+    def one(name):
+        res, cmds = "ok", mods[name].get("check") or []
+        if not cmds:
+            return name, None
+        if skip_self and any("alta-map" in c for c in cmds):
+            return name, {"check": "skipped", "measured_at": now_iso(), "detail": "self (alta-map check)"}
+        for c in cmds:
+            try:
+                r = subprocess.run(["/bin/zsh", "-c", c], capture_output=True, text=True, timeout=120, cwd="/tmp")
+                if r.returncode:
+                    return name, {"check": "fail", "measured_at": now_iso(), "detail": "exit %d" % r.returncode}
+            except subprocess.TimeoutExpired:
+                return name, {"check": "fail", "measured_at": now_iso(), "detail": "timeout"}
+        return name, {"check": res, "measured_at": now_iso()}
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        return {n: r for n, r in ex.map(one, list(mods)) if r}
+
+
+# ---------------------------------------------------------------- catalogue
+def catalogue_from_manifest(path, mods, agent_modules):
+    out = {}
+    for mid, m in mods.items():
+        root = os.path.dirname(os.path.abspath(path))
+        bins = [os.path.basename(f) for f in (m.get("files") or [])
+                if ((f.split("/")[0] in ("agents", "tools", "scripts") and f.count("/") == 2)
+                    or (f.startswith("views/") and f.count("/") == 1))
+                and os.path.isfile(os.path.join(root, f)) and os.access(os.path.join(root, f), os.X_OK)]   # linked scripts (lib/alta_owner.linked_rel)
+        layer = m.get("layer") or "owner"
+        out[mid] = {"id": mid, "layer": layer, "source": "engine" if layer == "alta-engine" else "owner",
+                    "kind": "agent" if (m.get("agent") or mid in agent_modules) else (m.get("kind") or "feature"),   # kind: workflow (R-058)
+                    "promote_to": m.get("promote_to"), "phase": m.get("phase"), "playbook": m.get("playbook"),
+                    "requires": m.get("requires") or {}, "bins": bins,
+                    "src": {"file": tilde(path), "key": "modules." + mid}}
+    return out
+
+
+def catalogue_from_file(path):
+    p = expand(path)
+    if p.endswith((".yaml", ".yml")):
+        return catalogue_from_manifest(p, (yaml_load(p).get("modules") or {}), set())
+    with open(p, encoding="utf-8") as f:
+        d = json.load(f)
+    rows = d.get("catalogue") if isinstance(d.get("catalogue"), list) else d.get("modules") or []
+    out = {}
+    for r in rows:
+        if not r.get("src"):          # a mock element of another map stays mock here
+            continue
+        r = dict(r, src={"file": tilde(p), "key": "catalogue." + r["id"]})
+        r.setdefault("source", "engine" if r.get("layer") == "alta-engine" else "owner")
+        out[r["id"]] = r
+    return out
+
+
+def load_pending(os_repo):
+    p = os.path.join(os_repo, "overlays", "galaxy", "pending.toml")
+    if not os.path.exists(p):
+        return {}, None
+    rows = toml_load(p).get("pending") or []
+    return {r["id"]: r for r in rows if r.get("id")}, p
+
+
+LAYOUT_KINDS = ("company", "devices", "interfaces", "accounts", "station", "group")
+
+
+def collect_layout(si, cat, installs):
+    """overlays/galaxy/layout.toml of the OS repo (owner module galaxy-live): what the owner wants drawn on the
+    galaxy that no repo or probe describes yet (companies, devices, interfaces...). The file is a drawing, not a
+    source: every element is a mock (MAQUETTE, src None, `drawn_from` keeps the line) unless it names a `module`
+    of the catalogue, then it shows that module's install state and provenance ({{OWNER_NAME}}, 2026-11-25)."""
+    p = os.path.join(si["os_repo"], "overlays", "galaxy", "layout.toml")
+    if not os.path.exists(p):
+        return [], []
+    try:
+        doc = toml_load(p)
+    except tomllib.TOMLDecodeError as e:
+        return [], ["%s does not parse: %s" % (tilde(p), e)]
+    inst = {r["module"]: r for r in installs if r["owner"] == si["owner"]}
+    rows, warns, seen = [], [], set()
+
+    def element(eid, name, kind, group, mid, key):
+        el = {"id": eid, "name": str(name), "kind": kind, "group": group, "module": None, "state": None,
+              "drawn_from": {"file": tilde(p), "key": key}, "src": None}
+        if mid:
+            if mid in cat and mid in inst:
+                el.update(module=mid, state=inst[mid]["state"], src=inst[mid]["src"], check=inst[mid].get("check"))
+            else:
+                el["note"] = "module %s is not in the catalogue of this system" % mid
+                warns.append("%s %s: module %s is not in the catalogue (drawn as MAQUETTE)" % (tilde(p), key, mid))
+        return el
+
+    for gi, g in enumerate(doc.get("group") or []):
+        gid = str(g.get("id") or "")
+        if not alta_owner.SLUG_RE.match(gid.replace("-", "")) or gid in seen:
+            warns.append("%s group[%d]: id must be a unique slug (a-z, 0-9, -)" % (tilde(p), gi)); continue
+        seen.add(gid)
+        kind = g.get("kind") if g.get("kind") in LAYOUT_KINDS else "group"
+        rows.append(element(gid, g.get("name") or gid, kind, None, g.get("module"), "group[%d]" % gi))
+        for ii, it in enumerate(g.get("items") or []):
+            it = it if isinstance(it, dict) else {"name": str(it)}
+            rows.append(element("%s/%d" % (gid, ii), it.get("name") or "?", "item", gid, it.get("module"),
+                                "group[%d].items[%d]" % (gi, ii)))
+    return rows, warns
+
+
+# ---------------------------------------------------------------- collect
+def example_files(include_examples):
+    """Fixture systems (opt-in, --examples), drawn as EXAMPLE. Other owners' demo files are no longer read: the map
+    shows only the owner's own system; another system is a declared peer ({{OWNER_NAME}}, 2026-11-25)."""
+    ex = os.path.join(VIEWS_DIR, "examples")
+    if not include_examples or not os.path.isdir(ex):
+        return []
+    return [os.path.join(ex, f) for f in sorted(os.listdir(ex)) if f.endswith(".toml")]
+
+
+def collect_peers(si):
+    """[peers.<slug>] of system.toml: a name and that it exists (reachable via alta-exchange). Nothing else is kept,
+    whatever the table holds: no modules, no status, no content, never a probe across machines."""
+    rows, peers = [], (si["config"] or {}).get("peers") or {}
+    if not isinstance(peers, dict):
+        return [], ["%s: [peers] must be a table of [peers.<slug>] tables" % tilde(si["system_toml"])]
+    warns = []
+    for slug, p in sorted(peers.items()):
+        if not alta_owner.SLUG_RE.match(slug) or slug == si["owner"]:
+            warns.append("system.toml peers.%s: not a valid peer slug (^[a-z0-9]+$, not the owner)" % slug)
+            continue
+        p = p if isinstance(p, dict) else {}
+        rows.append({"slug": slug, "name": str(p.get("name") or slug), "kind": "peer",
+                     "via": str(p.get("via") or "alta-exchange"),
+                     "src": {"file": tilde(si["system_toml"]), "key": "peers." + slug}})
+    return rows, warns
+
+
+def collect_agents(sysinfo):
+    rows, owner = [], sysinfo["owner"]
+    paths = []
+    if sysinfo["agent_toml"]:
+        paths.append(sysinfo["agent_toml"])
+    root = sysinfo["alta_root"]
+    if root and os.path.isdir(os.path.join(root, "agents")):
+        for d in sorted(os.listdir(os.path.join(root, "agents"))):
+            p = os.path.join(root, "agents", d, "agent.toml")
+            if os.path.exists(p):
+                paths.append(p)
+    core_ids = {c[0] for c in CORE_AGENTS}
+    for p in paths:
+        try:
+            a = toml_load(p)
+        except Exception as e:
+            rows.append({"owner": owner, "id": None, "error": "agent.toml does not parse: %s" % e,
+                         "src": {"file": tilde(p)}})
+            continue
+        if a.get("owner") and a.get("owner") != owner:
+            continue
+        rows.append({"owner": owner, "id": a.get("id"), "domain": a.get("domain"),
+                     "display_name": a.get("display_name"), "core": a.get("id") in core_ids,
+                     "repo": os.path.basename(os.path.dirname(p)), "manifest_module": a.get("manifest_module"),
+                     "template": a.get("template") or None, "phase": (a.get("status") or {}).get("phase"),
+                     "src": {"file": tilde(p), "key": "agent.toml"}})
+    return rows
+
+
+def agent_templates(si):
+    """Engine agent templates: agents/<id>/agent.toml of the Engine checkout, else templates/agents/<id>/ of the OS
+    repo (incubation, before the Engine extraction). -> {id: {file, data, where}}."""
+    out = {}
+    for base, where in ((os.path.join(si["engine"], "agents") if si["engine"] else None, "engine"),
+                        (os.path.join(si["os_repo"], "templates", "agents"), "os-repo templates")):
+        if not base or not os.path.isdir(base):
+            continue
+        for d in sorted(os.listdir(base)):
+            p = os.path.join(base, d, "agent.toml")
+            if d in out or not os.path.exists(p):
+                continue
+            try:
+                out[d] = {"file": p, "data": toml_load(p), "where": where}
+            except Exception as e:
+                out[d] = {"file": p, "data": {}, "where": where, "error": "agent.toml does not parse: %s" % e}
+    return out
+
+
+def collect_core(si, views_doc, vp, agents, templates):
+    """The four core agents (around the Daemon) with their element, their function and the views.yaml holders/watchers matrix."""
+    holders = (views_doc or {}).get("holders") or {}
+    rows, warns = [], []
+    for aid, name, element, fn in CORE_AGENTS:
+        h = holders.get(fn) or {}
+        inst = next((a for a in agents if a.get("id") == aid and a.get("src")), None)
+        tpl = templates.get(aid)
+        ws = os.path.join(HOME, ".openclaw", "workspace-" + aid)
+        holder = str(h.get("holder") or "")
+        row = {"id": aid, "display_name": name, "element": element, "function": fn,
+               "src": {"file": "architect/rules-registry.md", "key": "R-050"},
+               "holder": ({"who": holder, "element": h.get("element"), "watched_by": h.get("watched_by"),
+                           "matches": holder.split(" ")[0] == aid,
+                           "src": {"file": tilde(vp), "key": "holders." + fn}} if h else
+                          {"who": None, "note": "no holders.%s row in views.yaml" % fn}),
+               "definition": ({"file": tilde(inst["src"]["file"]), "where": "owner agent repo"} if inst else
+                              {"file": tilde(tpl["file"]), "where": tpl["where"]} if tpl else None),
+               "template": ({"file": tilde(tpl["file"]), "where": tpl["where"]} if tpl else None),
+               "workspace": {"path": tilde(ws), "present": os.path.isdir(ws), "measured_at": now_iso(),
+                             "src": {"probe": "workspace folder"}}}
+        if h and h.get("element") and h["element"] != element:
+            warns.append("views.yaml holders.%s element %s differs from R-050 (%s for %s)" % (fn, h["element"], element, aid))
+        if h and not row["holder"]["matches"]:
+            row["holder"]["note"] = "views.yaml names %r as holder of %s; R-050 names %s" % (holder[:40], fn, name)
+        if not row["definition"]:
+            row["definition_note"] = "no agent.toml (owner repo or template): the agent is drawn as MAQUETTE"
+        rows.append(row)
+    return rows, warns
+
+
+def collect(args, sysinfo=None):
+    si = sysinfo or resolve(args)
+    owner, warns, fails = si["owner"], [], []
+    m = {"schema": SCHEMA, "generated_at": now_iso(),
+         "generated_on": {"owner": owner, "system_id": si["org"], "host_kind": sys.platform},
+         "owners": [], "peers": [], "catalogue": [], "installs": [], "agents": [], "core_agents": [],
+         "layout": [], "holders": {}, "views": {}, "status": {}, "panels": {}, "notes": []}
+    ctx = {"ram": ram_gb()}
+
+    # local owner
+    src_local = {"file": tilde(si["system_toml"] or si["manifest"] or si["demo"] or si["agent_toml"] or si["os_repo"])}
+    m["owners"].append({"slug": owner, "kind": "person", "org": si["org"], "os_repo": tilde(si["os_repo"]),
+                        "scope": "local", "src": src_local})
+
+    # agents (needed for catalogue kind)
+    m["agents"] = collect_agents(si)
+    agent_modules = {a["manifest_module"] for a in m["agents"] if a.get("manifest_module")}
+
+    # catalogue
+    cat, mods = {}, {}
+    if si["manifest"]:
+        mods = (yaml_load(si["manifest"]).get("modules") or {})
+        cat.update(catalogue_from_manifest(si["manifest"], mods, agent_modules))
+    snapshots = list(args.catalogue or [])
+    bundled = os.path.join(VIEWS_DIR, "catalogue.json")   # shipped with a vendored copy (no MANIFEST of its own)
+    if not si["manifest"] and not snapshots and os.path.exists(bundled):
+        snapshots.append(bundled)
+    for c in snapshots:
+        for k, v in catalogue_from_file(c).items():
+            cat.setdefault(k, v)
+    templates = agent_templates(si)
+    for aid, tp in templates.items():      # Engine agents not yet in a MANIFEST: Engine modules from their template
+        if tp.get("error"):
+            fails.append("%s (%s)" % (tp["error"], tilde(tp["file"])))
+            continue
+        mid = tp["data"].get("manifest_module") or "agent-" + aid
+        if mid not in cat:
+            cat[mid] = {"id": mid, "layer": "alta-engine", "source": "engine", "kind": "agent", "promote_to": None,
+                        "phase": None, "playbook": None, "requires": {}, "bins": [],
+                        "src": {"file": tilde(tp["file"]), "key": "agent.toml (%s)" % tp["where"]}}
+    pending, pending_path = load_pending(si["os_repo"])
+    for pid, p in pending.items():
+        if pid in cat:
+            warns.append("overlays/galaxy/pending.toml: %s is now in the catalogue; remove the pending entry" % pid)
+            continue
+        cat[pid] = {"id": pid, "layer": p.get("layer", "catalogue"), "kind": p.get("kind", "feature"),
+                    "source": "engine" if p.get("layer") == "alta-engine" else "owner",
+                    "promote_to": p.get("promote_to"), "phase": p.get("phase", "build"), "playbook": p.get("playbook"),
+                    "requires": p.get("requires") or {}, "bins": [], "pending": True, "note": p.get("note"),
+                    "src": {"file": tilde(pending_path), "key": "pending." + pid}}
+
+    # installs: local owner
+    checks = {}
+    if si["manifest"] and not args.no_checks:
+        checks = run_checks(mods)
+    if si["manifest"]:
+        installed = set(mods)
+        ctx["installed"] = installed | {k for k, v in cat.items() if v.get("pending")}
+        for mid, mm in mods.items():
+            ph = mm.get("phase")
+            ck = checks.get(mid)
+            missing = probe_requires(mm.get("requires"), ctx)
+            row = {"owner": owner, "module": mid, "phase": ph, "phase_since": str(mm.get("phase_since") or "") or None,
+                   "check": ck, "missing": [x for x in missing if x["ok"] is not True],
+                   "src": dict(cat[mid]["src"], **({"probe": "MANIFEST check"} if ck else {}))}
+            row["state"] = install_state(ph, True, ck, missing)
+            m["installs"].append(row)
+            if ck:
+                m["status"][mid] = dict(ck, src={"probe": "MANIFEST check"})
+        for pid in pending:
+            if pid not in mods:
+                m["installs"].append({"owner": owner, "module": pid, "phase": cat[pid]["phase"], "state": "building",
+                                      "missing": [], "src": cat[pid]["src"], "pending": True})
+        for cid in cat:
+            if cid not in mods and cid not in pending:
+                m["installs"].append({"owner": owner, "module": cid, "state": "available",
+                                      "missing": probe_requires(cat[cid].get("requires"), ctx), "src": cat[cid]["src"]})
+    elif si["demo"]:
+        dd = si["demo_data"]
+        core = dd.get("core") or {}
+        on, opt = list(core.get("on") or []), list(core.get("optional") or [])
+        ctx["installed"] = set(on)
+        dsrc = {"file": tilde(si["demo"]), "key": "core", "date": str(dd.get("date") or "")}
+        for mid in on + [x for x in opt if x not in on] + [c for c in cat if c not in on and c not in opt]:
+            c = cat.get(mid)
+            if mid in on:
+                items = []
+                if c:
+                    items += module_files_probe(mid, c, ctx)
+                    items += probe_requires(c.get("requires"), ctx)
+                unmet = [x for x in items if x["ok"] is False]
+                if not c:
+                    state = "unknown"
+                elif c.get("pending"):
+                    state = "building"
+                else:
+                    state = "incomplete" if unmet else ("running" if items else "declared")
+                row = {"owner": owner, "module": mid, "selected": "on", "state": state,
+                       "missing": [x for x in items if x["ok"] is not True], "src": dict(dsrc, key="core.on")}
+                if any(x["ok"] is not None for x in items):
+                    row["src"]["probe"] = "module files + requires"
+                    row["check"] = {"check": "warn" if unmet else "ok", "measured_at": now_iso(),
+                                    "detail": "probes on this machine"}
+                if not items and c and not c.get("pending"):
+                    row["note"] = "no probe for this module: selected in the demo, installation not checked"
+            else:
+                row = {"owner": owner, "module": mid, "state": "available",
+                       "selected": "optional" if mid in opt else None,
+                       "missing": probe_requires((c or {}).get("requires"), ctx),
+                       "src": dict(dsrc, key="core.optional") if mid in opt else (c or {}).get("src")}
+            m["installs"].append(row)
+        for a in dd.get("agents") or []:
+            if not any(x.get("id") == a.get("id") for x in m["agents"]):
+                m["agents"].append({"owner": owner, "id": a.get("id"), "domain": a.get("domain"),
+                                    "repo": a.get("repo") or None, "template": a.get("template"),
+                                    "phase": a.get("status"), "src": dict(dsrc, key="agents")})
+    else:
+        warns.append("no MANIFEST.yaml and no demo file in %s: nothing installed is known" % tilde(si["os_repo"]))
+
+    # fixtures (opt-in) and declared peers (never measured)
+    for path in example_files(args.examples):
+        try:
+            dd = toml_load(path)
+        except Exception as e:
+            fails.append("%s does not parse: %s" % (tilde(path), e)); continue
+        o = dd.get("owner")
+        if not o or o == owner:
+            continue
+        base = {"file": tilde(path), "date": str(dd.get("date") or ""), "example": True}
+        m["owners"].append({"slug": o, "kind": "person", "org": dd.get("org"), "os_repo": None,
+                            "scope": "example", "status": dd.get("status"), "src": base})
+        core = dd.get("core") or {}
+        on, opt = list(core.get("on") or []), list(core.get("optional") or [])
+        for mid in on + [x for x in opt if x not in on]:
+            m["installs"].append({"owner": o, "module": mid, "state": "declared" if mid in on else "available",
+                                  "selected": "on" if mid in on else "optional", "missing": [],
+                                  "src": dict(base, key="core.on" if mid in on else "core.optional")})
+    m["peers"], pw = collect_peers(si)
+    warns += pw
+
+    # catalogue stubs: ids named somewhere with no catalogue entry -> mock (no src)
+    for row in m["installs"]:
+        if row["module"] not in cat:
+            cat[row["module"]] = {"id": row["module"], "layer": None, "kind": None, "requires": {}, "bins": [],
+                                  "note": "named by %s, no catalogue entry (no MANIFEST id)" % row["owner"]}
+    m["catalogue"] = sorted(cat.values(), key=lambda r: r["id"])
+
+    # views
+    vp = os.path.join(si["os_repo"], "architect", "views.yaml")
+    views_doc = {}
+    if os.path.exists(vp):
+        try:
+            views_doc = yaml_load(vp) or {}
+            for vid, v in (views_doc.get("modules") or {}).items():
+                m["views"][vid] = dict(v, src={"file": tilde(vp), "key": "modules." + vid})
+            for fn, h in (views_doc.get("holders") or {}).items():
+                m["holders"][fn] = dict(h, src={"file": tilde(vp), "key": "holders." + fn})
+        except RuntimeError as e:
+            warns.append(str(e))
+
+    # core agents (R-048, R-050): element, function, holders/watchers, definition
+    m["core_agents"], cw = collect_core(si, views_doc, vp, m["agents"], templates)
+    warns += cw
+    for row in m["core_agents"]:
+        d = row["definition"]
+        if d:
+            row["src"] = {"file": d["file"], "key": "agent.toml", "role": "architect/rules-registry.md R-050"}
+        elif row["workspace"]["present"]:
+            row["src"] = {"probe": "workspace folder", "role": "architect/rules-registry.md R-050"}
+            row["measured_at"] = row["workspace"]["measured_at"]
+        else:
+            row["src"] = None
+
+    # drawn elements of the owner's layout overlay (companies, devices, interfaces...): MAQUETTE unless linked to a module
+    m["layout"], lw = collect_layout(si, cat, m["installs"])
+    warns += lw
+
+    # provenance on every element
+    for coll in COLLS:
+        for el in m[coll]:
+            ck = el.get("check") or {}
+            el["prov"] = provenance(el.get("src"), ck.get("measured_at") or el.get("measured_at"), TTL["check"])
+    m["counts"] = counts(m)
+    m["notes"] = {"warn": warns, "fail": fails}
+    return m, si, mods
+
+
+def install_state(phase, installed, check, items):
+    if not installed:
+        return "available"
+    if phase in ("paused", "dormant", "archived"):
+        return phase
+    if phase in ("idea", "design", "build"):
+        return "building"
+    if check and check.get("check") in ("fail", "warn"):
+        return "degraded"
+    if any(x["ok"] is False for x in items):
+        return "incomplete"
+    return "running"
+
+
+COLLS = ("owners", "peers", "catalogue", "installs", "agents", "core_agents", "layout")
+
+
+def counts(m):
+    c = {"measured": 0, "stale": 0, "declared": 0, "example": 0, "mock": 0}
+    for coll in COLLS:
+        for el in m[coll]:
+            c[el["prov"]] = c.get(el["prov"], 0) + 1
+    c["real"] = c["measured"] + c["stale"] + c["declared"]
+    src = {"engine": 0, "owner": 0}
+    for r in m["catalogue"]:
+        if r.get("source") in src:
+            src[r["source"]] += 1
+    c["sources"] = src
+    c["peers"] = len(m["peers"])
+    c["core_agents"] = len(m["core_agents"])
+    return c
+
+
+def counts_line(c):
+    return "%d real (%d measured, %d stale, %d declared) · %d example · %d MAQUETTE" % (
+        c["real"], c["measured"], c["stale"], c["declared"], c["example"], c["mock"])
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1, ensure_ascii=False, default=str)
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------- commands
+def cmd_collect(args):
+    m, _, _ = collect(args)
+    if args.json:
+        print(json.dumps(m, indent=1, ensure_ascii=False, default=str))
+        return 0
+    out = os.path.join(OUT_DIR, "system-map.json")
+    write_json(out, m)
+    print("ok: %s -> %s" % (counts_line(m["counts"]), tilde(out)))
+    for w in m["notes"]["warn"]:
+        print("WARN  " + w)
+    for f in m["notes"]["fail"]:
+        print("FAIL  " + f)
+    return 1 if m["notes"]["fail"] else 0
+
+
+def load_or_collect(args):
+    p = os.path.join(OUT_DIR, "system-map.json")
+    explicit = args.os_repo or args.demo or args.catalogue or args.examples
+    if not (getattr(args, "fresh", False) or explicit) and os.path.exists(p):
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    args.no_checks = True
+    return collect(args)[0]
+
+
+def cmd_modules(args):
+    want, args.owner = args.owner, None      # here --owner filters rows; the local owner comes from the system
+    m = load_or_collect(args)
+    rows = [r for r in m["installs"] if (not want or r["owner"] == want)
+            and (not args.state or r["state"] == args.state)]
+    rows.sort(key=lambda r: (r["owner"] != m["generated_on"]["owner"], r["owner"], STATES.index(r["state"])
+                             if r["state"] in STATES else 99, r["module"]))
+    cat = {c["id"]: c for c in m["catalogue"]}
+    print("%-10s %-24s %-11s %-9s %s" % ("OWNER", "MODULE", "STATE", "SOURCE", "MISSING / HOW"))
+    for r in rows:
+        c = cat.get(r["module"], {})
+        prov = r["prov"] if c.get("prov") != "mock" else "mock"
+        miss = [x for x in r.get("missing") or [] if x["ok"] is False]
+        unk = [x for x in r.get("missing") or [] if x["ok"] is None]
+        info = "; ".join("%s %s: %s" % (x["kind"], x["name"], x["how"]) for x in miss)
+        if unk:
+            info += ("; " if info else "") + "%d not checked (%s)" % (len(unk), ", ".join(x["name"] for x in unk))
+        if not info and c.get("playbook") and r["state"] == "available":
+            info = "playbook " + c["playbook"]
+        print("%-10s %-24s %-11s %-9s %s" % (r["owner"], r["module"], r["state"], prov, info))
+    print("\n" + counts_line(m["counts"]) + "  (generated %s)" % m["generated_at"])
+    return 0
+
+
+def catalogue_rows(si):
+    cat = catalogue_from_manifest(si["manifest"], yaml_load(si["manifest"]).get("modules") or {},
+                                  {a["manifest_module"] for a in collect_agents(si) if a.get("manifest_module")})
+    rows = [{k: v for k, v in c.items() if k not in ("src", "phase")} for c in cat.values()]   # no instance state
+    for r in rows:
+        r["src"] = {"file": "catalogue", "key": "modules." + r["id"]}
+    return sorted(rows, key=lambda r: r["id"])
+
+
+def cmd_catalogue(args):
+    si = resolve(args)
+    if not si["manifest"]:
+        print("no MANIFEST.yaml in %s" % tilde(si["os_repo"]), file=sys.stderr)
+        return 2
+    rows = catalogue_rows(si)
+    data = {"schema": "alta.catalogue/1", "generated_at": now_iso(), "modules": rows}
+    if args.out:
+        write_json(expand(args.out), data)
+        print("ok: %d modules -> %s" % (len(rows), tilde(expand(args.out))))
+    else:
+        print(json.dumps(data, indent=1, ensure_ascii=False, default=str))
+    return 0
+
+
+def cmd_check(args):
+    args.no_checks = True
+    fails, warns, oks = [], [], []
+    try:
+        m, si, mods = collect(args)
+    except Exception as e:
+        print("FAIL  cannot build the map: %s" % e)
+        return 1
+    fails += m["notes"]["fail"]; warns += m["notes"]["warn"]
+    if m["schema"] != SCHEMA:
+        fails.append("schema is not " + SCHEMA)
+    for coll in COLLS:
+        for el in m[coll]:
+            if el.get("error"):
+                fails.append(el["error"] + " (" + el["src"]["file"] + ")")
+    for r in m["installs"]:
+        if r["state"] not in STATES:
+            fails.append("install %s/%s: unknown state %s" % (r["owner"], r["module"], r["state"]))
+    oks.append("%d owner(s), %d peer(s), %d catalogue modules (%d engine, %d owner), %d install rows, %d agents, "
+               "%d core agents" % (len(m["owners"]), len(m["peers"]), len(m["catalogue"]),
+                                   m["counts"]["sources"]["engine"], m["counts"]["sources"]["owner"],
+                                   len(m["installs"]), len(m["agents"]), len(m["core_agents"])))
+    for p in m["peers"]:          # a peer carries a name and that it exists, nothing else
+        extra = set(p) - {"slug", "name", "kind", "via", "src", "prov"}
+        if extra:
+            fails.append("peer %s carries more than a name: %s" % (p["slug"], ", ".join(sorted(extra))))
+    if any(r["owner"] not in {o["slug"] for o in m["owners"]} for r in m["installs"]):
+        fails.append("install rows for an owner that is not the local owner or a fixture")
+    if len(m["core_agents"]) != len(CORE_AGENTS):
+        fails.append("core agents: %d, expected %d" % (len(m["core_agents"]), len(CORE_AGENTS)))
+    # MANIFEST: requires keys, phase, views (charter §9), LaunchAgent copies
+    for mid, mm in mods.items():
+        req = mm.get("requires")
+        if req is not None:
+            if not isinstance(req, dict):
+                fails.append("MANIFEST %s: requires must be a mapping" % mid)
+            else:
+                for k in req:
+                    if k not in REQ_KINDS:
+                        warns.append("MANIFEST %s: requires.%s is not a known key (%s)" % (mid, k, ", ".join(REQ_KINDS)))
+        if mm.get("phase") and mm["phase"] not in PHASES:
+            warns.append("MANIFEST %s: unknown phase %s" % (mid, mm["phase"]))
+        if m["views"] and mid not in m["views"]:
+            warns.append("module %s has no row in architect/views.yaml (galaxy, organ, cycle)" % mid)
+        for la in mm.get("launchagents") or []:
+            repo_copy = os.path.join(si["os_repo"], "launchagents", la + ".plist")
+            live = os.path.join(HOME, "Library", "LaunchAgents", la + ".plist")
+            if ("launchagents/%s.plist" % la) in (mm.get("files") or []) and os.path.exists(live) \
+                    and os.path.exists(repo_copy) and open(live, "rb").read() != open(repo_copy, "rb").read():
+                warns.append("LaunchAgent %s: installed copy differs from launchagents/%s.plist" % (la, la))
+    # bundled catalogue snapshot (what a system without a MANIFEST sees) must match this MANIFEST
+    bundled = os.path.join(VIEWS_DIR, "catalogue.json")
+    if si["manifest"] and os.path.exists(bundled) and os.path.realpath(main_checkout(si["os_repo"])) == \
+            os.path.realpath(main_checkout(SELF_REPO)):
+        try:
+            with open(bundled, encoding="utf-8") as f:
+                snap = json.loads(json.dumps(json.load(f).get("modules"), sort_keys=True))
+            fresh = json.loads(json.dumps(catalogue_rows(si), sort_keys=True, default=str))
+            if snap != fresh:
+                warns.append("views/galaxy/catalogue.json differs from MANIFEST.yaml (run: alta-map catalogue "
+                             "--out views/galaxy/catalogue.json)")
+            else:
+                oks.append("views/galaxy/catalogue.json matches MANIFEST.yaml (%d modules)" % len(fresh))
+        except Exception as e:
+            warns.append("views/galaxy/catalogue.json unreadable: %s" % e)
+    # mocks: the to-do list of the consolidation
+    for c in m["catalogue"]:
+        if c["prov"] == "mock":
+            warns.append("MOCK catalogue %s: %s" % (c["id"], c.get("note") or "no source"))
+    for coll in ("owners", "peers", "installs", "agents", "core_agents", "layout"):
+        for el in m[coll]:
+            if el["prov"] == "mock":
+                warns.append("MOCK %s %s%s" % (coll, el.get("module") or el.get("id") or el.get("slug"),
+                                                (": " + el["definition_note"]) if el.get("definition_note") else ""))
+    # file on disk
+    p = os.path.join(OUT_DIR, "system-map.json")
+    if os.path.exists(p):
+        try:
+            with open(p, encoding="utf-8") as f:
+                disk = json.load(f)
+            a = age_seconds(disk.get("generated_at", ""))
+            if disk.get("schema") != SCHEMA:
+                warns.append("%s has schema %s" % (tilde(p), disk.get("schema")))
+            elif a is not None and a > TTL["check"]:
+                warns.append("%s is %d h old (run alta-map collect)" % (tilde(p), a // 3600))
+            else:
+                oks.append("%s present" % tilde(p))
+        except Exception as e:
+            warns.append("%s unreadable: %s" % (tilde(p), e))
+    else:
+        oks.append("no system-map.json yet (alta-map collect writes it)")
+    if not args.quiet:
+        for o in oks:
+            print("OK    " + o)
+    for w in warns:
+        print("WARN  " + w)
+    for f in fails:
+        print("FAIL  " + f)
+    print("alta-map check: %s; %d WARN, %d FAIL" % (counts_line(m["counts"]), len(warns), len(fails)))
+    return 1 if fails else 0
+
+
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Modules · __OWNER__</title><style>
+body{font:14px/1.4 -apple-system,system-ui,sans-serif;margin:0;background:#0d1117;color:#e6edf3}
+header{padding:14px 16px;border-bottom:1px solid #30363d;position:sticky;top:0;background:#0d1117}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:18px 16px 6px}.sub{color:#8b949e;font-size:12px}
+.bar button{background:#21262d;color:#e6edf3;border:1px solid #30363d;border-radius:12px;padding:3px 9px;margin:4px 4px 0 0;font-size:12px}
+.bar button.on{background:#1f6feb;border-color:#1f6feb}
+table{border-collapse:collapse;width:100%}td,th{padding:6px 16px;border-bottom:1px solid #21262d;text-align:left;vertical-align:top}
+th{color:#8b949e;font-weight:500;font-size:12px}.st{border-radius:10px;padding:1px 8px;font-size:12px;white-space:nowrap}
+.running{background:#238636}.building{background:#6e40c9}.degraded{background:#d29922;color:#000}
+.incomplete{background:#bd561d}.available{background:transparent;border:1px solid #8b949e}.declared{background:#30363d}
+.unknown,.paused,.dormant,.archived{background:#30363d;color:#8b949e}
+.tag{font-size:11px;color:#8b949e;margin-left:6px}.mock{color:#f85149;font-weight:600}
+.demo{color:#58a6ff}.miss{font-size:12px;color:#ffa657}.nc{font-size:12px;color:#8b949e}
+</style></head><body><header><h1>Modules · __OWNER__</h1><div class="sub" id="meta"></div><div class="bar" id="bar"></div></header>
+<main id="main"></main><script>
+const M=__DATA__;const cat=Object.fromEntries(M.catalogue.map(c=>[c.id,c]));let filt=null;
+const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const c=M.counts;document.getElementById("meta").textContent=`${c.real} real (${c.measured} measured · ${c.declared} declared) · ${c.mock} MAQUETTE${c.example?" · "+c.example+" example":""} · modules: ${c.sources.engine} engine, ${c.sources.owner} owner — generated ${M.generated_at}`;
+const states=[...new Set(M.installs.map(r=>r.state))];
+function bar(){document.getElementById("bar").innerHTML=["all",...states].map(s=>`<button class="${(filt??"all")===s?"on":""}" onclick="filt=${s==="all"?"null":`'${s}'`};draw()">${s}</button>`).join("")}
+function tag(r){const k=cat[r.module]||{};if(k.prov==="mock")return '<span class="tag mock">MAQUETTE</span>';
+ if(r.prov==="example")return '<span class="tag">EXAMPLE</span>';
+ return `<span class="tag">${e(r.prov)}</span>`}
+function ptag(x){return x.prov==="mock"?'<span class="tag mock">MAQUETTE</span>':`<span class="tag">${e(x.prov)}</span>`}
+function core(){let h='<h2>Core agents <span class="tag">R-048 · R-050</span></h2><table><tr><th>Agent</th><th>Element · function</th><th>Holder · watched by (views.yaml)</th></tr>';
+ for(const a of M.core_agents){const w=(a.holder&&a.holder.watched_by)||{};const ws=Object.entries(w).map(([k,v])=>`${e(k)}: ${e(v.who)} (${e(v.element)})`).join("<br>");
+  h+=`<tr><td>${e(a.display_name)}${ptag(a)}<div class="nc">${a.definition?e(a.definition.where):e(a.definition_note||"")}</div></td><td>${e(a.element)} · ${e(a.function)}</td><td>${e((a.holder&&a.holder.who)||"—")}${a.holder&&a.holder.note?`<div class="nc">${e(a.holder.note)}</div>`:""}<div class="nc">${ws}</div></td></tr>`}
+ return h+"</table>"}
+function peers(){if(!M.peers.length)return "";return '<h2>Peer systems <span class="tag">declared in system.toml · via alta-exchange · nothing measured</span></h2><table>'+M.peers.map(p=>`<tr><td>${e(p.name)}${ptag(p)}</td><td class="nc">${e(p.via)}</td></tr>`).join("")+"</table>"}
+function draw(){bar();let h="";for(const o of M.owners){const rows=M.installs.filter(r=>r.owner===o.slug&&(!filt||r.state===filt));if(!rows.length)continue;
+ h+=`<h2>${e(o.slug)} <span class="tag">${e(o.scope)}${o.status?" · "+e(o.status):""}</span></h2><table><tr><th>Module</th><th>State</th><th>Missing · how to install</th></tr>`;
+ for(const r of rows){const k=cat[r.module]||{};const miss=(r.missing||[]).filter(x=>x.ok===false).map(x=>`<div class="miss">✗ ${e(x.kind)} ${e(x.name)}: ${e(x.how)}</div>`).join("");
+  const nc=(r.missing||[]).filter(x=>x.ok===null).map(x=>e(x.name)).join(", ");
+  h+=`<tr><td>${e(r.module)}${tag(r)}<div class="nc">${e(k.source||"")}${k.source?" · ":""}${e(k.layer||"")}${k.kind?" · "+e(k.kind):""}${k.pending?" · pending merge":""}</div></td><td><span class="st ${e(r.state)}">${e(r.state)}</span></td><td>${miss}${nc?`<div class="nc">not checked: ${nc}</div>`:""}${r.state==="available"&&k.playbook?`<div class="nc">playbook ${e(k.playbook)}</div>`:""}${r.note?`<div class="nc">${e(r.note)}</div>`:""}</td></tr>`}
+ h+="</table>"}document.getElementById("main").innerHTML=core()+h+peers()}draw();
+</script></body></html>"""
+
+
+GALAXY_TEMPLATE = os.path.join(VIEWS_DIR, "site", "galaxy.html")
+WELCOME_TEMPLATE = os.path.join(VIEWS_DIR, "site", "welcome.html")
+
+
+def main_agent_name():
+    """The main agent's name from its IDENTITY.md (`- Name: X`), else a neutral label."""
+    p = os.path.join(HOME, ".openclaw", "workspace", "IDENTITY.md")
+    try:
+        for line in open(p, encoding="utf-8"):
+            mm = re.match(r"\s*-\s*\**Name:?\**:?\s*(.+?)\s*$", line, re.I)
+            if mm and not mm.group(1).startswith("_") and "(" not in mm.group(1):
+                return mm.group(1).strip("* ")
+    except OSError:
+        pass
+    return "your agent"
+
+
+def welcome_page(template, m, data):
+    """The welcome tour (views/galaxy/site/welcome.html): owner, main agent name and live counts, then the galaxy."""
+    sys.path.insert(0, VIEWS_DIR)
+    import galaxy_data
+    g = (data.get("galaxies") or [{}])[0]
+    nums = {k: int(v) for v, k in re.findall(r"(\d+) (modules|running|building)", str(g.get("sub", "")))}
+    live = data.get("live") or {}
+    pul = live.get("pulsars") or []
+    stats = {"modules": nums.get("modules", 0), "running": nums.get("running", 0), "building": nums.get("building", 0),
+             "pulsars": len(pul), "pulsarsAlert": sum(1 for p in pul if p.get("state") not in ("ok", "idle")),
+             "ships": len((data.get("fleet") or {}).get("ships") or []) or 1}
+    js = lambda v: json.dumps(v, ensure_ascii=False).replace("</", "<\\/")
+    return (template.replace("__OWNER_JSON__", js(galaxy_data.owner_name(m, data) or "there"))
+            .replace("__BRAIN_JSON__", js(main_agent_name())).replace("__STATS__", js(stats))
+            .replace("__PERIODS__", js([p.get("period") or 300 for p in pul])))
+LEGACY_BLOCKS = ("library", "machine", "fleet")      # computed by the old builders, carried over unchanged until M3/M4
+LEGACY_DIRS = ("fleet", "library", "agents")         # sub-pages the galaxy page links to (relative hrefs)
+
+
+def write_page(path, text):
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(path + ".tmp", path)
+
+
+def render(m, template):
+    """Inline the map into a page template: __OWNER__ (escaped) and __DATA__ (JSON, `</` escaped)."""
+    data = json.dumps(m, ensure_ascii=False, default=str).replace("</", "<\\/")
+    return template.replace("__OWNER__", html.escape(m["generated_on"]["owner"])).replace("__DATA__", data)
+
+
+def plain(s):
+    """A name placed inside page code (JS strings, HTML text): letters, digits, spaces and . - only."""
+    return "".join(c for c in str(s) if c.isalnum() or c in " .-_") or "?"
+
+
+def load_drawing(si):
+    """overlays/galaxy/drawing.json of the OS repo (owner module galaxy-live), or None (generic layout)."""
+    p = os.path.join(si["os_repo"], "overlays", "galaxy", "drawing.json")
+    if not os.path.exists(p):
+        return None, None
+    with open(p, encoding="utf-8") as f:
+        return json.load(f), p
+
+
+def load_legacy(drawing, site):
+    """Blocks the old page builders still compute (status collector: `live`; talents, machine room, fleet), read from
+    the legacy folder the drawing names (read-only), and the sub-pages copied next to index.html. Nothing is written
+    in the legacy folder."""
+    leg = (drawing or {}).get("legacy") or {}
+    d = expand(leg.get("dir") or "")
+    out, notes = {}, []
+    if not d or not os.path.isdir(d):
+        return out, notes
+    st = os.path.join(d, "status.json")
+    if os.path.exists(st):
+        try:
+            with open(st, encoding="utf-8") as f:
+                out["live"] = json.load(f)
+        except (OSError, ValueError) as e:
+            notes.append("legacy status.json unreadable: %s" % e)
+    idx = os.path.join(d, "index.html")
+    if os.path.exists(idx):
+        import re
+        with open(idx, encoding="utf-8") as f:
+            mm = re.search(r"/\*DATA-START\*/const GALAXY = (.*?);/\*DATA-END\*/", f.read(), re.S)
+        if mm:
+            try:
+                old = json.loads(mm.group(1).replace("<\\/", "</"))
+                out.update({k: old[k] for k in LEGACY_BLOCKS if k in old})
+            except ValueError as e:
+                notes.append("legacy page data unreadable: %s" % e)
+    for sub in LEGACY_DIRS:
+        sp = os.path.join(d, sub)
+        if os.path.isdir(sp):
+            shutil.copytree(sp, os.path.join(site, sub), dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.py"))
+    return out, notes
+
+
+def galaxy_page(m, si, site, template):
+    """The original interactive galaxy page (template galaxy.html) filled with page data built from the map."""
+    sys.path.insert(0, VIEWS_DIR)
+    import galaxy_data
+    drawing, _ = load_drawing(si)
+    legacy, notes = load_legacy(drawing, site)
+    data = galaxy_data.build(m, drawing, legacy)
+    blob = json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str).replace("</", "<\\/")
+    page = (template.replace("__OWNER__", plain(galaxy_data.owner_name(m, data)))
+            .replace("__PEER__", plain(galaxy_data.peer_name(data))).replace("__DATA__", blob))
+    return page, data, notes
+
+
+def cmd_build(args):
+    """collect + site/index.html (the galaxy page, views/galaxy/site/galaxy.html) + site/modules.html."""
+    m, si, _ = collect(args)
+    write_json(os.path.join(OUT_DIR, "system-map.json"), m)
+    site = os.path.join(OUT_DIR, "site")
+    os.makedirs(site, exist_ok=True)
+    write_page(os.path.join(site, "modules.html"), render(m, PAGE))
+    out = os.path.join(site, "modules.html")
+    if os.path.exists(GALAXY_TEMPLATE):
+        with open(GALAXY_TEMPLATE, encoding="utf-8") as f:
+            page, data, notes = galaxy_page(m, si, site, f.read())
+        write_page(os.path.join(site, "index.html"), page)
+        write_json(os.path.join(site, "galaxy-data.json"), data)
+        if os.path.exists(WELCOME_TEMPLATE):
+            with open(WELCOME_TEMPLATE, encoding="utf-8") as f:
+                write_page(os.path.join(site, "welcome.html"), welcome_page(f.read(), m, data))
+        for n in notes:
+            print("WARN  %s" % n)
+        out = os.path.join(site, "index.html")
+        c = data["meta"]["counts"]
+        print("ok: galaxy page: %d drawn elements from sources, %d MAQUETTE, %d peer(s) opaque"
+              % (c["page_real"], c["page_mock"], c["peers_shown"]))
+    else:
+        print("WARN  %s missing: only the Modules list was written" % tilde(GALAXY_TEMPLATE))
+    print("ok: %s -> %s" % (counts_line(m["counts"]), tilde(out)))
+    if args.open:
+        sh(["/usr/bin/open", out], timeout=10)
+    return 1 if m["notes"]["fail"] else 0
+
+
+def cmd_selftest(args):
+    """Offline tests (views/galaxy/tests) in a temp HOME; inherited GIT_* variables (a git hook) are dropped so no
+    test can read or write the repo that called it (same guard as the Reviewer daily script)."""
+    import tempfile
+    test = os.path.join(VIEWS_DIR, "tests", "test_alta_map.py")
+    if not os.path.exists(test):
+        print("FAIL selftest: %s missing" % tilde(test)); return 1
+    with tempfile.TemporaryDirectory(prefix="alta-map-selftest-") as tmp:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and not k.startswith("ALTA_")}
+        env.update(HOME=tmp, GIT_CEILING_DIRECTORIES=tmp, ALTA_SYSTEM_TOML=os.path.join(tmp, "no-system.toml"))
+        r = subprocess.run([sys.executable, "-I", test], capture_output=True, text=True, env=env, cwd=tmp, timeout=600)
+    tail = (r.stderr or r.stdout).strip().splitlines()[-3:]
+    print(("ok: selftest passed: " if r.returncode == 0 else "FAIL selftest: ") + " | ".join(tail))
+    if r.returncode:
+        print(r.stderr[-4000:], file=sys.stderr)
+    return 0 if r.returncode == 0 else 1
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="alta-map", description="The system map (Alta Engine, module galaxy).",
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--os-repo"); common.add_argument("--owner"); common.add_argument("--demo")
+    common.add_argument("--catalogue", action="append"); common.add_argument("--alta-root")
+    common.add_argument("--engine", help="Engine checkout (agents/<id>/agent.toml)")
+    common.add_argument("--examples", action="store_true", help="include fixture systems (drawn as EXAMPLE)")
+    p = sub.add_parser("collect", parents=[common]); p.add_argument("--no-checks", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("build", parents=[common]); p.add_argument("--no-checks", action="store_true")
+    p.add_argument("--open", action="store_true")
+    p = sub.add_parser("check", parents=[common]); p.add_argument("--quiet", action="store_true")
+    p = sub.add_parser("modules", parents=[common]); p.add_argument("--state"); p.add_argument("--fresh", action="store_true")
+    p = sub.add_parser("catalogue", parents=[common]); p.add_argument("--out")
+    sub.add_parser("selftest")
+    args = ap.parse_args(argv)
+    try:
+        return {"collect": cmd_collect, "build": cmd_build, "check": cmd_check, "modules": cmd_modules,
+                "catalogue": cmd_catalogue, "selftest": cmd_selftest}[args.cmd](args)
+    except alta_owner.SystemTomlError:
+        return 2
+    except (RuntimeError, OSError, tomllib.TOMLDecodeError) as e:
+        print("alta-map: %s" % e, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

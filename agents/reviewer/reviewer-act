@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""reviewer-act <report|weekly|inbox|check|selftest> ... : the Reviewer (core) agent's only write path (module agent-reviewer).
+
+The reviewer agent has no write/edit/apply_patch tools; every file it writes goes through this script, which can write
+exactly three kinds of file and nothing else:
+  report <YYYY-MM-DD> (--from <file|-> | --text <markdown>)
+        write <report_dir>/reviewer-report-<date>.md (replaces it; a late rerun says so in its own first line)
+  weekly <YYYY-MM-DD> (--from <file|-> | --text <markdown>)
+        write <repo>/architect/inbox/weekly-<date>.md (weekly inbox summary for the Monday brief)
+  inbox <questions|ideas> --line <text>
+        append one line "- [ ] <today> · reviewer · <text>" to <repo>/architect/inbox/<questions|ideas>.md
+  check     read-only: target directories and inbox files exist, are not symlinks, are writable
+  premerge <branch> <40-hex sha>
+        read-only: the owner's pre-merge checks, hook point agent-reviewer.pre-merge-checks (R-053, kind record),
+        through `alta-hook run`; prints its OK/STATUS/ALERT/FAIL lines (nothing when the owner fills none);
+        exit 1 when a line is FAIL. Run before every merge, after alta-os-check
+  selftest  offline tests in a temp tree: only the intended file changes; traversal, symlinks, bad names, multi-line
+            inbox text, oversize content and unknown verbs are refused
+Defaults: report_dir ~/.openclaw/workspace/memory, repo ~/alta_system/{{OWNER_SLUG}}-system/{{OWNER_OS_REPO}} (runtime
+checkout). Overrides (tests and other owners): $ALTA_REVIEWER_REPORT_DIR, $ALTA_OS_REPO.
+Content limit 256 KB, inbox line limit 2000 characters, no control characters (tab allowed in content).
+Markers: DONE, OK, REFUSE, FAIL. Exit 0 done/ok, 1 failure, 2 refused or usage.
+Inbox lines are left uncommitted in the runtime checkout; main or the Architect commits them (the Reviewer commits only
+merges and the mirror refresh). Stdlib only, safe under python3 -I."""
+import os
+import re
+import sys
+import tempfile
+import time
+
+DATE_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
+INBOX = ("questions", "ideas")
+MAX_CONTENT = 256 * 1024
+MAX_LINE = 2000
+CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")       # content: tab and newline allowed
+LINE_CTRL_RE = re.compile(r"[\x00-\x1f\x7f  ]")  # inbox line: no newline, no tab
+
+
+def say(marker, msg):
+    print(f"{marker} {msg}")
+
+
+def report_dir():
+    return os.path.expanduser(os.environ.get("ALTA_REVIEWER_REPORT_DIR") or "~/.openclaw/workspace/memory")
+
+
+def repo_dir():
+    return os.path.expanduser(os.environ.get("ALTA_OS_REPO") or "~/alta_system/{{OWNER_SLUG}}-system/{{OWNER_OS_REPO}}")
+
+
+def inbox_dir():
+    """Resolve the owner's inbox; keep the legacy fallback when no records inbox exists."""
+    sys.dont_write_bytecode = True
+    engine = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+    sys.path.insert(0, os.path.join(engine, "lib"))
+    try:
+        from alta_owner import records_path
+    finally:
+        sys.path.pop(0)
+    repo = repo_dir()
+    rec = records_path(repo, "inbox")
+    return rec if os.path.isdir(rec) else os.path.join(repo, "architect", "inbox")
+
+
+BRANCH_RE = re.compile(r"^(build|maint|dissolve|arch|mirror|fleet)/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+$")
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def cmd_premerge(args):
+    import subprocess
+    if len(args) != 2 or not BRANCH_RE.match(args[0]) or not SHA_RE.match(args[1]):
+        raise Refuse("usage: reviewer-act premerge <type/YYYY-MM-DD-slug> <40-hex sha>")
+    hook = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))),
+                        "scripts", "run", "alta-hook")
+    if not os.path.exists(hook):
+        hook = os.path.expanduser("~/.local/bin/alta-hook")
+    r = subprocess.run([hook, "run", "agent-reviewer", "pre-merge-checks", args[0], args[1]], capture_output=True,
+                       text=True, timeout=180, stdin=subprocess.DEVNULL)
+    lines = [l for l in r.stdout.splitlines() if l.strip()]
+    # the point not filled is the record fallback "FAIL <tool>.<point> missing: ...": no owner checks, not a failure
+    lines = [l for l in lines if not l.startswith("FAIL agent-reviewer.pre-merge-checks missing:")]
+    for l in lines:
+        print(l)
+    if not lines:
+        say("OK", "no owner pre-merge checks (agent-reviewer.pre-merge-checks not filled)")
+    return 1 if any(l.startswith("FAIL") for l in lines) else 0
+
+
+class Refuse(Exception):
+    pass
+
+
+def safe_target(directory, name):
+    """Absolute path of directory/name after checks: real directory (no symlink in the last component), name is a
+    plain file name, the resolved parent equals the resolved directory, and an existing target is a regular file."""
+    if not name or "/" in name or "\\" in name or name in (".", "..") or name.startswith("."):
+        raise Refuse(f"bad file name {name!r}")
+    if os.path.islink(directory) or not os.path.isdir(directory):
+        raise Refuse(f"target directory missing or a symlink: {directory}")
+    path = os.path.join(directory, name)
+    if os.path.realpath(os.path.dirname(path)) != os.path.realpath(directory):
+        raise Refuse("path escapes the target directory")
+    if os.path.islink(path):
+        raise Refuse(f"target is a symlink: {path}")
+    if os.path.exists(path) and not os.path.isfile(path):
+        raise Refuse(f"target is not a regular file: {path}")
+    return path
+
+
+def read_content(opts):
+    if ("--from" in opts) == ("--text" in opts):
+        raise Refuse("give exactly one of --from <file|-> or --text <markdown>")
+    if "--text" in opts:
+        data = opts["--text"]
+    else:
+        src = opts["--from"]
+        if src == "-":
+            data = sys.stdin.read(MAX_CONTENT + 1)
+        else:
+            with open(os.path.expanduser(src), encoding="utf-8") as f:
+                data = f.read(MAX_CONTENT + 1)
+    if len(data.encode("utf-8")) > MAX_CONTENT:
+        raise Refuse(f"content over {MAX_CONTENT // 1024} KB")
+    if not data.strip():
+        raise Refuse("empty content")
+    if CTRL_RE.search(data):
+        raise Refuse("control characters in content")
+    return data if data.endswith("\n") else data + "\n"
+
+
+def atomic_write(path, data):
+    d = os.path.dirname(path)
+    fd, tmp = tempfile.mkstemp(prefix=".reviewer-act-", dir=d)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def parse_opts(args, allowed):
+    opts, rest = {}, []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in allowed:
+            if i + 1 >= len(args):
+                raise Refuse(f"{a} needs a value")
+            if a in opts:
+                raise Refuse(f"{a} given twice")
+            opts[a] = args[i + 1]
+            i += 2
+        elif a.startswith("--"):
+            raise Refuse(f"unknown option {a}")
+        else:
+            rest.append(a)
+            i += 1
+    return opts, rest
+
+
+def cmd_write(kind, args):
+    opts, rest = parse_opts(args, ("--from", "--text"))
+    if len(rest) != 1 or not DATE_RE.match(rest[0]):
+        raise Refuse(f"{kind} needs one date YYYY-MM-DD")
+    date = rest[0]
+    if kind == "report":
+        path = safe_target(report_dir(), f"reviewer-report-{date}.md")
+    else:
+        path = safe_target(inbox_dir(), f"weekly-{date}.md")
+    data = read_content(opts)
+    atomic_write(path, data)
+    say("DONE", f"{kind} {path} ({len(data.encode('utf-8'))} bytes)")
+    return 0
+
+
+def cmd_inbox(args):
+    opts, rest = parse_opts(args, ("--line",))
+    if len(rest) != 1 or rest[0] not in INBOX:
+        raise Refuse("inbox needs one of: " + ", ".join(INBOX))
+    if "--line" not in opts:
+        raise Refuse("inbox needs --line <text>")
+    text = opts["--line"].strip()
+    if not text:
+        raise Refuse("empty line")
+    if LINE_CTRL_RE.search(text):
+        raise Refuse("inbox line must be one line without control characters")
+    if len(text) > MAX_LINE:
+        raise Refuse(f"inbox line over {MAX_LINE} characters")
+    path = safe_target(inbox_dir(), f"{rest[0]}.md")
+    if not os.path.isfile(path):
+        raise Refuse(f"inbox file missing: {path}")
+    line = f"- [ ] {time.strftime('%Y-%m-%d')} · reviewer · {text}\n"
+    needs_nl = False
+    with open(path, "rb") as f:
+        if f.seek(0, os.SEEK_END) > 0:
+            f.seek(-1, os.SEEK_END)
+            needs_nl = f.read(1) != b"\n"
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(("\n" if needs_nl else "") + line)
+    say("DONE", f"inbox {path} +1 line")
+    return 0
+
+
+def cmd_check():
+    rc = 0
+    for label, d in (("report_dir", report_dir()), ("inbox_dir", inbox_dir())):
+        if os.path.islink(d) or not os.path.isdir(d):
+            say("FAIL", f"{label} {d} missing or a symlink"); rc = 1
+        elif not os.access(d, os.W_OK):
+            say("FAIL", f"{label} {d} not writable"); rc = 1
+        else:
+            say("OK", f"{label} {d}")
+    for n in INBOX:
+        p = os.path.join(inbox_dir(), f"{n}.md")
+        if os.path.islink(p) or not os.path.isfile(p):
+            say("FAIL", f"inbox {p} missing or a symlink"); rc = 1
+        else:
+            say("OK", f"inbox {p}")
+    return rc
+
+
+def snapshot(root):
+    out = {}
+    for dp, dns, fns in os.walk(root):
+        for n in fns + [d for d in dns if os.path.islink(os.path.join(dp, d))]:
+            p = os.path.join(dp, n)
+            try:
+                st = os.lstat(p)
+                out[os.path.relpath(p, root)] = (st.st_size, st.st_mtime_ns, open(p, "rb").read() if os.path.isfile(p) and not os.path.islink(p) else None)
+            except OSError:
+                out[os.path.relpath(p, root)] = None
+    return out
+
+
+def selftest():
+    import contextlib
+    import io
+    fails = []
+
+    def expect(name, got, want):
+        if got != want:
+            fails.append(f"{name}: got {got!r}, want {want!r}")
+
+    def run(argv):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(argv)
+        return rc, buf.getvalue()
+
+    with tempfile.TemporaryDirectory() as td:
+        rd = os.path.join(td, "ws", "memory"); repo = os.path.join(td, "repo"); ib = os.path.join(repo, "architect", "inbox")
+        os.makedirs(rd); os.makedirs(ib); os.makedirs(os.path.join(td, "outside"))
+        for n in INBOX:
+            open(os.path.join(ib, f"{n}.md"), "w").write(f"# {n}\n")
+        open(os.path.join(repo, "MANIFEST.yaml"), "w").write("x\n")
+        old = {k: os.environ.get(k) for k in ("ALTA_REVIEWER_REPORT_DIR", "ALTA_OS_REPO")}
+        os.environ["ALTA_REVIEWER_REPORT_DIR"], os.environ["ALTA_OS_REPO"] = rd, repo
+        try:
+            expect("check ok", run(["check"])[0], 0)
+            before = snapshot(td)
+            rc, out = run(["report", "2026-11-25", "--text", "# Reviewer report 2026-11-25\nSummary: ok"])
+            expect("report rc", rc, 0)
+            after = snapshot(td)
+            changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+            expect("report changes only its file", changed, ["ws/memory/reviewer-report-2026-11-25.md"])
+            expect("report content", open(os.path.join(rd, "reviewer-report-2026-11-25.md")).read().endswith("ok\n"), True)
+
+            before = snapshot(td)
+            expect("weekly rc", run(["weekly", "2026-11-29", "--text", "counts"])[0], 0)
+            changed = sorted(k for k in set(before) | set(snapshot(td)) if before.get(k) != snapshot(td).get(k))
+            expect("weekly changes only its file", changed, ["repo/architect/inbox/weekly-2026-11-29.md"])
+
+            before = snapshot(td)
+            expect("inbox rc", run(["inbox", "questions", "--line", "Why is X? · MANIFEST"])[0], 0)
+            changed = sorted(k for k in set(before) | set(snapshot(td)) if before.get(k) != snapshot(td).get(k))
+            expect("inbox changes only questions.md", changed, ["repo/architect/inbox/questions.md"])
+            open(os.path.join(ib, "ideas.md"), "a").write("no newline at end")
+            expect("inbox adds missing newline", run(["inbox", "ideas", "--line", "y"])[0], 0)
+            expect("inbox newline kept", open(os.path.join(ib, "ideas.md")).read().splitlines()[-2:],
+                   ["no newline at end", f"- [ ] {time.strftime('%Y-%m-%d')} · reviewer · y"])
+            last = open(os.path.join(ib, "questions.md")).read().splitlines()[-1]
+            expect("inbox line format", bool(re.match(r"^- \[ \] \d{4}-\d{2}-\d{2} · reviewer · Why is X\? · MANIFEST$", last)), True)
+
+            # every refusal leaves the tree untouched
+            os.symlink(os.path.join(td, "outside", "t.md"), os.path.join(rd, "reviewer-report-2026-11-26.md"))
+            os.symlink(os.path.join(td, "outside"), os.path.join(ib, "weekly-2026-11-30.md"))
+            refusals = [
+                ["report", "../2026-11-25", "--text", "x"],
+                ["report", "2026-11-25/../../x", "--text", "x"],
+                ["report", "2026-13-01", "--text", "x"],
+                ["report", "2026-11-25", "--text", "x", "--from", "-"],
+                ["report", "2026-11-25"],
+                ["report", "2026-11-25", "--text", "   "],
+                ["report", "2026-11-25", "--text", "a\x1b[31m"],
+                ["report", "2026-11-25", "--text", "x" * (MAX_CONTENT + 1)],
+                ["report", "2026-11-25", "--text", "x", "--out", "/tmp/x"],
+                ["report", "2026-11-26", "--text", "x"],                 # symlinked target
+                ["weekly", "2026-11-30", "--text", "x"],                 # symlinked target
+                ["inbox", "../../../etc/passwd", "--line", "x"],
+                ["inbox", "rules-registry", "--line", "x"],
+                ["inbox", "questions", "--line", "a\nb"],
+                ["inbox", "questions", "--line", "a b"],
+                ["inbox", "questions", "--line", "x" * (MAX_LINE + 1)],
+                ["inbox", "questions"],
+                ["write", "/etc/hosts"],
+                [],
+            ]
+            for argv in refusals:
+                before = snapshot(td)
+                rc, out = run(argv)
+                expect(f"refuse {argv[:3]!r} rc", rc, 2)
+                expect(f"refuse {argv[:3]!r} untouched", snapshot(td) == before, True)
+            expect("outside dir empty", os.listdir(os.path.join(td, "outside")), [])
+
+            # A thin owner checkout routes new writes to its records, not to the old inbox.
+            rec = os.path.join(repo, "agents", "architect", "records", "inbox")
+            os.makedirs(rec)
+            for n in INBOX:
+                open(os.path.join(rec, f"{n}.md"), "w").write(f"# {n}\n")
+            before = snapshot(td)
+            expect("thin owner inbox rc", run(["inbox", "questions", "--line", "Thin owner fixture"])[0], 0)
+            changed = sorted(k for k in set(before) | set(snapshot(td)) if before.get(k) != snapshot(td).get(k))
+            expect("thin owner inbox changes only records questions.md", changed,
+                   [os.path.relpath(os.path.join(rec, "questions.md"), td)])
+
+            # symlinked report directory is refused
+            trash = os.path.join(td, "ws", "memory-real"); os.rename(rd, trash); os.symlink(trash, rd)
+            expect("symlinked report dir refused", run(["report", "2026-11-27", "--text", "x"])[0], 2)
+            expect("check fails on symlinked dir", run(["check"])[0], 1)
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+    if fails:
+        for f in fails:
+            say("FAIL", f)
+        return 1
+    say("OK", "selftest")
+    return 0
+
+
+def main(argv):
+    if not argv:
+        say("REFUSE", "usage: reviewer-act <report|weekly|inbox|check|selftest> ... (--help)")
+        return 2
+    verb, args = argv[0], argv[1:]
+    if verb in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    try:
+        if verb in ("report", "weekly"):
+            return cmd_write(verb, args)
+        if verb == "inbox":
+            return cmd_inbox(args)
+        if verb == "check" and not args:
+            return cmd_check()
+        if verb == "premerge":
+            return cmd_premerge(args)
+        if verb == "selftest" and not args:
+            return selftest()
+        raise Refuse(f"unknown verb or arguments: {verb}")
+    except Refuse as e:
+        say("REFUSE", str(e))
+        return 2
+    except OSError as e:
+        say("FAIL", f"{type(e).__name__}: {e}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

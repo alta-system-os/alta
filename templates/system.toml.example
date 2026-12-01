@@ -1,0 +1,32 @@
+# ~/.config/alta/system.toml: machine config (foundation plan §2.3). The only place a tool learns who owns this
+# machine. Copy to ~/.config/alta/system.toml and edit; never commit the live file. No secrets here (references only).
+# Read by lib/alta_owner.py and lib/alta_git_host.py (Engine code: alta-os-check, alta-lock, alta-backup, agent-viewer, reviewer-daily,
+# depmap, sync-skills, export-automations). Environment overrides: ALTA_OS_REPO, ALTA_OWNER, ALTA_SYSTEM_TOML.
+# Keep `owner` and `os_repo` top-level (before any [table]): the Python 3.9 fallback parser reads top-level keys only.
+# Strings in double quotes only ("..."): the Python 3.9 fallback parser rejects single-quoted strings ('...').
+schema = 1
+
+# Owner slug: lowercase letters and digits only (R-018). Orgs derive from it: <owner>-system.
+owner = "example"
+
+# person | company
+kind = "person"
+
+# The owner's OS repo (runtime checkout, never a worktree). ~ is expanded.
+os_repo = "~/alta_system/example-system/example-operating-system"
+
+# Git host of the product and owner groups (R-035). Default gitlab.com; a self-hosted GitLab later is one line here.
+# github.com selects the GitHub CLI (gh), any other host the GitLab CLI (glab). Read by scripts/install/alta-git-host and alta-bootstrap.
+git_host = "gitlab.com"
+
+# Git hosts this machine may push to and query (R-035; the git_host above is always allowed). Read by the R-019 push
+# guard (agent-precommit.sh --pre-push) and agent-check.sh through scripts/install/alta-git-host. Add "github.com" only while a
+# repo you push to is still on GitHub.
+allowed_git_hosts = ["gitlab.com"]
+
+# Peer systems (galaxy, alta-map): other owners' systems this one can reach through alta-exchange. The map draws each
+# as one opaque solar system: a name and that it exists. No modules, no status, no content, never measured across
+# machines. Optional; one table per peer, slug ^[a-z0-9]+$. Keep tables after every top-level key.
+# [peers.otherowner]
+# name = "Other Owner"
+# via = "alta-exchange"
