@@ -154,10 +154,10 @@ TTY_OK=0; { [ -r /dev/tty ] && [ -w /dev/tty ]; } && TTY_OK=1
 
 # ---------- Client pilot release ----------
 # An immutable commit from Alta's Engine repository, not a branch, tag or arbitrary repository URL.
-# Default: the current approved release, Engine v0.2.2 (seed pin alta-system/workflows v0.2.1). ALTA_ENGINE_SHA
+# Default: the current approved release of Alta System OS. ALTA_ENGINE_SHA
 # overrides it with another approved commit; ALTA_ENGINE_SHA= (set and empty) installs the Engine's default branch
 # unpinned (Alta System's own tests). SKIP_BOOTSTRAP=1 without ALTA_ENGINE_SHA stops before the Engine: no pin then.
-ENGINE_SHA_RELEASE="57b05eb09f33918a9379d18e8ae9a7f4738b13b5"
+ENGINE_SHA_RELEASE="5705954b7669a08e4c97f992c929061d74ad8a33"
 ENGINE_SHA="${ALTA_ENGINE_SHA-$ENGINE_SHA_RELEASE}"
 if [ "${SKIP_BOOTSTRAP:-0}" = 1 ] && [ -z "${ALTA_ENGINE_SHA+x}" ]; then ENGINE_SHA=""; fi
 ALTA_REPO="${ALTA_REPO:-altasystem-ai/alta-system-os}"
