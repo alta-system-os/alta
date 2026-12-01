@@ -356,7 +356,9 @@ function choose(id){ return new Promise(res => { show(id); const btns = $(id).qu
   btns.forEach(b => b.onclick = () => { btns.forEach(x => x.onclick = null); res(b.dataset.v); }); }); }
 function askName(){ return new Promise(res => { show("qName"); setTimeout(() => $("name").focus(), 400);
   const go = () => { const n = $("name").value.trim().replace(/\s+/g, " ");
-    if (!n || /^alta[iï]s$/i.test(n)) { $("name").focus(); return; } $("nameOk").onclick = null; $("name").onkeydown = null; res(n); };
+    if (!n || /^alta[iï]s$/i.test(n)) { const hint = $("qName").querySelector(".small");
+      hint.textContent = n ? "That name is taken: Alta's own assistant is called Altaïs. Pick another one." : "Type a name first, then press the button.";
+      hint.style.color = "#ffd28a"; $("name").focus(); return; } $("nameOk").onclick = null; $("name").onkeydown = null; res(n); };
   $("nameOk").onclick = go; $("name").onkeydown = e => { if (e.key === "Enter") go(); }; }); }
 function askTime(){ return new Promise(res => { show("qTime"); setTimeout(() => $("time").focus(), 400);
   const go = () => { const v = $("time").value.trim().replace(/^(\d):/, "0$1:").replace(/^(\d\d)(\d\d)$/, "$1:$2"); $("time").value = v; if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { $("time").focus(); return; } res(v); };

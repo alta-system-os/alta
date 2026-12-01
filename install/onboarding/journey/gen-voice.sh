@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 # ---- the per-section voice settings (the only place voices are chosen) ----
 NARRATION_VOICE=ZGgk7KqsgEdrlwJ93DA8      # cinematic narrator, owner's choice 2026-12-01
 NARRATION_SETTINGS='{"stability":0.5,"similarity_boost":0.8,"style":0.35,"speed":0.9}'
-QUESTIONS_VOICE=""                         # warm conversational voice: not chosen yet (samples in /tmp/alta-voice/questions)
+QUESTIONS_VOICE=SAz9YHcvj6GT2YYXdXww       # River, warm conversational, owner's choice 2026-12-01
 QUESTIONS_SETTINGS='{"stability":0.55,"similarity_boost":0.8,"style":0.15,"speed":1.0}'
 MODEL=eleven_multilingual_v2
 FORMAT=mp3_44100_64                        # speech: small enough to embed in install.sh
