@@ -12,7 +12,8 @@
 ## v1.2.0 (2026-11-30, Engine v0.2.1)
 
 - Pins Engine v0.2.1 (`e42cde29df8d2d1278dd58a804603cc6374734c0`) by default: no SHA to copy any more.
-  Its owner template pins `alta-system/workflows` v0.2.1 (briefing, remarkable, ipad, sunrise, external-drive-ingest,
+  Its owner template pins `alta-system/workflows` v0.2.1 (briefing, remarkable, ipad, sunrise, dji-ingest,
+  people-digest ready).
 - `ALTA_WITH` names workflows of `alta-system/workflows` (not shipped in the Engine); guide and README say so.
 - Claude Code step: the answer check wants the word OK (an expired-token error no longer counts).
 - known-issues G5: postgresql@N (the major pgvector builds for, @18 today).
