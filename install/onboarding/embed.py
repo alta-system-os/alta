@@ -9,8 +9,25 @@ ROOT = Path(__file__).resolve().parents[2]
 FILES = ['install/onboarding/server.py', 'install/onboarding/BOOTSTRAP.md', 'install/onboarding/journey/index.html',
          'apps/onboarding/main.cjs', 'apps/onboarding/package.json',
          'apps/onboarding/launch.sh', 'apps/onboarding/icon.png']
-# Narration, when generated (journey/gen-voice.sh). Without it the journey shows timed subtitles.
-FILES += sorted(str(v.relative_to(ROOT)) for v in (ROOT / 'install/onboarding/journey/voice').glob('n[0-9][0-9].mp3'))
+# Voice lines, per section (journey/SCRIPT.md "## Narration" / "## Questions", each with its own voice in
+# gen-voice.sh). A line without a file plays as timed subtitles. Only ids listed in SCRIPT.md are embedded, so a
+# stray file from another voice/section never ships.
+JOURNEY = ROOT / 'install/onboarding/journey'
+def script_sections():
+    sections, cur = {}, None
+    for line in (JOURNEY / 'SCRIPT.md').read_text().splitlines():
+        if line.startswith('## '):
+            cur = line[3:].strip().lower()
+            continue
+        parts = [x.strip() for x in line.strip().strip('|').split('|')]
+        if cur in ('narration', 'questions') and len(parts) == 2 and parts[0][:1] == 'n' and parts[0][1:].isdigit():
+            sections.setdefault(cur, []).append(parts[0])
+    return sections
+SECTIONS = script_sections()
+for name, ids in sorted(SECTIONS.items()):
+    have = [i for i in ids if (JOURNEY / 'voice' / (i + '.mp3')).is_file()]
+    FILES += ['install/onboarding/journey/voice/%s.mp3' % i for i in have]
+    print('%s: %d/%d voice lines embedded' % (name, len(have), len(ids)), file=sys.stderr)
 data = {p: base64.b64encode((ROOT / p).read_bytes()).decode() for p in FILES}
 payload = base64.b64encode(gzip.compress(json.dumps(data, sort_keys=True).encode(), mtime=0)).decode()
 installer = ROOT / 'install.sh'
