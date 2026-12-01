@@ -31,6 +31,13 @@ for the browser fallback and privacy details.
 - `templates/`: what gets rendered into your own OS repo. `views/`: the galaxy and the system map.
 - `docs/`: reference ([engine reference](docs/engine-reference.md), [known issues](docs/known-issues.md)).
 
+## Local speech synthesis
+
+The standalone [local-tts package](packages/local-tts/README.md) ships in this repository.
+No private repository is required. Install from `packages/local-tts/scripts/install.sh`;
+provide your own local TTS server and optional reference voice (neither is bundled).
+Owner configuration remains under `~/.config/local-tts/config.json`, managed by `package-config`.
+
 ## Tests
 
 ```sh

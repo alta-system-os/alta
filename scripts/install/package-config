@@ -6,7 +6,8 @@ this script keeps those files equal to the owner's sources in this repo, so a ca
 the OpenClaw audio model, a skill) gets the same settings the old catalogue copies had built in:
   plaud-pull  ~/.config/plaud-pull/config  = overlays/plaud-pull/config  (PLAUD_PULL_ROOT = ~/alta_system/data_collection)
   whisperx    ~/.config/whisperx/config    = overlays/whisperx/config    (WHISPERX_HOOK = gbrain-local-defer.sh, memory guard)
-  local-tts   ~/.config/local-tts/config.json = the voice block named by overlays/local-tts/env
+  local-tts   bundled source: packages/local-tts (no private clone); owner settings:
+              ~/.config/local-tts/config.json = the voice block named by overlays/local-tts/env
               (LOCAL_TTS_CONFIG + LOCAL_TTS_CONFIG_KEY, i.e. openclaw.json tts.providers.openai), rendered
 apply   writes the files that are missing or differ (previous copy archived under ~/.local/share/archive/<date>/package-config/)
 check   read-only; FAIL (exit 1) when a file is missing, differs from its source, or the hook is not executable
@@ -28,7 +29,7 @@ DEST = {"plaud-pull": os.path.join(XDG, "plaud-pull", "config"),
 OLD = {"plaud-pull": {"PLAUD_PULL_ROOT": "~/alta_system/data_collection"},
        "whisperx": {"WHISPERX_HOOK": "~/.local/bin/gbrain-local-defer.sh"},
        "local-tts": {"LOCAL_TTS_CONFIG": "~/.openclaw/openclaw.json", "LOCAL_TTS_CONFIG_KEY": "tts.providers.openai"}}
-COMMANDS = ("plaud-pull.py", "whisperx-transcribe.sh", "tts-synth.sh", "dji-ingest.sh", "dji-auto.sh", "sunrise.py")
+COMMANDS = ("plaud-pull.py", "whisperx-transcribe.sh", "tts-synth.sh", "external-drive-ingest.sh", "external-drive-auto.sh", "sunrise.py")
 
 
 def kv(path, keys=None):
@@ -188,18 +189,18 @@ def effective(pid):
 
 def show(cmds):
     uses = {"plaud-pull.py": ["plaud-pull"], "whisperx-transcribe.sh": ["whisperx"], "tts-synth.sh": ["local-tts"],
-            "dji-ingest.sh": [], "dji-auto.sh": ["whisperx", "plaud-pull"], "sunrise.py": []}
+            "external-drive-ingest.sh": [], "external-drive-auto.sh": [], "sunrise.py": []}
     for c in cmds:
         link = os.path.join(BIN, c)
         target = os.path.realpath(link) if os.path.lexists(link) else "(missing)"
         print(f"== {c} -> {target}")
-        if c == "dji-auto.sh":
-            print("   runs whisperx-transcribe.sh (WX_PRIORITY=batch) and the Plaud pull; inherits:")
+        if c == "external-drive-auto.sh":
+            print("   scans mounted storage; no package dependencies")
         if c == "sunrise.py":
             hooks = os.path.join(REPO, "overlays/sunrise/hooks.toml")
             print(f"   owner params: {hooks} (owner param node); no package config")
-        if c == "dji-ingest.sh":
-            print("   no package config (copies the day's MP4s, extracts audio; paths fixed in the workflow)")
+        if c == "external-drive-ingest.sh":
+            print("   no package config (imports media; EXTERNAL_DRIVE_VOLUMES and ALTA_MEDIA_LIBRARY)")
         for pid in uses[c]:
             for k, v in effective(pid).items():
                 print(f"   {pid} {k} = {v}")
