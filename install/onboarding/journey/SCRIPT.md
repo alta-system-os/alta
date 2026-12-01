@@ -1,14 +1,20 @@
-# Journey narration script
+# Journey script
 
-One narrator, film subtitles. The page (`index.html`) plays `voice/<id>.mp3` for each line; when a file is missing
-it shows the subtitle alone, timed to the text length. So the page works with no audio at all.
+Two voices, film subtitles. The page (`index.html`) plays `voice/<id>.mp3` for each line; when a file is missing it
+shows the subtitle alone, timed to the text length, so the page works with no audio at all.
 
-Voice: not chosen yet (the owner rejected the first two voices, 2026-12-01). Generate every line with
-`./gen-voice.sh <elevenlabs_voice_id>` (key read from the macOS Keychain, never printed), then
-`python3 ../embed.py` so the installer carries the new files. Model and settings live in `gen-voice.sh` only.
+- **Narration**: the cinematic narrator, only for the film's explanation of the universe.
+- **Questions**: your Daemon talking to you, warm and conversational: the onboarding questions and what happens next.
 
-The table below is the source for `gen-voice.sh`: keep one line per row, `| id | text |`. The page's `say()` calls
-use the same ids and texts; change both together.
+Each section has its own voice in `gen-voice.sh` (`NARRATION_VOICE`, `QUESTIONS_VOICE`, with model and settings).
+Narration: ElevenLabs `ZGgk7KqsgEdrlwJ93DA8` (chosen by the owner, 2026-12-01). Questions: not chosen yet, so those
+lines play as subtitles only. Regenerate with `./gen-voice.sh narration|questions [--voice ID] [--only n24,n25]`
+(key read from the macOS Keychain, never printed), then `python3 ../embed.py` so the installer carries the files.
+
+The tables are the source for `gen-voice.sh`: one line per row, `| id | text |`, under its section heading. The
+page's `say()` calls use the same ids and texts; change both together.
+
+## Narration
 
 | id | text |
 |----|------|
@@ -34,14 +40,22 @@ use the same ids and texts; change both together.
 | n20 | And your universe has a pulse. |
 | n21 | Seasons to build. Seasons to rest. It moves with yours. |
 | n22 | Your universe begins here. |
-| n23 | A few questions. Then it is yours. |
-| n24 | Should it reach you on your phone? Through Telegram. |
-| n25 | Each morning, a single page. Your day, before it begins. Would you like it? |
-| n26 | At what hour? |
-| n27 | Do you read on paper? A reMarkable. An iPad. |
-| n28 | Has another AI already met you? Your Daemon can learn from it. |
-| n29 | Last question. What should it take off your plate first? |
 | n30 | Now... it wakes. |
+
+## Questions
+
+| id | text |
+|----|------|
+| n23 | Hi. A few quick questions, and I'm all yours. |
+| n24 | Want me to reach you on your phone too? On Telegram. |
+| n25 | Every morning I can have a one-page brief ready for you. Would you like that? |
+| n26 | What time works? |
+| n27 | Do you read on a tablet? A reMarkable, or an iPad? |
+| n28 | Do you already use another AI? I can learn from what it knows about you. |
+| n29 | Last one. What should I take off your plate first? |
+| n31 | Paste that command in Terminal on your Mac. |
+| n32 | Your Mac builds your universe while you watch. |
+| n33 | Then I'll say hello. On Telegram, or right on your Mac. |
 
 ## Beats
 
@@ -55,7 +69,8 @@ use the same ids and texts; change both together.
 | rhythm | n19 | pull back, all four orbit at their own speed |
 | pulse | n20-n21 | rings breathe out of the core; colour moves through the four seasons |
 | begin | n22 | wide pull back, title card |
-| questions | n23-n29 | one screen each: Telegram, brief (+ time), tablet, existing AI, first priority |
-| end | n30 | app: "is waking up"; web: install command with the answers |
+| questions | n23-n29 | one screen each: Telegram, brief (+ time), tablet, existing AI, first priority (your Daemon speaks, first person) |
+| end | n30 | narrator: "it wakes" |
+| next | n31-n33 | web: install command + Copy, then 1 run it, 2 your Mac builds, 3 hello (app: 2-3, live install status); then Zoom out / Replay / Change my answers |
 
-Length: 30 lines, 1,174 characters in total (ElevenLabs bills per character).
+Length: 33 lines; narration 850 characters, questions 506 characters (ElevenLabs bills per character).

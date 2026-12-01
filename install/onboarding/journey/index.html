@@ -57,6 +57,15 @@ h2{font-weight:300;font-size:clamp(28px,4.2vw,54px);line-height:1.08;letter-spac
 .cmd code{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;min-width:0}
 .small{font-size:13px;color:var(--dim);margin-top:14px;max-width:520px}
 #mute{position:fixed;bottom:24px;right:28px;z-index:5}
+.cmd code{user-select:all;-webkit-user-select:all}
+.status{margin-top:18px;font-size:14px;color:var(--gold);letter-spacing:.02em;min-height:1.5em}
+.next{list-style:none;padding:0;margin-top:26px;display:flex;gap:28px;justify-content:center;flex-wrap:wrap;font-size:14px;color:var(--dim)}
+.next li{transition:color .8s,opacity .8s;opacity:.55}.next li::before{content:attr(data-step) " · ";color:var(--gold)}
+.next li.lit{color:var(--ink);opacity:1}
+.acts{margin-top:30px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+body.app [data-web]{display:none!important}
+body.zoomed .layer,body.zoomed #sub{opacity:0!important;pointer-events:none!important}
+#back{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:5}
 @media(max-width:600px){.brand{left:20px;top:22px}.top-r{right:16px;top:16px}#sub{bottom:5vh}.choice{min-width:96px;padding:13px 20px}}
 @media(prefers-reduced-motion:reduce){.layer{transition:none}}
 body.fast .layer,body.fast #sub{transition-duration:.15s}
@@ -132,10 +141,22 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
   <p class="sub" id="handoffSub"></p>
   <div class="cmd" id="cmdBox" hidden><code id="cmd"></code><button class="ghost" id="copy">Copy</button></div>
   <p class="small" id="cmdNote" hidden>Paste it in Terminal on your Mac. Your answers travel inside the command, nowhere else.</p>
+  <p class="status" id="status" hidden></p>
+  <ol class="next" id="next" hidden>
+    <li data-step="1" data-web>Run the command</li>
+    <li data-step="2">Your Mac builds your universe</li>
+    <li data-step="3">Your Daemon says hello</li>
+  </ol>
+  <div class="row acts" id="acts" hidden>
+    <button class="ghost" id="zoomOut">Zoom out</button>
+    <button class="ghost" id="replay">Replay the film</button>
+    <button class="ghost" id="redo" data-web>Change my answers</button>
+  </div>
 </section>
 
 <div id="sub" role="status" aria-live="polite"></div>
 <button class="ghost" id="mute" hidden aria-pressed="false">Sound on</button>
+<button class="ghost" id="back" hidden>Back</button>
 
 <script>
 "use strict";
@@ -302,23 +323,29 @@ function say(file, text, hold = 900, always = false){
     voice.play().catch(voice.onerror);
   });
 }
-const wait = ms => skipping ? Promise.resolve() : new Promise(r => setTimeout(r, ms*SPEED));
-const move = (to, ms, ease) => { const p = tween(cam, to, skipping ? 900 : ms, ease); return skipping ? Promise.resolve() : p; };
+// Skip resolves every pending wait and camera move at once, so the film jumps straight to the next question.
+let onSkip = () => {}, skipped = new Promise(r => onSkip = r);
+const wait = ms => skipping ? Promise.resolve() : Promise.race([new Promise(r => setTimeout(r, ms*SPEED)), skipped]);
+const move = (to, ms, ease) => { const p = tween(cam, to, skipping ? 900 : ms, ease); return skipping ? Promise.resolve() : Promise.race([p, skipped]); };
 const $ = id => document.getElementById(id);
+let story = false;   // true while a skippable part of the film plays
 function show(id){ document.querySelectorAll(".layer").forEach(l => { const on = l.id === id; l.classList.toggle("off", !on); l.classList.toggle("on", on); });
-  if (id) document.body.dataset.screen = id; }
+  if (id) document.body.dataset.screen = id;
+  $("skip").hidden = !(story && !skipping && !id); }
+function storyOn(on){ story = on; $("skip").hidden = !(story && !skipping); }
 let shotBeat = null;
 function beat(name){ document.body.dataset.beat = name; if (!name.startsWith("q-")) shotBeat = name; }
 const esc = s => s.replace(/[<>&"]/g, "");
 
 /* ---------- answers: app saves to the local server after each one; web builds the install command ---------- */
+const STORE = "alta-journey-answers";
 async function save(part){
   Object.assign(answers, part);
-  if (!APP) return;
+  if (!APP){ try { localStorage.setItem(STORE, JSON.stringify(answers)); } catch {} return; }
   try { await fetch("/api/answers", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(part)}); } catch {}
 }
 async function loadSaved(){
-  if (!APP) return;
+  if (!APP){ try { const d = JSON.parse(localStorage.getItem(STORE) || "{}"); for (const k of KEYS) if (typeof d[k] === "string") answers[k] = d[k]; } catch {} return; }
   try { const r = await fetch("/api/answers"); if (r.ok){ const d = await r.json(); for (const k of KEYS) if (typeof d[k] === "string") answers[k] = d[k]; } } catch {}
 }
 function b64url(o){ return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
@@ -342,11 +369,12 @@ $("prio").oninput = () => { $("prioN").textContent = $("prio").value.length; };
 /* ---------- the film ---------- */
 async function film(){
   // beat 1 · the universe
+  storyOn(true);
   beat("universe");
   move({dist: 1500, tilt: .95}, 9000);
   await wait(1200);
   await say("n01", "Every mind is a universe.");
-  await say("n02", "But your digital world never had a place to live.");
+  await say("n02", "But your digital mind never had a place to live.");
   move({dist: 520, tilt: .72}, 7000);
   await say("n03", "Until now.", 1600);
   // beat 2 · the Daemon
@@ -362,8 +390,10 @@ async function film(){
   // beat 3 · the name
   beat("name");
   if (!answers.daemon_name){
+    storyOn(false);
     await say("n10", "Every daemon has a name. What will you call yours?", 400, true);
     await save({daemon_name: await askName()});
+    storyOn(true);
   }
   show(null);
   document.querySelectorAll(".dn").forEach(e => e.textContent = answers.daemon_name);
@@ -406,14 +436,14 @@ async function film(){
   show("begin");
   await say("n22", "Your universe begins here.", 2600);
   show(null);
-  skipping = false; $("skip").hidden = true;
+  storyOn(false);
   // beat 8 · the questions, one film moment each
   await questions();
   // end
   beat("end");
   move({dist: 1100, tilt: .85, core: 1, forces: 1, pulse: .6}, 6000);
   await say("n30", "Now... it wakes.", 600, true);
-  handoff();
+  await handoff();
 }
 
 async function questions(){
@@ -421,32 +451,44 @@ async function questions(){
   // questions: the galaxy steps back and dims so the words stay readable
   move({forces: .3, core: .7, pulse: .2}, 3000);
   const angle = (tilt, dist) => move({tilt, dist: dist + 900, spin: cam.spin + .35}, 5000);
-  if (["telegram","briefing","tablet","import_ai","first_priority"].some(need)) await say("n23", "A few questions. Then it is yours.", 900, true);
+  if (["telegram","briefing","tablet","import_ai","first_priority"].some(need)) await say("n23", "Hi. A few quick questions, and I'm all yours.", 900, true);
   if (need("telegram")){ beat("q-telegram"); angle(.95, 2200);
-    await say("n24", "Should it reach you on your phone? Through Telegram.", 300, true);
+    await say("n24", "Want me to reach you on your phone too? On Telegram.", 300, true);
     await save({telegram: await choose("qTelegram")}); show(null); }
   if (need("briefing")){ beat("q-briefing"); angle(.7, 1700);
-    await say("n25", "Each morning, a single page. Your day, before it begins. Would you like it?", 300, true);
+    await say("n25", "Every morning I can have a one-page brief ready for you. Would you like that?", 300, true);
     await save({briefing: await choose("qBriefing")}); show(null); }
   if (answers.briefing === "yes" && need("briefing_time")){ beat("q-time"); angle(.6, 1400);
-    await say("n26", "At what hour?", 200, true);
+    await say("n26", "What time works?", 200, true);
     await save({briefing_time: await askTime()}); show(null); }
   if (need("tablet")){ beat("q-tablet"); angle(1.0, 2000);
-    await say("n27", "Do you read on paper? A reMarkable. An iPad.", 300, true);
+    await say("n27", "Do you read on a tablet? A reMarkable, or an iPad?", 300, true);
     await save({tablet: await choose("qTablet")}); show(null); }
   if (need("import_ai")){ beat("q-import"); angle(.8, 1600);
-    await say("n28", "Has another AI already met you? Your Daemon can learn from it.", 300, true);
+    await say("n28", "Do you already use another AI? I can learn from what it knows about you.", 300, true);
     await save({import_ai: await choose("qImport")}); show(null); }
   if (need("first_priority")){ beat("q-priority"); angle(.65, 900);
-    await say("n29", "Last question. What should it take off your plate first?", 300, true);
+    await say("n29", "Last one. What should I take off your plate first?", 300, true);
     await save({first_priority: await askPriority()}); show(null); }
 }
 
-function handoff(){
+let statusTimer = null;
+async function pollStatus(){
+  try { const r = await fetch("/api/status"); if (!r.ok) return; const s = (await r.json()).status || "";
+    $("status").textContent = s;
+    if (/^Installer finished/.test(s)){ clearInterval(statusTimer); light(3);
+      $("handoffTitle").innerHTML = `<em>${esc(answers.daemon_name || "Your Daemon")}</em> is awake.`;
+      $("handoffSub").textContent = "Check Terminal for the result, then say hello in OpenClaw."; } } catch {}
+}
+function light(step){ document.querySelectorAll("#next li").forEach(li => li.classList.toggle("lit", +li.dataset.step === step)); }
+// The end: what happens next, in three short beats, then the way back into the film.
+async function handoff(){
   const n = esc(answers.daemon_name || "Your Daemon");
+  $("acts").hidden = true; $("next").hidden = false; light(0);
   if (APP){
     $("handoffTitle").innerHTML = `<em>${n}</em> is waking up.`;
-    $("handoffSub").textContent = "Your universe is being built on this Mac. Keep Terminal open; it tells you when it is ready.";
+    $("handoffSub").textContent = "Your universe is being built on this Mac. Keep Terminal open.";
+    $("status").hidden = false; if (!statusTimer){ pollStatus(); statusTimer = setInterval(pollStatus, 3000); }
   } else {
     const picked = {}; for (const k of KEYS) if (k in answers) picked[k] = answers[k];
     $("handoffTitle").innerHTML = `<em>${n}</em> is waiting for you.`;
@@ -455,21 +497,45 @@ function handoff(){
     $("cmdBox").hidden = false; $("cmdNote").hidden = false;
   }
   show("handoff"); beat("handoff");
+  if (!APP){ light(1); await say("n31", "Paste that command in Terminal on your Mac.", 500, true); }
+  light(2); move({dist: 1600, tilt: 1.0, pulse: .8}, 6000);
+  await say("n32", "Your Mac builds your universe while you watch.", 500, true);
+  light(3); move({dist: 1000, core: 1}, 5000);
+  await say("n33", "Then I'll say hello. On Telegram, or right on your Mac.", 300, true);
+  if (!APP) light(1);
+  $("acts").hidden = false; beat("next");
 }
+function zoomOut(){ document.body.classList.add("zoomed"); $("back").hidden = false;
+  tween(cam, {dist: 3600, tilt: 1.2, forces: 1, labels: 0}, 7000); }
+function zoomBack(){ document.body.classList.remove("zoomed"); $("back").hidden = true; tween(cam, {dist: 1000, tilt: .9}, 3000); }
+function replay(){ skipping = false; skipped = new Promise(r => onSkip = r);
+  Object.assign(cam, {dist: 2600, tilt: 1.05, core: 0, observer: 0, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1});
+  show(null); film(); }
 
 async function enter(withSound){
   sound = withSound && !FAST; if (sound) startMusic();
-  $("mute").hidden = !sound; $("skip").hidden = false; show(null); $("brand").style.opacity = .5;
+  $("mute").hidden = !sound; show(null); $("brand").style.opacity = .5;
   await loadSaved();
   film();
 }
 
 $("enter").onclick = () => enter(true);
 $("enterSilent").onclick = () => enter(false);
-$("copy").onclick = async () => { try { await navigator.clipboard.writeText($("cmd").textContent); $("copy").textContent = "Copied"; } catch {} };
+// Clipboard API needs a secure context (https or localhost); otherwise select the text and use the legacy copy.
+$("copy").onclick = async () => { const t = $("cmd").textContent; let ok = false;
+  try { await navigator.clipboard.writeText(t); ok = true; } catch {}
+  if (!ok){ const r = document.createRange(); r.selectNodeContents($("cmd")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    try { ok = document.execCommand("copy"); } catch {} }
+  $("copy").textContent = ok ? "Copied" : "Selected: press ⌘C"; };
+$("zoomOut").onclick = zoomOut; $("back").onclick = zoomBack; $("replay").onclick = replay;
+$("redo").onclick = () => { for (const k of KEYS) if (k !== "daemon_name") delete answers[k];
+  try { localStorage.setItem(STORE, JSON.stringify(answers)); } catch {}
+  show(null); $("cmdBox").hidden = $("cmdNote").hidden = $("next").hidden = true; questions().then(handoff); };
+if (APP) document.body.classList.add("app");
 $("mute").onclick = () => { sound = !sound; $("mute").textContent = sound ? "Sound on" : "Sound off"; $("mute").setAttribute("aria-pressed", String(!sound));
   if (voice) voice.muted = !sound; duck(false); };
-$("skip").onclick = () => { skipping = true; $("skip").hidden = true; if (cut) cut(); };
+$("skip").onclick = () => { skipping = true; $("skip").hidden = true; onSkip(); if (cut) cut();
+  move({dist: 240, core: 1, observer: 0, memory: 0, labels: 0}, 900); };
 </script>
 </body>
 </html>

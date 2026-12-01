@@ -1,32 +1,46 @@
 #!/bin/bash
-# Regenerate every narrator line of the journey with one ElevenLabs voice.
-# Usage: install/onboarding/journey/gen-voice.sh <voice_id> [--only n11,n12] [--dry-run]
-# Lines come from SCRIPT.md (| id | text | rows). The API key is read from the macOS Keychain
-# (service elevenlabs, account api-key) and only ever travels in curl's stdin config, never argv or output.
+# Regenerate the journey's voice lines, one section at a time, each with its own ElevenLabs voice.
+# Usage: install/onboarding/journey/gen-voice.sh narration|questions [--voice ID] [--only n24,n25] [--dry-run]
+# Lines come from SCRIPT.md (| id | text | rows under "## Narration" / "## Questions"). The API key is read from the
+# macOS Keychain (service elevenlabs, account api-key) and only travels in curl's stdin config, never argv or output.
 # After a run: python3 install/onboarding/embed.py (the installer carries the voice files).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VOICE_ID="${1:-ZGgk7KqsgEdrlwJ93DA8}"                       # the single place the voice is chosen
+# ---- the per-section voice settings (the only place voices are chosen) ----
+NARRATION_VOICE=ZGgk7KqsgEdrlwJ93DA8      # cinematic narrator, owner's choice 2026-12-01
+NARRATION_SETTINGS='{"stability":0.5,"similarity_boost":0.8,"style":0.35,"speed":0.9}'
+QUESTIONS_VOICE=""                         # warm conversational voice: not chosen yet (samples in /tmp/alta-voice/questions)
+QUESTIONS_SETTINGS='{"stability":0.55,"similarity_boost":0.8,"style":0.15,"speed":1.0}'
 MODEL=eleven_multilingual_v2
-SETTINGS='{"stability":0.5,"similarity_boost":0.8,"style":0.35,"speed":0.9}'
-FORMAT=mp3_44100_64                     # speech: small enough to embed in install.sh
+FORMAT=mp3_44100_64                        # speech: small enough to embed in install.sh
 
-[[ "$VOICE_ID" =~ ^[A-Za-z0-9]{10,40}$ ]] || { echo "usage: $0 <voice_id> [--only n01,n02] [--dry-run]" >&2; exit 2; }
-shift
+usage() { echo "usage: $0 narration|questions [--voice ID] [--only n01,n02] [--dry-run]" >&2; exit 2; }
+SECTION="${1:-}"; [ $# -gt 0 ] && shift
+case "$SECTION" in
+  narration) VOICE_ID="$NARRATION_VOICE"; SETTINGS="$NARRATION_SETTINGS"; HEAD='## Narration' ;;
+  questions) VOICE_ID="$QUESTIONS_VOICE"; SETTINGS="$QUESTIONS_SETTINGS"; HEAD='## Questions' ;;
+  *) usage ;;
+esac
 ONLY=""; DRY=0
 while [ $# -gt 0 ]; do
-  case "$1" in --only) ONLY="${2:-}"; shift 2 ;; --dry-run) DRY=1; shift ;; *) echo "unknown option $1" >&2; exit 2 ;; esac
+  case "$1" in
+    --voice) VOICE_ID="${2:-}"; shift 2 ;;
+    --only) ONLY="${2:-}"; shift 2 ;;
+    --dry-run) DRY=1; shift ;;
+    *) usage ;;
+  esac
 done
+[[ "$VOICE_ID" =~ ^[A-Za-z0-9]{10,40}$ ]] || { echo "no voice set for $SECTION: pass --voice ID or set it at the top of $0" >&2; exit 2; }
 
-LINES="$(sed -n 's/^| \(n[0-9][0-9]\) | \(.*\) |$/\1	\2/p' SCRIPT.md)"
-[ -n "$LINES" ] || { echo "no lines found in SCRIPT.md" >&2; exit 1; }
+LINES="$(awk -v h="$HEAD" '/^## /{on=($0==h)} on' SCRIPT.md | sed -n 's/^| \(n[0-9][0-9]\) | \(.*\) |$/\1	\2/p')"
+[ -n "$LINES" ] || { echo "no $SECTION lines found in SCRIPT.md" >&2; exit 1; }
 total=0
 while IFS=$'\t' read -r id text; do
   [ -z "$ONLY" ] || case ",$ONLY," in *",$id,"*) ;; *) continue ;; esac
   total=$((total + ${#text}))
 done <<< "$LINES"
-echo "voice $VOICE_ID, $total characters"
+echo "$SECTION: voice $VOICE_ID, $total characters"
 [ "$DRY" = 0 ] || exit 0
 
 KEY="$(security find-generic-password -s elevenlabs -a api-key -w)" || { echo "ElevenLabs key not in Keychain" >&2; exit 1; }

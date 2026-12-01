@@ -43,7 +43,15 @@ async function chrome(){
     const ev = async expr => { const r = await s('Runtime.evaluate', {expression: expr, awaitPromise: true, returnByValue: true});
       if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || expr); return r.result.value; };
     return {
-      ev, size: (w, h) => s('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: w < 600}),
+      ev,
+      // a real mouse click at the element's centre; fails if something else would receive it (overlay, hidden)
+      async click(sel){ const r = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null;
+          const b = e.getBoundingClientRect(), x = b.x + b.width/2, y = b.y + b.height/2, h = document.elementFromPoint(x, y);
+          return {x, y, ok: !!h && (h === e || e.contains(h)), hit: h ? (h.id || h.className || h.tagName) : null}; })()`);
+        if (!r || !r.ok) throw Error(`click ${sel}: not clickable (${r ? 'covered by ' + r.hit : 'missing'})`);
+        for (const type of ['mousePressed', 'mouseReleased']) await s('Input.dispatchMouseEvent', {type, x: r.x, y: r.y, button: 'left', clickCount: 1}); },
+      type: text => s('Input.insertText', {text}),
+      size: (w, h) => s('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: w < 600}),
       async go(url){ await s('Page.navigate', {url}); for (let i = 0; i < 100; i++){ await sleep(50);
         try { if (await ev('document.readyState') === 'complete' && await ev('!!document.getElementById("enter")')) return; } catch {} }
         throw Error('page did not load: ' + url); },
@@ -81,7 +89,7 @@ async function play(p, a, shots, prefix = ''){
     else if (on === 'qPriority'){ asked.push('first_priority'); await type('#prio', a.first_priority); await p.ev('document.getElementById("prioOk").click()'); }
     else if (on === 'handoff') break;
   }
-  if (await p.ev('document.body.dataset.beat') !== 'handoff') throw Error('film did not reach the end');
+  if (!/^(handoff|next)$/.test(await p.ev('document.body.dataset.beat'))) throw Error('film did not reach the end');
   return asked;
 }
 
@@ -137,6 +145,39 @@ async function play(p, a, shots, prefix = ''){
     const askedAgain = await play(b, ANSWERS, null);
     if (askedAgain.length) throw Error('re-asked: ' + askedAgain);
     console.log('PASS app with saved answers: plays the film, asks nothing again');
+    // ---- 4. owner's setup: plain static server (python3 -m http.server, no API: POST would 501), sound on, real clicks
+    const st = spawn('python3', ['-u', '-m', 'http.server', '0', '--bind', '127.0.0.1'], {cwd: path.dirname(PAGE), stdio: ['ignore', 'pipe', 'ignore']});
+    const port = await new Promise((res, rej) => { st.stdout.on('data', d => { const m = String(d).match(/port (\d+)/); if (m) res(m[1]); }); setTimeout(() => { st.kill(); rej(Error('http.server did not print its port')); }, 5000); });
+    try {
+      const r = await c.page(); await r.go(`http://127.0.0.1:${port}/?fast=1`);
+      await r.click('#enter'); await sleep(400);
+      // Skip during the film: the name question shows at once (no waiting for the narration or camera)
+      await r.click('#skip'); const t0 = Date.now();
+      while (await r.ev('(document.querySelector(".layer.on")||{}).id') !== 'qName'){ if (Date.now() - t0 > 4000) throw Error('Skip did not reach the questions'); await sleep(50); }
+      if (!(await r.ev('document.getElementById("skip").hidden'))) throw Error('Skip still shown on a question');
+      shots.push(await r.shot('skip-to-questions'));
+      await r.click('#name'); await r.type('Orion'); await r.click('#nameOk');
+      const plan = [['qTelegram', '#qTelegram .choice[data-v=later]'], ['qBriefing', '#qBriefing .choice[data-v=no]'], ['qTablet', '#qTablet .choice[data-v=none]'],
+        ['qImport', '#qImport .choice[data-v=no]'], ['qPriority', null]];
+      for (const [layer, sel] of plan){ const t1 = Date.now();
+        while (await r.ev('(document.querySelector(".layer.on")||{}).id') !== layer){
+          if (await r.ev('document.body.dataset.beat') === 'memory' || Date.now() - t1 > 8000) throw Error('after Skip, expected ' + layer + ' got ' + await r.ev('document.body.dataset.beat')); await sleep(50); }
+        await sleep(300);
+        if (sel) await r.click(sel); else { await r.click('#prio'); await r.type('Sort my inbox'); await r.click('#prioOk'); } }
+      // the end: command + Copy clickable at once, then what happens next, then Zoom out / Replay
+      const t2 = Date.now(); while (await r.ev('(document.querySelector(".layer.on")||{}).id') !== 'handoff'){ if (Date.now() - t2 > 8000) throw Error('no handoff'); await sleep(50); }
+      await sleep(400); await r.click('#copy');
+      if (!/Copied|Selected/.test(await r.ev('document.getElementById("copy").textContent'))) throw Error('Copy did nothing');
+      const t3 = Date.now(); while (await r.ev('document.body.dataset.beat') !== 'next'){ if (Date.now() - t3 > 8000) throw Error('what-happens-next never finished'); await sleep(50); }
+      await sleep(500); shots.push(await r.shot('next-steps'));
+      await r.click('#zoomOut'); await sleep(300); await r.click('#back'); await sleep(200);
+      const saved = JSON.parse(await r.ev('localStorage.getItem("alta-journey-answers")'));
+      if (saved.daemon_name !== 'Orion' || saved.telegram !== 'later') throw Error('answers not kept in localStorage');
+      await r.click('#replay'); const t4 = Date.now();
+      while (await r.ev('document.body.dataset.beat') !== 'next'){ if (Date.now() - t4 > 120000) throw Error('replay did not come back to the end'); await sleep(200); }
+      if (await r.ev('document.querySelectorAll(".layer.on.q").length')) throw Error('replay re-asked a question');
+      console.log('PASS static server + real clicks: Skip jumps to the questions at once and skips the rest of the film; end clickable (Copy, Zoom out, Back, Replay); what happens next; answers kept in localStorage');
+    } finally { st.kill(); }
     if (c.errors.length) throw Error('page errors:\n' + c.errors.join('\n'));
     console.log('PASS no JS errors. Screenshots:\n  ' + shots.join('\n  '));
   } finally {
