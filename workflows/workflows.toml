@@ -93,8 +93,9 @@ commit = "e3831d145da3248a59e10eaac903dbbab933ee33"
 install = "scripts/install.sh"
 check = "scripts/check.sh"
 
-[packages.local-tts]                     # no workflow lists it yet (the briefing podcast will); pinned for that
-repo = "alta-system/packages/local-tts"
+[packages.local-tts]                     # bundled; optional for the briefing podcast
+repo = "alta-system/packages/local-tts"  # logical package id, not a clone target
+path = "packages/local-tts"             # bundled in alta-system-os/alta; never cloned
 tag = "v0.2.0"
 commit = "8f36a27a55c91d4fc9369f1a4f54c2a0b7cc4c52"
 install = "scripts/install.sh"
