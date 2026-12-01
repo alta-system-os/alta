@@ -7,4 +7,4 @@ Photos, video and audio are copied to ALTA_MEDIA_LIBRARY (default ~/Pictures/Med
 Generic DCIM directories are processed first, then other directories. Originals are never deleted.
 Check END fail=0. Report failures; never describe a failed import as complete.
 No transcription, upload, private package or cloud service is used.
-Mount-event delivery belongs to the host integration: installing this workflow does not install a watcher or scheduler.
+The installer registers ai.altasystem.external-drive-ingest through the repo bootstrap LaunchAgent path. StartOnMount triggers automatic scans and RunAtLoad covers already mounted disks. Internal/system, network, Time Machine and unknown volumes are skipped; concurrent imports are locked out. Use --no-load for offline staging only.

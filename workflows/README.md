@@ -51,7 +51,7 @@ tests/bootstrap-fresh-home.sh   end-to-end: alta-bootstrap --with <id> in a fres
 | `people-digest` | ready | none |
 | `remarkable` | ready | package `remarkable` v0.2.2 |
 | `briefing` (with the morning podcast) | draft (needs an Engine release with workflow hook points in alta-hook) | workflow `sunrise`, package `remarkable`; optional `people-digest`, `health-watch`, `plaud-pull` |
-| `external-drive-ingest` | ready | Python 3; imports mounted storage media, no private packages |
+| `external-drive-ingest` | ready | Python 3; macOS StartOnMount LaunchAgent imports external storage media, no private packages |
 
 `draft` means listed but refused by `alta-bootstrap` until its dependencies are released.
 

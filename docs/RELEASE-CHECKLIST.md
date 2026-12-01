@@ -16,7 +16,7 @@ Open items to close before Alta System OS goes public. Strike an item only with 
       where users see it.
 
 ## Workflows
-- [x] Generic external-drive media import ships without private packages.
+- [x] Generic external-drive media import ships without private packages; StartOnMount LaunchAgent, safe volume filtering and concurrency lock tested offline.
 - [x] Owner-only content workflow excluded from the public release (owner decision, 2026-12-01).
 - [ ] Package `local-tts` (briefing podcast, not used yet) is also a private GitLab repo.
 - [ ] `workflows/README.md`, `INTERFACE.md` and `CHANGELOG.md` still describe the old separate `alta-system/workflows`

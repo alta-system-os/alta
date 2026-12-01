@@ -54,7 +54,7 @@ status = "ready"            # needs Engine >= v0.2.0 (alta-hook resolves workflo
 
 [workflows.external-drive-ingest]
 summary = "Import photos, video and audio from mounted external drives into the owner's library."
-version = "0.2.0"
+version = "0.2.1"
 requires = []
 packages = []
 apps = []

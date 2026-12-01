@@ -17,8 +17,10 @@ MODULE=external-drive-ingest
 CMDS=(external-drive-ingest.sh external-drive-auto.sh)
 LINKDIR=$HOME/.local/bin
 DRY=0
+NOLOAD=()
 while (( $# )); do
   case $1 in
+    --no-load) NOLOAD=(--no-load) ;;
     --dry-run) DRY=1 ;;
     --link-dir) shift; LINKDIR=${1:?--link-dir needs a path} ;;
     -h|--help) sed -n '2,13p' $0; exit 0 ;;
@@ -76,4 +78,7 @@ for r in $REQ_BINS; do
   if command -v $b >/dev/null 2>&1 || [[ -x /opt/homebrew/bin/$b ]]; then print "KEEP requirement $b"
   else print "MISSING requirement $b: $how"; rc=1; fi
 done
+# Reuse the repo bootstrap renderer, preserve-existing installer and launchctl path.
+mode=apply; (( DRY )) && mode=plan
+python3 "$ROOT/../../scripts/install/alta-bootstrap" workflow-launchagent $mode $NOLOAD || rc=1
 exit $rc

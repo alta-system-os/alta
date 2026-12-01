@@ -21,7 +21,15 @@ done
 MODULE=external-drive-ingest
 CMDS=(external-drive-ingest.sh external-drive-auto.sh)
 LINKDIR=$HOME/.local/bin
-[[ ${1:-} == --link-dir ]] && LINKDIR=${2:?--link-dir needs a path}
+NOLOAD=()
+while (( $# )); do
+  case $1 in
+    --link-dir) shift; LINKDIR=${1:?--link-dir needs a path} ;;
+    --no-load) NOLOAD=(--no-load) ;;
+    *) print -u2 "unknown argument: $1"; exit 2 ;;
+  esac
+  shift
+done
 fails=0
 ok() { print "OK $*"; }
 warn() { print "WARN $*"; }
@@ -64,5 +72,7 @@ tool_checks() {
   have python3 && ok "python3" || fail "python3 missing"
 }
 tool_checks
+python3 "$ROOT/../../scripts/install/alta-bootstrap" workflow-launchagent check $NOLOAD \
+  && ok "mount LaunchAgent" || fail "mount LaunchAgent"
 print "END fail=$fails"
 (( fails == 0 ))
