@@ -397,7 +397,7 @@
     <nav id="crumbs" aria-label="Breadcrumb"></nav>
   </div>
   <div class="r">
-    <a id="bFleet" class="tbtn" href="fleet/index.html" title="Flotte · Alta Protocol (machines, tâches, crédits)" style="text-decoration:none">⛵ Flotte</a>
+    <a id="bFleet" class="tbtn" href="fleet/index.html" title="Fleet · Alta Protocol (machines, tasks, credits)" style="text-decoration:none">⛵ Fleet</a>
     <button id="bSearch" class="tbtn" title="Search and jump (Ctrl/Cmd+K)"><span><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="lbl">Search objects…</span></span><kbd id="kMod">⌘K</kbd></button>
     <div class="seg" id="mode" role="radiogroup" aria-label="Detail level (A)">
       <button role="radio" data-m="quick" aria-checked="true" title="Quick (A)">Quick</button>
@@ -442,7 +442,7 @@
   <div class="tbox" role="dialog" aria-modal="true" aria-label="Arbre de talents">
     <div class="th"><div class="av" id="tAv"></div><div class="tt"><b id="tName"></b><span class="caps" id="tSub">Arbre de talents</span></div>
       <div class="prog" id="tProg"></div>
-      <button class="tx" data-tclose aria-label="Fermer (Esc)" title="Fermer (Esc)"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button></div>
+      <button class="tx" data-tclose aria-label="Close (Esc)" title="Close (Esc)"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button></div>
     <div class="tabs2" id="tTabs" role="tablist"></div>
     <div class="tb">
       <div class="tree" id="tTree"></div>
@@ -452,14 +452,14 @@
   </div>
 </div>
 <div id="machine" aria-hidden="true">
-  <canvas id="mcv" aria-label="Salle des machines : module Bibliothèque"></canvas>
+  <canvas id="mcv" aria-label="Machine room: Library module"></canvas>
   <div class="mh">
     <nav class="mcr" id="mcr" aria-label="Breadcrumb"></nav>
-    <a class="mtg" id="mFleet" href="fleet/index.html#planet-library" title="Flotte Alta Protocol : tâches de la planète Bibliothèque" style="display:none"><span aria-hidden="true">⛵</span><span class="lb">Flotte · tâches</span></a>
-    <label class="mtg" id="mMax" role="switch" aria-checked="false" tabindex="0" title="Aperçu du futur filtre : masque les objets privés"><span class="sw"></span><span class="lb">Voir comme __PEER__</span><span class="lb2" aria-hidden="true">👁</span></label>
-    <button class="mx" id="mClose" aria-label="Fermer la salle des machines" title="Retour à la galaxie (esc)"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
+    <a class="mtg" id="mFleet" href="fleet/index.html#planet-library" title="Alta Protocol fleet: tasks of the Library planet" style="display:none"><span aria-hidden="true">⛵</span><span class="lb">Fleet · tasks</span></a>
+    <label class="mtg" id="mMax" role="switch" aria-checked="false" tabindex="0" title="Preview of the future filter: hides private objects"><span class="sw"></span><span class="lb">View as __PEER__</span><span class="lb2" aria-hidden="true">👁</span></label>
+    <button class="mx" id="mClose" aria-label="Close the machine room" title="Back to the galaxy (esc)"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
   </div>
-  <div class="mban">Vue __PEER__ (aperçu) · objets privés masqués</div>
+  <div class="mban">__PEER__ view (preview) · private objects hidden</div>
   <div id="mleg"></div>
   <aside id="mpanel" aria-live="polite"></aside>
   <div id="mtip"></div>
@@ -1627,7 +1627,7 @@ function structureHtml(o) {
 }
 function mapHtml(o) {
   const M = o.map; if (!M) return '';
-  if (M.mock) return `<div class="sec live"><h3>Source</h3><div class="lrow"><span class="k">State</span><span class="mq">MAQUETTE</span></div><div class="note">${esc(M.note || 'No source: drawn by hand, not measured.')}</div></div>`;
+  if (M.mock) return `<div class="sec live"><h3>Source</h3><div class="lrow"><span class="k">State</span><span class="mq">MOCKUP</span></div><div class="note">${esc(M.note || 'No source: drawn by hand, not measured.')}</div></div>`;
   const rows = (M.modules || []).map(m => `<div class="lrow"><span class="k">${esc(m.id)}</span><span class="lchip" style="--c:${m.state === 'running' ? C.green : m.state === 'degraded' || m.state === 'incomplete' ? C.warn : C.muted}"><i></i>${esc(m.state)} · ${esc(m.prov)}</span></div>`).join('');
   return `<div class="sec live"><h3>Modules (alta-map)</h3>${rows}${M.note ? `<div class="note">${esc(M.note)}</div>` : ''}</div>`;
 }
@@ -1665,7 +1665,7 @@ function openPanel(id, keepScroll) {
   if (q) {
     h += `<p class="quick">${esc(q.line)}</p><div class="value"><span class="caps">You get</span><span>${esc(q.value)}</span></div>`;
   } else h += `<p class="quick">${esc(o.desc || '')}</p>`;
-  if (o.id === MLIB && MD) h += `<button class="talbtn" data-machine><span aria-hidden="true">⚙</span> Salle des machines (preview)</button>`;
+  if (o.id === MLIB && MD) h += `<button class="talbtn" data-machine><span aria-hidden="true">⚙</span> Machine room (preview)</button>`;
   if (talentCapable(o)) h += `<button class="talbtn" data-talents><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3" r="2" fill="currentColor"/><circle cx="3.5" cy="12.5" r="2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12.5" cy="12.5" r="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 5v3M8 8L4 10.6M8 8l4 2.6" stroke="currentColor" stroke-width="1.2"/></svg>Arbre de talents</button>`;
   if (st && st.inst && adv) h += `<div class="inst">${esc(st.inst)}</div>`;
   if (c && !adv) h += `<button class="more" data-more>More details <span aria-hidden="true">→</span> <kbd>M</kbd></button>`;
@@ -1984,8 +1984,8 @@ addEventListener('resize', () => { resize(); const L = S.level; if (L.sys) goSys
 /* ---------------- talent tree (agents) ---------------- */
 const LIB = (D.library && D.library.agents) || {};
 const TAL = { el: document.getElementById('talents'), o: null, A: null, ti: 0, sel: null, pinned: false, reading: false };
-const LVN = { 1: 'Débutant', 2: 'Intermédiaire', 3: 'Expert' };
-const STN = { locked: 'Verrouillé', 'in-progress': 'En cours', unlocked: 'Débloqué' };
+const LVN = { 1: 'Beginner', 2: 'Intermediate', 3: 'Expert' };
+const STN = { locked: 'Locked', 'in-progress': 'In progress', unlocked: 'Unlocked' };
 function talentCapable(o) { return !!o && (o.type === 'architect' || (o.type === 'core' && o.g && o.g.talents) || ((o.type === 'brain' || o.type === 'assistant') && o.g && o.g.talents)); }
 function agentDataOf(o) { return o.type === 'architect' ? ST.architect : o.type === 'core' ? o.data : (o.sys && o.sys.data) || {}; }
 function agentShort(o) { const n = o.type === 'architect' ? 'Architect' : o.name; return n.includes('·') ? n.split('·').pop().trim() : n; }
@@ -2026,15 +2026,15 @@ function renderTalents() {
   document.getElementById('tName').textContent = (A && A.name) || agentShort(o);
   const comps = topics.flatMap(t => t.branches.flatMap(b => b.competencies));
   const pts = comps.reduce((s, c) => s + litOf(c), 0), max = comps.length * 3;
-  document.getElementById('tProg').innerHTML = comps.length ? `<span class="pt">${comps.filter(c => c.status === 'unlocked').length}/${comps.length} compétences</span><span class="bar" title="${pts}/${max} niveaux"><i style="width:${max ? Math.round(pts / max * 100) : 0}%"></i></span><span>${pts}/${max}</span>` : '';
+  document.getElementById('tProg').innerHTML = comps.length ? `<span class="pt">${comps.filter(c => c.status === 'unlocked').length}/${comps.length} skills</span><span class="bar" title="${pts}/${max} levels"><i style="width:${max ? Math.round(pts / max * 100) : 0}%"></i></span><span>${pts}/${max}</span>` : '';
   const tabs = document.getElementById('tTabs');
   tabs.innerHTML = topics.length > 1 ? topics.map((t, i) => `<button role="tab" data-ttab="${i}" class="${i === TAL.ti ? 'on' : ''}" aria-selected="${i === TAL.ti}">${esc(t.name)}</button>`).join('') : '';
   tabs.style.display = topics.length > 1 ? '' : 'none';
   const tree = document.getElementById('tTree'), T = topics[TAL.ti];
   if (!T) {
     const ghost = { name: '', status: 'locked', levels: {} };
-    tree.innerHTML = `<div class="root"><span class="rn">${esc(agentShort(o))}</span></div><div class="ghost">${ringSvg(ghost, 56)}${ringSvg(ghost, 56)}${ringSvg(ghost, 56)}</div><p class="empty">Aucune compétence encore : la bibliothèque se construit.</p>`;
-    document.getElementById('tDet').innerHTML = `<p class="hint">Les compétences apparaîtront ici quand la bibliothèque aura un arbre pour cet agent (library/topics/&lt;sujet&gt;/tree.json).</p>`;
+    tree.innerHTML = `<div class="root"><span class="rn">${esc(agentShort(o))}</span></div><div class="ghost">${ringSvg(ghost, 56)}${ringSvg(ghost, 56)}${ringSvg(ghost, 56)}</div><p class="empty">No skills yet: the library is being built.</p>`;
+    document.getElementById('tDet').innerHTML = `<p class="hint">Skills will show here once the library has a tree for this agent (library/topics/&lt;topic&gt;/tree.json).</p>`;
     return;
   }
   let h = `<div class="root"><span class="rn">${esc(T.name)}</span><span class="stem"></span></div><div class="cols">`;
@@ -2044,27 +2044,27 @@ function renderTalents() {
       const prev = ci ? b.competencies[ci - 1] : null;
       h += `<span class="link ${ci === 0 ? (c.status !== 'locked' ? 'on' : '') : prev.status === 'unlocked' && c.status !== 'locked' ? 'on' : c.status !== 'locked' ? 'half' : ''}"></span>`;
       const key = bi + ':' + ci, lit = litOf(c);
-      h += `<button class="tn ${esc(c.status)}${TAL.sel === key ? ' sel' : ''}" data-tn="${key}" aria-label="${esc(c.name)} · ${esc(STN[c.status])} · niveau ${lit}/3">${ringSvg(c, 56)}<span class="nm">${esc(c.name)}</span><span class="lv">${c.status === 'locked' ? 'verrouillé' : 'niv. ' + lit + '/3'}</span></button>`;
+      h += `<button class="tn ${esc(c.status)}${TAL.sel === key ? ' sel' : ''}" data-tn="${key}" aria-label="${esc(c.name)} · ${esc(STN[c.status])} · level ${lit}/3">${ringSvg(c, 56)}<span class="nm">${esc(c.name)}</span><span class="lv">${c.status === 'locked' ? 'locked' : 'lvl ' + lit + '/3'}</span></button>`;
     });
     h += `</div></div>`;
   });
   tree.innerHTML = h + '</div>';
-  if (TAL.sel) talentDetail(TAL.sel, true); else document.getElementById('tDet').innerHTML = `<p class="hint">Survole ou touche une compétence pour voir sa description et ses notes de lecture par niveau.</p><div class="lvh"><span class="pip on"></span>débloqué</div><div class="lvh"><span class="pip half"></span>en cours</div><div class="lvh"><span class="pip"></span>verrouillé</div>`;
+  if (TAL.sel) talentDetail(TAL.sel, true); else document.getElementById('tDet').innerHTML = `<p class="hint">Hover or tap a skill to see its description and its reading notes by level.</p><div class="lvh"><span class="pip on"></span>unlocked</div><div class="lvh"><span class="pip half"></span>in progress</div><div class="lvh"><span class="pip"></span>locked</div>`;
 }
 function compAt(key) { const T = talentsTopics()[TAL.ti]; if (!T) return null; const [bi, ci] = key.split(':').map(Number); return T.branches[bi] && T.branches[bi].competencies[ci]; }
 function talentDetail(key, keep) {
   const c = compAt(key); if (!c) return;
   const lit = litOf(c);
-  let h = `<button class="tx dx" data-tdx aria-label="Fermer le détail"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>`;
+  let h = `<button class="tx dx" data-tdx aria-label="Close the detail"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>`;
   h += `<h4>${esc(c.name)}</h4><div class="dm"><span class="st ${esc(c.status)}"><i></i>${esc(STN[c.status])}</span><span class="caps">niveau ${lit}/3</span></div>`;
   if (c.description) h += `<p>${esc(c.description)}</p>`;
   for (const lv of ['1', '2', '3']) {
     const notes = c.levels[lv] || [], on = +lv <= lit, half = !on && c.status === 'in-progress' && +lv === lit + 1;
     h += `<div class="lvh"><span class="pip ${on ? 'on' : half ? 'half' : ''}"></span>Niveau ${lv} · ${LVN[lv]}</div>`;
-    if (!notes.length) { h += `<div class="none">Pas encore de notes.</div>`; continue; }
+    if (!notes.length) { h += `<div class="none">No notes yet.</div>`; continue; }
     h += '<ul>' + notes.map((n, i) => n.href
       ? `<li><button data-note="${esc(key + '|' + lv + '|' + i)}"><span>${esc(n.title)}</span>${n.kind ? `<span class="k">${esc(n.kind)}</span>` : ''}</button></li>`
-      : `<li><span class="np" title="Note pas encore relue (reviewed: true manquant)"><span>${esc(n.title)}</span><span class="k">en relecture</span></span></li>`).join('') + '</ul>';
+      : `<li><span class="np" title="Note not reviewed yet (reviewed: true missing)"><span>${esc(n.title)}</span><span class="k">in review</span></span></li>`).join('') + '</ul>';
   }
   const det = document.getElementById('tDet'); det.innerHTML = h; if (!keep) det.scrollTop = 0;
 }
@@ -2093,7 +2093,7 @@ async function openNote(ref) {
     if (!a) throw new Error('format');
     art.replaceChildren(...sanitizeNote(a).childNodes); art.scrollTop = 0;
   } catch (e) {
-    art.innerHTML = `<h1>${esc(n.title)}</h1><p>Impossible de charger la note ici (${esc(String(e.message || e))}). Ouvre la galaxie via son serveur local ou Tailscale, ou <a href="${esc(n.href)}" target="_blank" rel="noopener">ouvre la note directement</a>.</p>`;
+    art.innerHTML = `<h1>${esc(n.title)}</h1><p>Could not load the note here (${esc(String(e.message || e))}). Open the galaxy through its local server or Tailscale, or <a href="${esc(n.href)}" target="_blank" rel="noopener">open the note directly</a>.</p>`;
   }
   document.querySelector('#tRead [data-tback]').focus({ preventScroll: true });
 }
@@ -2125,22 +2125,22 @@ const MD = D.machine && D.machine.modules && D.machine.modules.library;
 const MR = { on: false, el: document.getElementById('machine'), cv: document.getElementById('mcv'), objs: [], byId: {}, flows: [], sel: null, hov: null,
   peerView: qs.get('peerview') === '1', k: 1, cx: 0, cy: 0, W: 0, H: 0, dpr: 1, portrait: false, rocks: [], stars: [] };
 MR.ctx = MR.cv.getContext('2d');
-const MPRIV = { private: ['Privé', '#D9B977', '__OWNER__ seulement'], shared: ['Partagé', '#8F96E8', 'Company OS · __PEER__'],
-  published: ['Publié', '#E6E7EA', 'dépôt OS / playbook'], local: ['Local', '#7FBF9A', 'ne quitte jamais le Mac'] };
-const MSTATE = { ok: ['OK', C.green], warn: ['Avertissement', C.warn], error: ['Erreur', C.err], disabled: ['Désactivé', C.faint],
-  idle: ['Rien produit encore', C.faint], planned: ['Prévu', C.faint], configured: ['Configuré', C.accent2] };
+const MPRIV = { private: ['Private', '#D9B977', '__OWNER__ only'], shared: ['Shared', '#8F96E8', 'Company OS · __PEER__'],
+  published: ['Published', '#E6E7EA', 'OS repo / playbook'], local: ['Local', '#7FBF9A', 'never leaves the Mac'] };
+const MSTATE = { ok: ['OK', C.green], warn: ['Warning', C.warn], error: ['Error', C.err], disabled: ['Disabled', C.faint],
+  idle: ['Nothing produced yet', C.faint], planned: ['Planned', C.faint], configured: ['Configured', C.accent2] };
 const FLOWC = { in: '#5FD3DB', out: '#F07FC0', int: '#9AA2FF' };
-const MLIB = OWN_GID + '-memory.library', MR_SHORT = { internet_archive: 'Archive', google_books: 'GBooks', open_access: 'Open acc.', 'private-slot': 'Privés' };
+const MLIB = OWN_GID + '-memory.library', MR_SHORT = { internet_archive: 'Archive', google_books: 'GBooks', open_access: 'Open acc.', 'private-slot': 'Private' };
 function agoFr(iso) {
-  if (!iso) return 'jamais'; const m = (Date.now() - Date.parse(iso)) / 60000;
-  if (m < 1) return "à l'instant"; if (m < 60) return `il y a ${Math.round(m)} min`; if (m < 1440) return `il y a ${Math.round(m / 60)} h`;
-  return `il y a ${Math.round(m / 1440)} j`;
+  if (!iso) return 'never'; const m = (Date.now() - Date.parse(iso)) / 60000;
+  if (m < 1) return 'just now'; if (m < 60) return `${Math.round(m)} min ago`; if (m < 1440) return `${Math.round(m / 60)} h ago`;
+  return `${Math.round(m / 1440)} d ago`;
 }
-function whenFr(iso) { return iso ? `${new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} (${agoFr(iso)})` : 'jamais'; }
+function whenFr(iso) { return iso ? `${new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} (${agoFr(iso)})` : 'never'; }
 function mrPol(deg, r) { const a = deg * Math.PI / 180; return [Math.cos(a) * r, Math.sin(a) * r]; }
 // Alta Protocol fleet: tasks of the library planet (counts by status only; titles stay in the fleet view)
 const FCOL = { todo: '#4b5263', claimed: '#c9a227', running: '#f2c94c', review: '#bb87fc', done_awaiting_validation: '#4cb782', accepted: '#26b5ce', rejected: '#eb5757', blocked: '#e2731c' };
-const FFR = { todo: 'à faire', claimed: 'réservée', running: 'en cours', review: 'en revue', done_awaiting_validation: 'terminée, à valider', accepted: 'validée', rejected: 'rejetée', blocked: 'bloquée' };
+const FFR = { todo: 'to do', claimed: 'claimed', running: 'running', review: 'in review', done_awaiting_validation: 'done, awaiting approval', accepted: 'accepted', rejected: 'rejected', blocked: 'blocked' };
 const MFLEET = (() => {
   const p = D.fleet && (D.fleet.planets || []).find(x => x.id === 'library'); if (!p) return null;
   const by = {}; for (const t of p.tasks || []) by[t.status] = (by[t.status] || 0) + 1;
@@ -2151,7 +2151,7 @@ const MFLEET = (() => {
 function mrTopicsTable(pt, cls) {
   if (!pt || !pt.length) return '';
   const c = v => `<td${v ? '' : ' class="z"'}>${v == null ? '–' : v}</td>`;
-  return `<table${cls ? ` class="${cls}"` : ''}><tr><th>Sujet</th><th title="Livres sélectionnés (books.yaml)">Sél.</th><th title="Livres acquis (_sources)">Acq.</th><th title="Livres découpés en chapitres">Extr.</th><th title="Chapitres">Chap.</th><th title="Notes de lecture : relues / total">Notes</th></tr>`
+  return `<table${cls ? ` class="${cls}"` : ''}><tr><th>Topic</th><th title="Books selected (books.yaml)">Sel.</th><th title="Books acquired (_sources)">Acq.</th><th title="Books split into chapters">Extr.</th><th title="Chapters">Chap.</th><th title="Reading notes: reviewed / total">Notes</th></tr>`
     + pt.map(t => `<tr><td>${esc(t.id)}</td>${c(t.selected)}${c(t.acquired)}${c(t.extracted)}${c(t.chapters)}<td${t.notes ? '' : ' class="z"'}>${t.notes_reviewed}/${t.notes}</td></tr>`).join('') + '</table>';
 }
 
@@ -2161,46 +2161,46 @@ function mrBuild() {
   const a0 = P ? 190 : 100, step = 40, R1 = 172, RB = 262, R2 = 378;
   const sa = i => a0 + i * step;
   const pb = MD.playbook_html;
-  add({ id: 'core', type: 'core', name: 'Bibliothèque', sub: 'book-library', x: 0, y: 0, r: 46, privacy: 'published', state: 'ok',
-    what: man.description ? 'Méthode bibliothèque : récupération légale de livres par canaux, découpage en chapitres, notes à 3 niveaux, synthèses relues, skills et arbres de compétences pour les agents.' : 'Module bibliothèque.',
-    file: man.manifest || 'MANIFEST.yaml', last: s.progress, cred: 'Aucune au niveau du module (voir chaque canal / backend)', manifest: man });
+  add({ id: 'core', type: 'core', name: 'Library', sub: 'book-library', x: 0, y: 0, r: 46, privacy: 'published', state: 'ok',
+    what: man.description ? 'Library method: legal book retrieval through channels, chapter splitting, 3-level notes, reviewed syntheses, skills and skill trees for the agents.' : 'Library module.',
+    file: man.manifest || 'MANIFEST.yaml', last: s.progress, cred: 'None at module level (see each channel / backend)', manifest: man });
   const skills = (s.agents || []).reduce((a, g) => a + (g.skills || 0), 0);
   const ST = [
-    ['selector', 'Sélecteur', 'Choisit environ 20 livres de référence par sujet. __OWNER__ valide la liste.', 'Sous-agent Claude · skill book-library étape 1 → topics/<t>/books.yaml', s.selected > 0, `${s.selected} livres sélectionnés · ${s.books_yaml} sujets`, s.books_yaml_last, 'claude'],
-    ['taxonomist', 'Taxonomiste', "Propose l'arbre de compétences du sujet (branches, compétences). __OWNER__ valide.", 'Sous-agent Claude · étape 2 → topics/<t>/tree.yaml', s.trees > 0, `${s.trees} arbre(s) · ${s.trees_reviewed} validé(s)`, s.tree_last, 'claude'],
-    ['acquirer', 'Acquéreur', 'Récupère chaque livre par un canal légal et note sa licence (source.json).', 'library-fetch.py get', s.fetched > 0, `${s.fetched} acquis / ${s.selected} sélectionnés`, s.sources_last, null],
-    ['extractor', 'Extracteur', 'Découpe EPUB, PDF ou TXT en chapitres propres, signale les scans à OCRiser.', 'library-extract.py', s.chapters > 0, `${s.extracted} livres · ${s.chapters} chapitres`, s.chapters_last, null],
-    ['readers', 'Lecteurs de chapitres', 'Lisent chaque chapitre et écrivent des notes à 3 niveaux (débutant, intermédiaire, expert), 5 en parallèle max.', 'library-llm.py run --stage reader', s.notes > 0, `${s.notes} notes · ${s.notes_reviewed} relue(s)`, s.notes_last, be.stages.reader],
-    ['synthesizer', 'Synthétiseur', 'Synthèse par livre, puis synthèse croisée par compétence et par niveau.', 'library-llm.py run --stage book-synthesis (par livre) · Claude (croisé)', s.synthesis > 0, `${s.synthesis} synthèses`, s.synthesis_last, be.stages['book-synthesis']],
-    ['reviewer', 'Relecteur', 'Vérifie chaque note contre sa source (contrat d’évaluation). Seul lui met reviewed: true.', 'Sous-agent Claude · étape 7', (s.notes_reviewed + s.synthesis_reviewed) > 0, `${s.notes_reviewed + s.synthesis_reviewed} notes relues`, s.notes_last, 'claude'],
-    ['skillbuilder', 'Constructeur de skill', "Écrit le skill expert dans l'espace de l'agent cible, avec la table compétence → notes relues.", 'Sous-agent Claude · étape 8 → <workspace agent>/skills/<sujet>/SKILL.md', skills > 0, `${skills} skill(s) livré(s)`, null, 'claude'],
-    ['treebuilder', 'Constructeur d’arbre', 'Génère tree.json et l’index, puis relance la galaxie (arbres de talents).', 'library-index.py tree | index | check', s.tree_json > 0, `${s.tree_json} tree.json · index${s.index_stale ? ' à régénérer' : ''}`, s.index_last || s.tree_last, null],
+    ['selector', 'Selector', 'Picks about 20 reference books per topic. __OWNER__ approves the list.', 'Claude sub-agent · book-library skill step 1 → topics/<t>/books.yaml', s.selected > 0, `${s.selected} books selected · ${s.books_yaml} topics`, s.books_yaml_last, 'claude'],
+    ['taxonomist', 'Taxonomist', 'Proposes the topic skill tree (branches, skills). __OWNER__ approves.', 'Claude sub-agent · step 2 → topics/<t>/tree.yaml', s.trees > 0, `${s.trees} tree(s) · ${s.trees_reviewed} approved`, s.tree_last, 'claude'],
+    ['acquirer', 'Acquirer', 'Fetches each book through a legal channel and records its licence (source.json).', 'library-fetch.py get', s.fetched > 0, `${s.fetched} acquired / ${s.selected} selected`, s.sources_last, null],
+    ['extractor', 'Extractor', 'Splits EPUB, PDF or TXT into clean chapters, flags scans that need OCR.', 'library-extract.py', s.chapters > 0, `${s.extracted} books · ${s.chapters} chapters`, s.chapters_last, null],
+    ['readers', 'Chapter readers', 'Read each chapter and write 3-level notes (beginner, intermediate, expert), 5 in parallel at most.', 'library-llm.py run --stage reader', s.notes > 0, `${s.notes} notes · ${s.notes_reviewed} reviewed`, s.notes_last, be.stages.reader],
+    ['synthesizer', 'Synthesizer', 'One synthesis per book, then a cross synthesis by skill and level.', 'library-llm.py run --stage book-synthesis (per book) · Claude (cross)', s.synthesis > 0, `${s.synthesis} syntheses`, s.synthesis_last, be.stages['book-synthesis']],
+    ['reviewer', 'Reviewer', 'Checks each note against its source (evaluation contract). Only it sets reviewed: true.', 'Claude sub-agent · step 7', (s.notes_reviewed + s.synthesis_reviewed) > 0, `${s.notes_reviewed + s.synthesis_reviewed} notes reviewed`, s.notes_last, 'claude'],
+    ['skillbuilder', 'Skill builder', "Writes the expert skill in the target agent's workspace, with the skill → reviewed notes table.", 'Claude sub-agent · step 8 → <agent workspace>/skills/<topic>/SKILL.md', skills > 0, `${skills} skill(s) delivered`, null, 'claude'],
+    ['treebuilder', 'Tree builder', 'Generates tree.json and the index, then rebuilds the galaxy (talent trees).', 'library-index.py tree | index | check', s.tree_json > 0, `${s.tree_json} tree.json · index${s.index_stale ? ' to rebuild' : ''}`, s.index_last || s.tree_last, null],
   ];
   const PT_STAGES = new Set(['selector', 'acquirer', 'extractor', 'readers']);
   ST.forEach(([id, name, what, file, done, metric, last, backend], i) => {
     const [x, y] = mrPol(sa(i), R1);
     add({ id, type: 'stage', n: i + 1, name, x, y, r: 13, ang: sa(i), privacy: 'published', state: id === 'treebuilder' && done && s.index_stale ? 'warn' : done ? 'ok' : 'idle', what, file, metric, last, backend, topics: PT_STAGES.has(id),
-      cred: backend && backend !== 'claude' ? `Trousseau : ${be.gpu.keychain}` : 'Aucune (session OpenClaw)' });
+      cred: backend && backend !== 'claude' ? `Keychain: ${be.gpu.keychain}` : 'None (OpenClaw session)' });
   });
   for (let i = 0; i < ST.length - 1; i++) F.push({ a: ST[i][0], b: ST[i + 1][0], kind: 'int', ring: true, active: O[i + 1].state === 'ok' });
   // channels on the outer orbit, centred on the acquirer
   const chs = (MD.channels || []).slice();
-  if (!chs.some(c => c.kind === 'private')) chs.push({ id: 'private-slot', name: 'Canaux privés', kind: 'private', state: 'disabled', privacy: 'private', licence: 'privé', placeholder: true, checked: MD.channels_checked });
+  if (!chs.some(c => c.kind === 'private')) chs.push({ id: 'private-slot', name: 'Private channels', kind: 'private', state: 'disabled', privacy: 'private', licence: 'private', placeholder: true, checked: MD.channels_checked });
   const ca = sa(2), span = Math.min(P ? 118 : 132, chs.length * 20), cstep = chs.length > 1 ? span / (chs.length - 1) : 0;
   chs.forEach((c, i) => {
     const ang = ca - span / 2 + i * cstep, [x, y] = mrPol(ang, R2);
     const o = add({ id: 'ch:' + c.id, type: 'channel', ci: i, name: c.name, x, y, r: 7, ang, privacy: c.privacy || 'published', state: c.state, ch: c,
-      what: c.placeholder ? 'Emplacement des canaux privés (~/.config/alta/library-channels.d/). Aucun installé pour le moment.' : c.kind === 'private' ? 'Canal privé (détails masqués).' : c.fr,
-      file: c.kind === 'private' ? '~/.config/alta/library-channels.d/ (hors dépôt, hors playbook)' : c.script, last: c.checked,
-      cred: c.kind === 'private' ? 'Masqué' : c.credential,
-      metric: c.placeholder ? `0 installé${MD.private_acquired ? ` · ${MD.private_acquired} livre(s) acquis` : ''}` : c.kind === 'private' ? MSTATE[c.state][0] : `${c.acquired || 0} livre(s) acquis · ${c.detail}` });
+      what: c.placeholder ? 'Slot for private channels (~/.config/alta/library-channels.d/). None installed yet.' : c.kind === 'private' ? 'Private channel (details hidden).' : (c.en || c.fr),
+      file: c.kind === 'private' ? '~/.config/alta/library-channels.d/ (outside the repo and the playbook)' : c.script, last: c.checked,
+      cred: c.kind === 'private' ? 'Hidden' : c.credential,
+      metric: c.placeholder ? `0 installed${MD.private_acquired ? ` · ${MD.private_acquired} book(s) acquired` : ''}` : c.kind === 'private' ? MSTATE[c.state][0] : `${c.acquired || 0} book(s) acquired · ${c.detail}` });
     if (!c.placeholder) F.push({ a: o.id, b: 'acquirer', kind: 'in', active: c.state === 'ok' || c.state === 'warn', slow: c.state === 'warn' });
     // sub-sources of a channel (e.g. open_access: DOAB, WHO IRIS, PMC Bookshelf): small satellites just inside the orbit
     const subs = c.sources || [], ss = subs.length > 1 ? 6.5 : 0;
     subs.forEach((u, j) => {
       const sa2 = ang + (j - (subs.length - 1) / 2) * ss, [ux, uy] = mrPol(sa2, R2 - 36);
       const so = add({ id: `ch:${c.id}.${u.id}`, type: 'subsource', name: u.name, sub: c.name, x: ux, y: uy, r: 3.6, ang: sa2, privacy: 'published', state: u.state, parentCh: o.id,
-        what: `Source du canal ${c.name} (point d’accès public), sondée par library-fetch.py channels.`, file: c.script, last: c.checked, cred: 'Aucune', metric: u.detail });
+        what: `Source of the ${c.name} channel (public endpoint), probed by library-fetch.py channels.`, file: c.script, last: c.checked, cred: 'None', metric: u.detail });
       F.push({ a: so.id, b: o.id, kind: 'in', active: u.state !== 'error', slow: u.state === 'warn', thin: true });
     });
   });
@@ -2209,53 +2209,53 @@ function mrBuild() {
   const [bx, by] = P ? [-104, 0] : mrPol(ra - 22, 100), [gx, gy] = P ? [104, 0] : mrPol(ra + 22, 100);
   const cl = be.claude || {}, gp = be.gpu || {};
   add({ id: 'be:claude', type: 'backend', name: 'Claude', sub: 'Anthropic', x: bx, y: by, r: 11, privacy: 'published', state: cl.state || 'ok',
-    what: 'Modèle par défaut de toutes les étapes de jugement. Sélection, taxonomie, relecture, synthèse croisée et skills restent toujours sur Claude.',
-    file: `library-llm.py · ${be.config}`, metric: `lecteurs : ${be.stages.reader} · synthèse livre : ${be.stages['book-synthesis']}`, last: s.notes_last,
-    cred: 'Aucune ici (session OpenClaw, abonnement Claude)', data: 'Les chapitres envoyés aux lecteurs quittent le Mac vers Anthropic.' });
-  add({ id: 'be:gpu', type: 'backend', name: 'GPU · vLLM', sub: gp.state === 'planned' ? 'prévu' : gp.model, x: gx, y: gy, r: 11, privacy: 'published', state: gp.state || 'planned', planned: gp.state === 'planned',
-    what: 'Endpoint compatible OpenAI (vLLM sur un GPU loué, modèle ouvert) pour les lecteurs et la synthèse par livre. Procédure écrite, pas encore testée.',
-    file: `library-llm.py · ${be.config}`, metric: gp.state === 'planned' ? 'non configuré' : `${gp.model}`, last: null,
+    what: 'Default model for every judgement step. Selection, taxonomy, review, cross synthesis and skills always stay on Claude.',
+    file: `library-llm.py · ${be.config}`, metric: `readers: ${be.stages.reader} · book synthesis: ${be.stages['book-synthesis']}`, last: s.notes_last,
+    cred: 'None here (OpenClaw session, Claude subscription)', data: 'Chapters sent to the readers leave the Mac for Anthropic.' });
+  add({ id: 'be:gpu', type: 'backend', name: 'GPU · vLLM', sub: gp.state === 'planned' ? 'planned' : gp.model, x: gx, y: gy, r: 11, privacy: 'published', state: gp.state || 'planned', planned: gp.state === 'planned',
+    what: 'OpenAI-compatible endpoint (vLLM on a rented GPU, open model) for the readers and the per-book synthesis. Procedure written, not tested yet.',
+    file: `library-llm.py · ${be.config}`, metric: gp.state === 'planned' ? 'not configured' : `${gp.model}`, last: null,
     cred: `Trousseau : ${gp.keychain}`, data: 'Tunnel SSH vers 127.0.0.1 ou https uniquement.' });
   ['selector', 'taxonomist', 'readers', 'synthesizer', 'reviewer', 'skillbuilder'].forEach(t => F.push({ a: 'be:claude', b: t, kind: 'power', active: true, dim: !(t === 'readers' || t === 'synthesizer') }));
   ['readers', 'synthesizer'].forEach(t => F.push({ a: 'be:gpu', b: t, kind: 'power', active: false, planned: true }));
   // data stores: asteroid belt
   const SD = [
-    ['topics', 'Sujets', 'books.yaml + tree.yaml validés par __OWNER__, par sujet.', 'library/topics/<t>/books.yaml, tree.yaml', 'private', true, false, `${s.topics} sujets · ${s.books_yaml} sélections · ${s.trees} arbre(s)`, s.books_yaml_last, 0.45, 'selector'],
-    ['inbox', 'Fichiers déposés', 'Fichiers que __OWNER__ dépose (livres possédés, documents Kindle personnels).', 'library/inbox/ · inbox/kindle/', 'private', true, false, `${s.inbox} fichier(s)`, s.inbox_last, 1.45, 'acquirer'],
-    ['sources', '_sources', 'Fichiers des livres + source.json (canal, licence, md5). Jamais synchronisé, servi ni publié.', 'library/_sources/<slug>/', 'local', true, false, `${s.fetched} livres`, s.sources_last, 2.5, 'acquirer'],
-    ['chapters', 'Chapitres', 'Texte découpé par chapitre. Jamais synchronisé, servi ni publié.', 'library/books/<slug>/chapters/', 'local', true, false, `${s.chapters} chapitres`, s.chapters_last, 3.35, 'extractor'],
-    ['experiments', 'Expériences', 'Comparatifs de backends (ex. GPU contre Opus), rubriques de relecture.', 'library/experiments/', 'local', true, false, `${s.experiments} dossier(s)`, s.experiment_last, 4.1, 'readers'],
-    ['notes', 'Notes de lecture', 'Notes 3 niveaux par chapitre. Seules les notes relues (reviewed: true) sont montrées dans la galaxie (tailnet).', 'library/books/<slug>/notes/', 'local', true, true, `${s.notes} notes · ${s.notes_reviewed} relues`, s.notes_last, 4.85, 'readers'],
-    ['synthesis', 'Synthèses', 'Synthèses par livre et croisées par compétence. Relues avant publication dans la galaxie.', 'library/topics/<t>/synthesis/', 'local', true, true, `${s.synthesis} synthèses · ${s.synthesis_reviewed} relues`, s.synthesis_last, 5.6, 'synthesizer'],
-    ['progress', 'PROGRESS.md', 'État de reprise : une ligne par sujet, dernière action. Mis à jour après chaque unité de travail.', 'library/PROGRESS.md', 'local', true, false, 'état de reprise', s.progress, 6.45, 'reviewer'],
-    ['index', 'Index + arbres', 'INDEX.md, index.json et topics/<t>/tree.json, générés. tree.json alimente les arbres de talents.', 'library/INDEX.md · index.json · tree.json', 'local', true, true, `${s.tree_json} tree.json`, s.index_last, 8.1, 'treebuilder'],
+    ['topics', 'Topics', 'books.yaml + tree.yaml approved by __OWNER__, per topic.', 'library/topics/<t>/books.yaml, tree.yaml', 'private', true, false, `${s.topics} topics · ${s.books_yaml} selections · ${s.trees} tree(s)`, s.books_yaml_last, 0.45, 'selector'],
+    ['inbox', 'Dropped files', 'Files __OWNER__ drops in (owned books, personal Kindle documents).', 'library/inbox/ · inbox/kindle/', 'private', true, false, `${s.inbox} file(s)`, s.inbox_last, 1.45, 'acquirer'],
+    ['sources', '_sources', 'Book files + source.json (channel, licence, md5). Never synced, served or published.', 'library/_sources/<slug>/', 'local', true, false, `${s.fetched} books`, s.sources_last, 2.5, 'acquirer'],
+    ['chapters', 'Chapters', 'Text split by chapter. Never synced, served or published.', 'library/books/<slug>/chapters/', 'local', true, false, `${s.chapters} chapters`, s.chapters_last, 3.35, 'extractor'],
+    ['experiments', 'Experiments', 'Backend comparisons (e.g. GPU vs Opus), review rubrics.', 'library/experiments/', 'local', true, false, `${s.experiments} folder(s)`, s.experiment_last, 4.1, 'readers'],
+    ['notes', 'Reading notes', '3-level notes per chapter. Only reviewed notes (reviewed: true) show in the galaxy (tailnet).', 'library/books/<slug>/notes/', 'local', true, true, `${s.notes} notes · ${s.notes_reviewed} reviewed`, s.notes_last, 4.85, 'readers'],
+    ['synthesis', 'Syntheses', 'Per-book and cross-skill syntheses. Reviewed before they show in the galaxy.', 'library/topics/<t>/synthesis/', 'local', true, true, `${s.synthesis} syntheses · ${s.synthesis_reviewed} reviewed`, s.synthesis_last, 5.6, 'synthesizer'],
+    ['progress', 'PROGRESS.md', 'Resume state: one line per topic, last action. Updated after each unit of work.', 'library/PROGRESS.md', 'local', true, false, 'resume state', s.progress, 6.45, 'reviewer'],
+    ['index', 'Index + trees', 'INDEX.md, index.json and topics/<t>/tree.json, generated. tree.json feeds the talent trees.', 'library/INDEX.md · index.json · tree.json', 'local', true, true, `${s.tree_json} tree.json`, s.index_last, 8.1, 'treebuilder'],
   ];
   SD.forEach(([id, name, what, file, privacy, local, galaxy, metric, last, idx, stage]) => {
     const ang = sa(idx), [x, y] = mrPol(ang, RB);
     add({ id: 'st:' + id, type: 'store', name, x, y, r: 8, ang, privacy, local, galaxy, state: /^0 /.test(metric) ? 'idle' : 'ok', what, file, metric, last, stage,
-      cred: 'Aucune (fichiers locaux)' });
+      cred: 'None (local files)' });
     F.push({ a: stage, b: 'st:' + id, kind: 'belt' });
   });
   // consumers
   const ag = (s.agents || [])[0] || { name: 'Agent', emoji: '🌿', topics: 0, skills: 0 };
   const [jx, jy] = P ? [-130, 470] : [580, -110], [tx, ty] = P ? [130, 470] : [580, 120];
   add({ id: 'co:agent', type: 'consumer', name: `${ag.name} ${ag.emoji || ''}`.trim(), sub: `agent ${ag.id || 'medicine'}`, x: jx, y: jy, r: 15, privacy: 'private', state: ag.skills ? 'ok' : 'idle', agent: true,
-    what: `Agent qui reçoit les skills experts construits à partir de la bibliothèque (${ag.topics} sujets rattachés).`, file: `library/agents/${ag.id || 'medicine'}.yaml`,
-    metric: `${ag.topics} sujets · ${ag.skills} skill(s) reçu(s)`, last: null, cred: 'Aucune' });
+    what: `Agent that receives the expert skills built from the library (${ag.topics} topics attached).`, file: `library/agents/${ag.id || 'medicine'}.yaml`,
+    metric: `${ag.topics} topics · ${ag.skills} skill(s) received`, last: null, cred: 'None' });
   add({ id: 'co:galaxy', type: 'consumer', name: 'Arbres de talents', sub: 'galaxie', x: tx, y: ty, r: 15, privacy: 'shared', state: MD.talent_notes ? 'ok' : (s.tree_json ? 'ok' : 'idle'),
-    what: 'Les arbres de compétences et les notes relues apparaissent dans la galaxie, sur l’étoile de l’agent (tailnet).', file: 'galaxy/interactive/talents.py → library/*.html',
-    metric: `${s.tree_json} arbre(s) · ${MD.talent_notes} note(s) publiée(s)`, last: D.machine.snapshot, cred: 'Aucune' });
+    what: 'Skill trees and reviewed notes appear in the galaxy, on the agent’s star (tailnet).', file: 'galaxy/interactive/talents.py → library/*.html',
+    metric: `${s.tree_json} tree(s) · ${MD.talent_notes} note(s) published`, last: D.machine.snapshot, cred: 'None' });
   F.push({ a: 'skillbuilder', b: 'co:agent', kind: 'out', active: skills > 0 });
   F.push({ a: 'treebuilder', b: 'co:galaxy', kind: 'out', active: s.tree_json > 0 });
   F.push({ a: 'st:notes', b: 'co:galaxy', kind: 'out', active: s.notes_reviewed > 0, thin: true });
   // Alta Protocol fleet: the build tasks of this module (planet "library"); link to the fleet view
   if (MFLEET) {
     const [fx, fy] = P ? [0, 560] : [520, 330], act = (MFLEET.by.running || 0) + (MFLEET.by.claimed || 0);
-    add({ id: 'co:fleet', type: 'fleet', name: 'Alta Protocol · Flotte', sub: `planète ${MFLEET.name}`, x: fx, y: fy, r: 14, privacy: 'shared',
+    add({ id: 'co:fleet', type: 'fleet', name: 'Alta Protocol · Fleet', sub: `planet ${MFLEET.name}`, x: fx, y: fy, r: 14, privacy: 'shared',
       state: MFLEET.by.blocked || MFLEET.by.rejected ? 'warn' : 'ok', href: MFLEET.href,
-      what: 'Les machines inactives de la flotte Alta Protocol construisent ce module, tâche par tâche (planète Bibliothèque de la map). Les fondateurs valident à la fin.',
-      file: 'fleet/index.html · dépôt alta-protocol (map/planets/library.yaml)',
-      metric: `${MFLEET.n} tâche(s)${act ? ` · ${act} en cours` : ''}${MFLEET.by.blocked ? ` · ${MFLEET.by.blocked} bloquée(s)` : ''}`, last: MFLEET.snapshot, cred: 'Aucune' });
+      what: 'Idle machines in the Alta Protocol fleet build this module, task by task (Library planet on the map). The founders approve at the end.',
+      file: 'fleet/index.html · alta-protocol repo (map/planets/library.yaml)',
+      metric: `${MFLEET.n} task(s)${act ? ` · ${act} running` : ''}${MFLEET.by.blocked ? ` · ${MFLEET.by.blocked} blocked` : ''}`, last: MFLEET.snapshot, cred: 'None' });
     F.push({ a: 'co:fleet', b: 'core', kind: 'int', active: act > 0, thin: true });
   }
   MR.objs = O; MR.flows = F; MR.byId = Object.fromEntries(O.map(o => [o.id, o]));
@@ -2356,7 +2356,7 @@ function mrDraw() {
     } else if (o.type === 'backend') {
       if (o.planned) { g.setLineDash([3, 3]); g.strokeStyle = C.muted; g.lineWidth = 1.2; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); g.setLineDash([]); }
       else { const sp = g.createRadialGradient(x - r * .3, y - r * .3, 1, x, y, r); sp.addColorStop(0, '#F6DCC0'); sp.addColorStop(1, '#B9835A'); g.fillStyle = sp; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
-      if (MR.portrait) LBL.push([o.planned ? 'GPU (prévu)' : o.name, x, y + r + 11, 10.5, o.planned ? C.muted : C.ink, 500]);
+      if (MR.portrait) LBL.push([o.planned ? 'GPU (planned)' : o.name, x, y + r + 11, 10.5, o.planned ? C.muted : C.ink, 500]);
       else { LBL.push([o.name, x, y + r + 13, 11, o.planned ? C.muted : C.ink, 500]); LBL.push([o.sub, x, y + r + 25, 10, C.faint, 400, true]); }
     } else if (o.type === 'store') {
       g.fillStyle = o.state === 'ok' ? '#A39A8C' : '#5E5A54'; g.beginPath();
@@ -2421,52 +2421,52 @@ function mrHit(mx, my) {
 function mrPrivHtml(o) {
   const p = MPRIV[o.privacy]; let h = `<span class="pchip" style="border-color:${rgba(p[1], .6)};color:${p[1]}">${o.privacy === 'private' ? '🔒 ' : ''}${p[0]}</span> <span style="color:var(--muted)">${p[2]}</span>`;
   if (o.local && o.privacy !== 'local') h += `<br><span class="pchip" style="border-color:${rgba(MPRIV.local[1], .6)};color:${MPRIV.local[1]};margin-top:5px">🏠 Local</span> <span style="color:var(--muted)">${MPRIV.local[2]}</span>`;
-  if (o.galaxy) h += `<br><span style="color:var(--muted)">Partie relue montrée dans la galaxie (tailnet).</span>`;
+  if (o.galaxy) h += `<br><span style="color:var(--muted)">Reviewed part shown in the galaxy (tailnet).</span>`;
   return h;
 }
 function mrOpen(id) {
   const o = MR.byId[id]; if (!o || mrHidden(o)) return mrClosePanel();
   MR.sel = id; const st = MSTATE[o.state] || MSTATE.idle, pn = document.getElementById('mpanel');
-  const TL = { core: 'Module', stage: `Étape ${o.n} · sous-fonction`, channel: 'Connecteur · canal', subsource: 'Source d’un canal', backend: 'Backend modèle', store: 'Stockage · ceinture', consumer: 'Consommateur', fleet: 'Construction · Alta Protocol' };
-  let h = `<div class="ph"><button data-mclose aria-label="Fermer"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>`;
+  const TL = { core: 'Module', stage: `Step ${o.n} · sub-function`, channel: 'Connector · channel', subsource: 'Channel source', backend: 'Model backend', store: 'Storage · belt', consumer: 'Consumer', fleet: 'Build · Alta Protocol' };
+  let h = `<div class="ph"><button data-mclose aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>`;
   h += `<span class="caps">${esc(TL[o.type])}</span><h2>${esc(o.name)}${o.privacy === 'private' ? ' 🔒' : ''}</h2>`;
   h += `<div class="meta"><span class="chip"><i style="background:${st[1]}"></i>${esc(st[0])}</span>${o.ch && o.ch.licence ? `<span class="chip">${esc(o.ch.licence)}</span>` : ''}</div>`;
   h += `<p class="quick">${esc(o.what || '')}</p></div>`;
   h += `<div class="sec"><h3>Fiche</h3><dl>`;
   h += `<dt>Script / fichier</dt><dd><code>${esc(o.file || '—')}</code></dd>`;
-  h += `<dt>État</dt><dd>${esc(st[0])}${o.metric ? ' · ' + esc(o.metric) : ''}</dd>`;
-  h += `<dt>${o.type === 'channel' ? 'Dernière vérif.' : 'Dernière utilisation'}</dt><dd>${esc(whenFr(o.last))}</dd>`;
+  h += `<dt>State</dt><dd>${esc(st[0])}${o.metric ? ' · ' + esc(o.metric) : ''}</dd>`;
+  h += `<dt>${o.type === 'channel' ? 'Last checked' : 'Last used'}</dt><dd>${esc(whenFr(o.last))}</dd>`;
   if (o.backend) h += `<dt>Backend</dt><dd>${esc(o.backend)}</dd>`;
-  h += `<dt>Identifiants</dt><dd>${esc(o.cred || 'Aucune')}</dd>`;
-  h += `<dt>Confidentialité</dt><dd>${mrPrivHtml(o)}</dd>`;
-  if (o.data) h += `<dt>Chemin des données</dt><dd>${esc(o.data)}</dd>`;
+  h += `<dt>Credentials</dt><dd>${esc(o.cred || 'None')}</dd>`;
+  h += `<dt>Privacy</dt><dd>${mrPrivHtml(o)}</dd>`;
+  if (o.data) h += `<dt>Data path</dt><dd>${esc(o.data)}</dd>`;
   h += `</dl></div>`;
-  if (o.ch && o.ch.rule) h += `<div class="sec"><h3>Règle de licence (canal)</h3><p class="note" style="color:var(--ink2)">${esc(o.ch.rule)}</p></div>`;
-  if (o.ch && (o.ch.sources || []).length) h += `<div class="sec"><h3>Sources du canal (${o.ch.sources.length})</h3><ul>${o.ch.sources.map(u => `<li><a href="#" data-mgo="${esc(`ch:${o.ch.id}.${u.id}`)}">${esc(u.name)}</a> · ${esc((MSTATE[u.state] || MSTATE.idle)[0])} · <span style="color:var(--muted)">${esc(u.detail)}</span></li>`).join('')}</ul></div>`;
+  if (o.ch && o.ch.rule) h += `<div class="sec"><h3>Licence rule (channel)</h3><p class="note" style="color:var(--ink2)">${esc(o.ch.rule)}</p></div>`;
+  if (o.ch && (o.ch.sources || []).length) h += `<div class="sec"><h3>Channel sources (${o.ch.sources.length})</h3><ul>${o.ch.sources.map(u => `<li><a href="#" data-mgo="${esc(`ch:${o.ch.id}.${u.id}`)}">${esc(u.name)}</a> · ${esc((MSTATE[u.state] || MSTATE.idle)[0])} · <span style="color:var(--muted)">${esc(u.detail)}</span></li>`).join('')}</ul></div>`;
   const ST8 = MD.state;
   if ((o.type === 'core' || o.id === 'st:topics' || o.topics) && (ST8.per_topic || []).length) {
     h += `<div class="sec"><h3>Par sujet (${ST8.per_topic.length})</h3>${mrTopicsTable(ST8.per_topic, 'mt')}`;
-    h += `<p class="note">Source : index.json (library-index.py index)${ST8.index_stale ? ' · <b style="color:var(--warn,#E2A33D)">index plus ancien que les notes : relancer library-index.py index</b>' : ''}. Acquis = _sources ; extraits = livres découpés en chapitres ; notes = relues / total.</p></div>`;
+    h += `<p class="note">Source : index.json (library-index.py index)${ST8.index_stale ? ' · <b style="color:var(--warn,#E2A33D)">index older than the notes: run library-index.py index</b>' : ''}. Acquired = _sources; extracted = books split into chapters; notes = reviewed / total.</p></div>`;
   }
   if (o.type === 'fleet' && MFLEET) {
-    h += `<div class="sec"><h3>Tâches de la planète (${MFLEET.n})</h3><ul>${MFLEET.order.map(st => `<li><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${FCOL[st] || '#4b5263'};margin-right:6px"></span>${esc(FFR[st] || st)} : ${MFLEET.by[st]}</li>`).join('')}</ul>`;
-    h += `<p class="note">${MFLEET.ships} machine(s) sur une tâche de ce module. Comptes par statut seulement ; les titres sont dans la vue Flotte.</p>`;
-    h += `<p><a href="${esc(MFLEET.href)}">⛵ Ouvrir la vue Flotte · planète ${esc(MFLEET.name)}</a></p></div>`;
+    h += `<div class="sec"><h3>Planet tasks (${MFLEET.n})</h3><ul>${MFLEET.order.map(st => `<li><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${FCOL[st] || '#4b5263'};margin-right:6px"></span>${esc(FFR[st] || st)} : ${MFLEET.by[st]}</li>`).join('')}</ul>`;
+    h += `<p class="note">${MFLEET.ships} machine(s) on a task of this module. Counts by status only; titles are in the Fleet view.</p>`;
+    h += `<p><a href="${esc(MFLEET.href)}">⛵ Open the Fleet view · planet ${esc(MFLEET.name)}</a></p></div>`;
   }
   if (o.type === 'core' && o.manifest) {
     const m = o.manifest;
     h += `<div class="sec"><h3>MANIFEST · book-library</h3><p class="note" style="color:var(--ink2)">${esc(m.description || '')}</p>`;
     h += `<h3>Fichiers (${(m.files || []).length})</h3><ul>${(m.files || []).map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>`;
-    h += `<h3>Entrées</h3><ul>${(m.inputs || []).map(f => `<li>${esc(f)}</li>`).join('')}</ul>`;
+    h += `<h3>Inputs</h3><ul>${(m.inputs || []).map(f => `<li>${esc(f)}</li>`).join('')}</ul>`;
     h += `<h3>Sorties</h3><ul>${(m.outputs || []).map(f => `<li>${esc(f)}</li>`).join('')}</ul>`;
-    h += `<h3>Utilisé par</h3><ul>${Object.entries(m.used_by || {}).map(([k, v]) => `<li><code>${esc(k)}</code> ← ${esc(v.join(', ') || '—')}</li>`).join('')}</ul></div>`;
+    h += `<h3>Used by</h3><ul>${Object.entries(m.used_by || {}).map(([k, v]) => `<li><code>${esc(k)}</code> ← ${esc(v.join(', ') || '—')}</li>`).join('')}</ul></div>`;
   }
   const links = MR.flows.filter(f => f.kind !== 'belt' || true).filter(f => f.a === id || f.b === id).map(f => f.a === id ? f.b : f.a).filter(x => MR.byId[x] && !mrHidden(MR.byId[x]));
-  if (links.length) h += `<div class="sec"><h3>Connecté à</h3><ul>${[...new Set(links)].map(x => `<li><a href="#" data-mgo="${esc(x)}">${esc(MR.byId[x].name)}</a></li>`).join('')}</ul></div>`;
+  if (links.length) h += `<div class="sec"><h3>Connected to</h3><ul>${[...new Set(links)].map(x => `<li><a href="#" data-mgo="${esc(x)}">${esc(MR.byId[x].name)}</a></li>`).join('')}</ul></div>`;
   h += `<div class="sec"><h3>Documentation</h3><ul>`;
   if (MD.playbook_html) h += `<li><a href="${esc(MD.playbook_html)}" target="_blank" rel="noopener">Playbook · modules/book-library.md</a></li>`;
-  if (MFLEET) h += `<li><a href="${esc(MFLEET.href)}">Flotte Alta Protocol · tâches de ce module</a></li>`;
-  h += `<li>Procédure : <code>${esc(MD.skill)}</code></li></ul><p class="note">Données : comptes, états et dates seulement. Aucun titre, nom de fichier, contenu de note ni secret. Instantané ${esc(whenFr(D.machine.snapshot))}.</p></div>`;
+  if (MFLEET) h += `<li><a href="${esc(MFLEET.href)}">Alta Protocol fleet · tasks of this module</a></li>`;
+  h += `<li>Procedure: <code>${esc(MD.skill)}</code></li></ul><p class="note">Data: counts, states and dates only. No titles, file names, note contents or secrets. Snapshot ${esc(whenFr(D.machine.snapshot))}.</p></div>`;
   pn.innerHTML = h; pn.classList.add('open'); MR.el.classList.add('pan'); pn.scrollTop = 0; mrResize();
 }
 function mrClosePanel() { MR.sel = null; document.getElementById('mpanel').classList.remove('open'); MR.el.classList.remove('pan'); mrResize(); }
@@ -2476,14 +2476,14 @@ function mrLegend() {
   const sr = (c, t, d) => `<div class="r"><span class="st" style="border-color:${c};${d ? 'border-style:dashed' : ''}"></span>${t}</div>`;
   const nch = (MD.channels || []).length, subs = (MD.channels || []).flatMap(c => c.sources || []), bad = x => x.state === 'warn' || x.state === 'error';
   const iss = (MD.channels || []).filter(bad).length + subs.filter(bad).length, s = MD.state, ix = s.index;
-  const tot = ix ? `${s.fetched} acquis · ${ix.extracted} extraits · ${ix.chapters} chapitres · ${ix.notes} notes (${ix.notes_reviewed} relue${ix.notes_reviewed > 1 ? 's' : ''}) · ${ix.synthesis} synthèse(s)` : '';
-  document.getElementById('mleg').innerHTML = `<div class="tg" data-mleg>Légende ▾ · ${nch} canaux + ${subs.length} sources, ${iss} alerte(s)</div><div class="body">
-    ${(s.per_topic || []).length ? `<h5>Bibliothèque par sujet${s.index_stale ? ' · index à régénérer' : ''}</h5>${mrTopicsTable(s.per_topic)}<div class="r" style="color:var(--muted);font-size:10.5px">${tot}</div>` : ''}
-    ${MFLEET ? `<div class="r" style="margin-top:6px"><a href="${esc(MFLEET.href)}" style="color:#8B93F0;text-decoration:none">⛵ Flotte Alta Protocol : ${MFLEET.n} tâche(s) pour ce module</a></div>` : ''}
-    <h5>Flux</h5>${ln(FLOWC.in, 'Collecte : canaux → acquéreur')}${ln(FLOWC.int, 'Pipeline interne (étape → étape)')}${ln(FLOWC.out, 'Sortie : skills, galaxie')}${ln('#B4B8C0', 'Prévu / inactif', true)}
-    <h5>Halo de confidentialité</h5><div class="g">${hl('private')}${hl('shared')}${hl('published')}${hl('local')}</div>
-    <h5>État des connecteurs</h5><div class="g">${sr(C.green, 'OK')}${sr(C.warn, 'Avertissement')}${sr(C.err, 'Erreur')}${sr(C.faint, 'Désactivé', true)}</div>
-    <div class="ft">Aperçu de la future Salle des machines. Données réelles : ${esc(whenFr(D.machine.snapshot))}; canaux vérifiés ${esc(agoFr(MD.channels_checked))}${MD.channels_network ? '' : ' (hors ligne)'}. Niveaux de confidentialité : proposition à valider.</div></div>`;
+  const tot = ix ? `${s.fetched} acquired · ${ix.extracted} extracted · ${ix.chapters} chapters · ${ix.notes} notes (${ix.notes_reviewed} reviewed) · ${ix.synthesis} synthesis(es)` : '';
+  document.getElementById('mleg').innerHTML = `<div class="tg" data-mleg>Legend ▾ · ${nch} channels + ${subs.length} sources, ${iss} alert(s)</div><div class="body">
+    ${(s.per_topic || []).length ? `<h5>Library by topic${s.index_stale ? ' · index to rebuild' : ''}</h5>${mrTopicsTable(s.per_topic)}<div class="r" style="color:var(--muted);font-size:10.5px">${tot}</div>` : ''}
+    ${MFLEET ? `<div class="r" style="margin-top:6px"><a href="${esc(MFLEET.href)}" style="color:#8B93F0;text-decoration:none">⛵ Alta Protocol fleet: ${MFLEET.n} task(s) for this module</a></div>` : ''}
+    <h5>Flows</h5>${ln(FLOWC.in, 'Intake: channels → acquirer')}${ln(FLOWC.int, 'Internal pipeline (step → step)')}${ln(FLOWC.out, 'Output: skills, galaxy')}${ln('#B4B8C0', 'Planned / idle', true)}
+    <h5>Privacy halo</h5><div class="g">${hl('private')}${hl('shared')}${hl('published')}${hl('local')}</div>
+    <h5>Connector state</h5><div class="g">${sr(C.green, 'OK')}${sr(C.warn, 'Warning')}${sr(C.err, 'Error')}${sr(C.faint, 'Disabled', true)}</div>
+    <div class="ft">Preview of the future Machine room. Real data: ${esc(whenFr(D.machine.snapshot))}; channels checked ${esc(agoFr(MD.channels_checked))}${MD.channels_network ? '' : ' (offline)'}. Privacy levels: a proposal to approve.</div></div>`;
 }
 function mrCrumbs() {
   const lib = OBJ[MLIB], gal = lib && lib.g, mem = lib && OBJ[lib.parent];
@@ -2491,7 +2491,7 @@ function mrCrumbs() {
   if (gal) parts.push([gal.name, () => { closeMachine(); goGalaxy(gal); }, 'far']);
   if (mem) parts.push([mem.name, () => { closeMachine(); goObject(mem.id); openPanel(mem.id); }, 'far']);
   if (lib) parts.push([lib.name, () => { closeMachine(); goObject(lib.id); openPanel(lib.id); }]);
-  parts.push(['Salle des machines', null]);
+  parts.push(['Machine room', null]);
   const el = document.getElementById('mcr'); el.innerHTML = '';
   parts.forEach(([txt, fn, cls], i) => {
     if (i) { const s = document.createElement('span'); s.className = 'sep' + (cls ? ' ' + cls : ''); s.textContent = '›'; el.appendChild(s); }
@@ -2527,7 +2527,7 @@ MR.cv.addEventListener('mousemove', e => {
   const o = mrHit(e.offsetX, e.offsetY), tp = document.getElementById('mtip'); MR.hov = o ? o.id : null; MR.cv.style.cursor = o ? 'pointer' : 'default';
   if (!o) { tp.style.display = 'none'; return; }
   const st = MSTATE[o.state] || MSTATE.idle;
-  tp.innerHTML = `<b>${esc(o.name)}</b>${esc(st[0])}${o.metric ? ' · ' + esc(o.metric) : ''}${o.type === 'channel' ? `<br>vérifié ${esc(agoFr(o.last))}` : ''}`;
+  tp.innerHTML = `<b>${esc(o.name)}</b>${esc(st[0])}${o.metric ? ' · ' + esc(o.metric) : ''}${o.type === 'channel' ? `<br>checked ${esc(agoFr(o.last))}` : ''}`;
   tp.style.display = 'block'; tp.style.left = Math.min(e.offsetX + 14, MR.W - 290) + 'px'; tp.style.top = (e.offsetY + 14) + 'px';
 });
 MR.cv.addEventListener('mouseleave', () => { MR.hov = null; document.getElementById('mtip').style.display = 'none'; });
@@ -2542,8 +2542,8 @@ const mMax = document.getElementById('mMax');
 mMax.onclick = e => { e.preventDefault(); mrSetPeerView(!MR.peerView); };
 mMax.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mrSetPeerView(!MR.peerView); } };
 addEventListener('resize', () => { if (MR.on) mrResize(); });
-if (MD) INDEX.push({ id: 'library-module', o: { id: 'library-module', type: 'memlayer', name: 'Salle des machines (preview) · Bibliothèque', kind: 'machine' }, name: 'Salle des machines (preview) · Bibliothèque',
-  nl: 'salle des machines (preview) · bibliothèque', type: 'Machine room', path: "__OWNER__'s galaxy › Memory › Library",
+if (MD) INDEX.push({ id: 'library-module', o: { id: 'library-module', type: 'memlayer', name: 'Machine room (preview) · Library', kind: 'machine' }, name: 'Machine room (preview) · Library',
+  nl: 'machine room (preview) · library', type: 'Machine room', path: "__OWNER__'s galaxy › Memory › Library",
   hay: 'salle des machines machine room preview library bibliotheque book-library module channels canaux pipeline', rank: 0 });
 
 /* ---------------- boot ---------------- */
