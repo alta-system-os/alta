@@ -14,7 +14,6 @@ or a standalone piece?
 |---|---|---|---|
 | **Engine (core)** | `alta-system/engine` | every client | What every Alta system runs: bootstrap, the core agents (operator, reviewer, memory, guardian, architect), checks, hooks (`alta-hook`), backup, views. No optional workflow ships inside the Engine. |
 | **Workflows** | `alta-system/workflows/<id>/` (this repo) | the clients who turn them on | Alta glue around packages, apps and the Engine: skills, commands, automations, owner hook points. Each declares its dependencies. Versioned together by this repo's tags. |
-| **Packages** | `alta-system/packages/<id>` (own repo each) | pulled in by workflows | A standalone tool with no Alta dependency (no OpenClaw, no Alta paths), open-sourceable, released by tag. Examples: `remarkable`, `whisperx`, `local-tts`, `plaud-pull`, `health-watch`, `kindle`, `video-editor`, `cymatics`. |
 | **Apps** | `alta-system/apps/<id>` | per device | A program installed on a device (e.g. `android-app`). A workflow may name the apps it needs. |
 | **Agent templates** | `alta-system/agents/<id>` | per client choice | An optional agent (charter, tools, automations), pinned by tag (e.g. `video-editor`, `project-manager`). The core agents live in the Engine. |
 | **Internal tools** | `alta-system/tools/<id>` | the Alta team only | Shared tools for the Alta team and operations. **Never installed at a client.** |
@@ -52,8 +51,7 @@ tests/bootstrap-fresh-home.sh   end-to-end: alta-bootstrap --with <id> in a fres
 | `people-digest` | ready | none |
 | `remarkable` | ready | package `remarkable` v0.2.2 |
 | `briefing` (with the morning podcast) | draft (needs an Engine release with workflow hook points in alta-hook) | workflow `sunrise`, package `remarkable`; optional `people-digest`, `health-watch`, `plaud-pull` |
-| `dji-ingest` | ready | packages `whisperx`, `plaud-pull` (v0.2.0, `alta-system/packages/<id>`) |
-| `cymatics-content` | ready | package `cymatics` v0.1.2 |
+| `external-drive-ingest` | ready | Python 3; imports mounted storage media, no private packages |
 
 `draft` means listed but refused by `alta-bootstrap` until its dependencies are released.
 

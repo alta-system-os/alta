@@ -74,7 +74,7 @@ in this order, skipping what `state-act map` shows is already there:
    - **Your collectors** (Plaud, voice memos, Ray-Ban Meta, reMarkable/iPad pages, e-mail): set each one up, and ask
      its trust level (see "Collectors and their trust level").
    - **Your recordings** (Plaud, voice memos): transcribed locally and filed. Action: `alta-bootstrap apply --with
-     dji-ingest` or the plaud-pull package, per device.
+     external-drive-ingest` or the plaud-pull package, per device.
    - **Your people** (people-digest): a private daily digest of who you talk to, from read-only WhatsApp history. Say
      plainly what it reads; it needs a clear yes. Action: `alta-bootstrap apply --with people-digest`.
    - **How memory is indexed**: local (Ollama, private, free) or cloud embeddings (faster, small cost). Action: switch

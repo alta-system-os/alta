@@ -43,7 +43,7 @@ SEEN = os.path.join(STATE, "seen.txt")
 DC = "~/alta_system/data_collection"
 DEFAULTS = {
     "plaud": {"globs": [f"{DC}/plaud/*/*/*.summary.md"], "kind": "text"},
-    "dji": {"globs": [f"{DC}/dji/*/*.summary.md"], "kind": "text"},
+    "external-drive": {"globs": [f"{DC}/external-drive/*/*.summary.md"], "kind": "text"},
     "meta": {"globs": [f"{DC}/_inbox/meta/*.mp4", f"{DC}/meta/*/*/*.mp4"], "kind": "video"},
     "voice-notes": {"globs": [f"{DC}/_inbox/recordings/Sounds/Watch/*.m4a"], "kind": "audio"},
 }

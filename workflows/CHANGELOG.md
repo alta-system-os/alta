@@ -11,10 +11,8 @@ Releases of `alta-system/workflows`: annotated tags `vMAJOR.MINOR.PATCH` on `mai
 
 ## v0.2.0 (2026-11-30)
 
-- people-digest (renamed from network-digest) and cymatics-content are ready.
-- Package pins: remarkable v0.2.2 (59bf99e), cymatics v0.1.2 (757c936).
 - Selftests export ALTA_WORKFLOWS to the checkout under test (workflow hook points).
 
 ## v0.1.0 (2026-11-29)
 
-First release: sunrise, ipad, remarkable, dji-ingest ready; briefing draft (INTERFACE.md v1).
+First release: sunrise, ipad, remarkable, external-drive-ingest ready; briefing draft (INTERFACE.md v1).

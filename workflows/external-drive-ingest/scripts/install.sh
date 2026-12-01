@@ -1,20 +1,20 @@
 #!/bin/zsh
-# scripts/install.sh [--dry-run] [--link-dir DIR]   (workflow dji-ingest, alta-system/workflows)
+# scripts/install.sh [--dry-run] [--link-dir DIR]   (workflow external-drive-ingest, alta-system/workflows)
 #
-# Idempotent installer, run from the folder dji-ingest (the alta-system/workflows clone).
+# Idempotent installer, run from the folder external-drive-ingest (the alta-system/workflows clone).
 # For each command of the tool:
 #   link   ~/.local/bin/<command> -> <this clone>/<command>
 #            KEEP    already linked here
-#            RELINK  a symlink to another path (e.g. the retired pinned clone ~/alta_system/alta-system/tools/dji-ingest): re-pointed
-#            ARCHIVE a regular file: moved to ~/.local/share/archive/<date>/dji-ingest/ first (never deleted)
+#            RELINK  a symlink to another path (e.g. the retired pinned clone ~/alta_system/alta-system/tools/external-drive-ingest): re-pointed
+#            ARCHIVE a regular file: moved to ~/.local/share/archive/<date>/external-drive-ingest/ first (never deleted)
 #            LINK    no entry yet
 # Then the requirements are reported (MISSING lines; nothing is installed for them, see README).
 # --dry-run prints the actions and writes nothing. --link-dir overrides ~/.local/bin (tests).
 # Exit 0 = installed (or nothing to do), 1 = something missing or failed, 2 = bad usage.
 set -euo pipefail
 ROOT=${0:A:h:h}
-MODULE=dji-ingest
-CMDS=(dji-ingest.sh dji-auto.sh)
+MODULE=external-drive-ingest
+CMDS=(external-drive-ingest.sh external-drive-auto.sh)
 LINKDIR=$HOME/.local/bin
 DRY=0
 while (( $# )); do
@@ -70,7 +70,7 @@ for sk in $ROOT/skills/*(N/); do
 done
 
 # Requirements (reported only): "name|how" pairs.
-REQ_BINS=("ffmpeg|brew install ffmpeg")
+REQ_BINS=("python3|Install Python 3")
 for r in $REQ_BINS; do
   b=${r%%|*}; how=${r#*|}
   if command -v $b >/dev/null 2>&1 || [[ -x /opt/homebrew/bin/$b ]]; then print "KEEP requirement $b"

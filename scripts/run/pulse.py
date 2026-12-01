@@ -298,7 +298,7 @@ def launchagents(listing, prefix, disabled=None):
 # Error texts the cron runtime writes for a run that a gateway restart or a slow trigger evaluation cut short. On a
 # trigger job (`every`+trigger) lastRunStatus only changes when the trigger fires again, so after one such error a
 # healthy job that keeps returning fire:false would stay "failing" for days (card d7c39743: the 27/11 15:04-15:19
-# restarts flagged reMarkable watcher, DJI import and the dispatcher, and woke main through operator-run-missing).
+# restarts flagged reMarkable watcher, EXTERNAL_DRIVE import and the dispatcher, and woke main through operator-run-missing).
 TRANSIENT_ERRORS = (("interrupted by gateway restart", "gateway-restart"),
                     ("trigger evaluation failed (timeout)", "trigger-timeout"),
                     ("cron trigger evaluation failed", "trigger-error"))

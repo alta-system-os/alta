@@ -1,0 +1,15 @@
+schema = 1
+id = "external-drive-ingest"
+kind = "workflow"
+version = "0.2.0"
+[packages]
+[workflows]
+[requires]
+bins = [{ name = "python3", how = "Install Python 3" }]
+paths = []
+devices = [{ name = "External storage", how = "Mount a USB drive or SD card" }]
+accounts = []
+[install]
+script = "scripts/install.sh"
+check = "scripts/check.sh"
+selftest = "tests/selftest.sh"

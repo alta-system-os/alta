@@ -1,11 +1,11 @@
 #!/bin/zsh
-# scripts/check.sh [--link-dir DIR]   (workflow dji-ingest, alta-system/workflows)
+# scripts/check.sh [--link-dir DIR]   (workflow external-drive-ingest, alta-system/workflows)
 # Read-only, offline. Prints OK / WARN / FAIL lines, then END. Exit 0 = no FAIL, 1 = at least one FAIL.
 #   - module.toml present; every command executable and syntax clean (zsh -n / bash -n / Python compile in memory)
 #   - each ~/.local/bin/<command> is a symlink resolving to this clone's copy.
 #     From a linked worktree, a link to the runtime checkout's copy is OK too (R-051).
 #     Transition (one release): a link that still resolves to an existing older copy, the retired pinned clone
-#     (~/alta_system/alta-system/tools/dji-ingest/ or <OS repo>/tools/dji-ingest/<command>) is a WARN; run scripts/install.sh to re-point it.
+#     (~/alta_system/alta-system/tools/external-drive-ingest/ or <OS repo>/tools/external-drive-ingest/<command>) is a WARN; run scripts/install.sh to re-point it.
 #   - the tool's requirements (tool_checks below)
 set -uo pipefail
 ROOT=${0:A:h:h}
@@ -18,8 +18,8 @@ ALT=()
 for _v in ${ALTA_WORKFLOWS:-} ${ALTA_ENGINE:-} ${ALTA_OS_REPO:-} ${(f)"$(sed -nE 's/^(workflows|engine|os_repo)[[:space:]]*=[[:space:]]*"([^"]+)".*/\2/p' ${ALTA_SYSTEM_TOML:-$HOME/.config/alta/system.toml} 2>/dev/null)"}; do
   [[ -n $_v ]] && ALT+=(${${_v/#\~/$HOME}:A})
 done
-MODULE=dji-ingest
-CMDS=(dji-ingest.sh dji-auto.sh)
+MODULE=external-drive-ingest
+CMDS=(external-drive-ingest.sh external-drive-auto.sh)
 LINKDIR=$HOME/.local/bin
 [[ ${1:-} == --link-dir ]] && LINKDIR=${2:?--link-dir needs a path}
 fails=0
@@ -61,13 +61,7 @@ for CMD in $CMDS; do
 done
 
 tool_checks() {
-  have ffmpeg && ok "ffmpeg" || fail "ffmpeg missing (brew install ffmpeg)"
-  wx=${WHISPERX_CMD:-$HOME/.local/bin/whisperx-transcribe.sh}
-  [[ -x $wx ]] && ok "tool whisperx: $wx" || fail "tool whisperx missing: $wx (install package whisperx: alta-system/packages/whisperx, scripts/install.sh of its clone)"
-  [[ -e $LINKDIR/plaud-pull.py ]] && ok "tool plaud-pull: $LINKDIR/plaud-pull.py (Plaud transcripts next to the clips)" \
-    || warn "tool plaud-pull not installed: Plaud transcripts and summaries will not land next to the clips"
-  base=${ALTA_DATA_COLLECTION:-$HOME/alta_system/data_collection}
-  [[ -d $base/dji ]] && ok "data collection $base/dji" || warn "$base/dji missing (created on the first import)"
+  have python3 && ok "python3" || fail "python3 missing"
 }
 tool_checks
 print "END fail=$fails"

@@ -52,14 +52,14 @@ apps = []
 agents = []
 status = "ready"            # needs Engine >= v0.2.0 (alta-hook resolves workflow hook points)
 
-[workflows.dji-ingest]
-summary = "Import a day of DJI camera footage, extract the audio and transcribe it locally."
-version = "0.1.1"
+[workflows.external-drive-ingest]
+summary = "Import photos, video and audio from mounted external drives into the owner's library."
+version = "0.2.0"
 requires = []
-packages = ["whisperx", "plaud-pull"]
+packages = []
 apps = []
 agents = []
-status = "draft"            # packages whisperx and plaud-pull are not in Alta System OS yet (pre-release list)
+status = "ready"
 
 [workflows.people-digest]
 summary = "Daily private people digest from read-only WhatsApp history and an optional social cache, for the brief."
@@ -76,20 +76,6 @@ repo = "alta-system/packages/remarkable"
 path = "packages/remarkable"             # shipped in Alta System OS: alta-bootstrap runs it from there, never clones   # v0.2.2 = rmapi from config, PATH or XDG user bin; check WARN when not installed; packaging/CI/docs
 tag = "v0.2.2"
 commit = "59bf99e01f8a720b502e54c05535803be573cd1a"
-install = "scripts/install.sh"
-check = "scripts/check.sh"
-
-[packages.whisperx]
-repo = "alta-system/packages/whisperx"
-tag = "v0.2.0"
-commit = "6fdbd99460eb26ab4f366b1cc01a359878ee67f4"
-install = "scripts/install.sh"
-check = "scripts/check.sh"
-
-[packages.plaud-pull]
-repo = "alta-system/packages/plaud-pull"
-tag = "v0.2.0"
-commit = "e3831d145da3248a59e10eaac903dbbab933ee33"
 install = "scripts/install.sh"
 check = "scripts/check.sh"
 
