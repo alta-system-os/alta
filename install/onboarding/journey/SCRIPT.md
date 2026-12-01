@@ -16,7 +16,7 @@ use the same ids and texts; change both together.
 | n02 | Yours has never had a place to live. |
 | n03 | Until now. |
 | n04 | At its centre... a light. |
-| n05 | The ancients called it the daimon. The spirit that walks beside you. |
+| n05 | The ancients called it the daimōn. The spirit that walks beside you. |
 | n06 | In machines, a daemon is the process that never sleeps. |
 | n07 | It keeps your memories. It learns how you think. |
 | n08 | It is your reflection. Not you. |

@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VOICE_ID="${1:-}"                       # the single place the voice is chosen
+VOICE_ID="${1:-ZGgk7KqsgEdrlwJ93DA8}"                       # the single place the voice is chosen
 MODEL=eleven_multilingual_v2
 SETTINGS='{"stability":0.5,"similarity_boost":0.8,"style":0.35,"speed":0.9}'
 FORMAT=mp3_44100_64                     # speech: small enough to embed in install.sh
