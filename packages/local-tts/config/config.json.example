@@ -1,0 +1,10 @@
+{
+  "_comment": "Copy to ${XDG_CONFIG_HOME:-~/.config}/local-tts/config.json. Every key is optional; flags and LOCAL_TTS_* variables win. ref_text must match ref_audio word for word.",
+  "baseUrl": "http://127.0.0.1:8791/v1",
+  "model": "<model id served by your TTS server>",
+  "extraBody": {
+    "ref_audio": "/path/to/reference-voice.wav",
+    "ref_text": "Exact transcript of the reference voice clip.",
+    "lang_code": "en"
+  }
+}
