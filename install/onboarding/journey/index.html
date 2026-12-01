@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="alta-mode" content="web">
 <title>Alta · Enter the universe</title>
 <meta name="color-scheme" content="dark">
 <style>
@@ -13,49 +14,60 @@ html,body{height:100%;background:#000;color:var(--ink);overflow:hidden;-webkit-f
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .layer{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
   padding:0 24px;pointer-events:none;transition:opacity 1.6s cubic-bezier(.2,.7,.2,1)}
-.layer.off{opacity:0}.layer.on{pointer-events:auto}
+.layer.off{opacity:0;visibility:hidden;transition:opacity 1.2s,visibility 0s 1.2s}.layer.on{pointer-events:auto}
 .brand{position:fixed;top:28px;left:32px;font-weight:500;letter-spacing:.02em;font-size:17px;z-index:5;display:flex;gap:10px;align-items:center;transition:opacity 1.2s}
 .brand i{width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 12px var(--gold)}
 .top-r{position:fixed;top:22px;right:28px;z-index:5;display:flex;gap:10px}
 .ghost{all:unset;cursor:pointer;font-size:13px;color:var(--soft);padding:9px 16px;border-radius:999px;border:1px solid var(--line);
   backdrop-filter:blur(8px);background:#00000040;transition:.2s}.ghost:hover{border-color:#ffffff40;color:var(--ink)}
 h1{font-weight:300;font-size:clamp(40px,7vw,96px);line-height:1.02;letter-spacing:-.035em}
-h1 em{font-style:normal;color:var(--gold)}
+h1 em,h2 em{font-style:normal;color:var(--gold)}
+h2{font-weight:300;font-size:clamp(28px,4.2vw,54px);line-height:1.08;letter-spacing:-.03em;max-width:820px}
 .sub{color:var(--soft);font-size:clamp(16px,1.6vw,20px);margin-top:22px;max-width:560px}
 .enter{all:unset;cursor:pointer;margin-top:44px;padding:16px 34px;border-radius:999px;background:var(--ink);color:#000;font-weight:500;font-size:16px;
   letter-spacing:.01em;box-shadow:0 0 60px #f0cf8a33;transition:transform .25s,box-shadow .25s}
 .enter:hover{transform:scale(1.03);box-shadow:0 0 90px #f0cf8a55}
+.enter:focus-visible,.choice:focus-visible,.ghost:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 .hint{margin-top:18px;font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim)}
 .silent{all:unset;cursor:pointer;margin-top:14px;font-size:13px;color:var(--dim);border-bottom:1px solid #ffffff22}
 /* film subtitles */
-#sub{position:fixed;left:0;right:0;bottom:12vh;text-align:center;padding:0 8vw;font-size:clamp(18px,2.1vw,28px);font-weight:300;
+#sub{position:fixed;left:0;right:0;bottom:9vh;text-align:center;padding:0 8vw;font-size:clamp(18px,2.1vw,28px);font-weight:300;
   letter-spacing:.01em;color:var(--ink);text-shadow:0 2px 24px #000;opacity:0;transition:opacity .9s ease;pointer-events:none;z-index:4}
 #sub.show{opacity:1}
-/* question */
-.q label{display:block;font-size:12px;letter-spacing:.24em;text-transform:uppercase;color:var(--dim);margin-bottom:18px}
+/* questions: one film moment each */
+.q label,.q .kicker{display:block;font-size:12px;letter-spacing:.24em;text-transform:uppercase;color:var(--dim);margin-bottom:18px}
 .q input{all:unset;width:min(80vw,520px);text-align:center;font-size:clamp(30px,4.5vw,56px);font-weight:300;letter-spacing:-.02em;
   border-bottom:1px solid #ffffff30;padding:6px 0 12px;caret-color:var(--gold)}
 .q input::placeholder{color:#ffffff26}
-.q .row{margin-top:34px;display:flex;gap:12px;justify-content:center}
+.q input[type=time]{width:min(60vw,260px);color-scheme:dark}
+.q textarea{all:unset;width:min(86vw,640px);min-height:3.2em;text-align:center;font-size:clamp(20px,2.6vw,30px);font-weight:300;line-height:1.35;
+  border-bottom:1px solid #ffffff30;padding:6px 0 12px;caret-color:var(--gold);white-space:pre-wrap;overflow-wrap:anywhere}
+.q .row{margin-top:34px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.choice{all:unset;cursor:pointer;min-width:120px;text-align:center;padding:15px 28px;border-radius:999px;border:1px solid #ffffff33;
+  background:#0000004d;backdrop-filter:blur(8px);font-size:16px;font-weight:400;color:var(--ink);transition:.25s}
+.choice:hover{border-color:var(--gold);box-shadow:0 0 40px #f0cf8a33;transform:translateY(-1px)}
+.choice.primary{background:var(--ink);color:#000;border-color:var(--ink)}
+.count{font-size:12px;color:var(--dim);margin-top:10px;font-variant-numeric:tabular-nums}
 .cmd{margin-top:30px;display:flex;align-items:center;gap:14px;background:#0b0b0dcc;border:1px solid var(--line);border-radius:14px;padding:14px 14px 14px 20px;
   max-width:min(92vw,760px);backdrop-filter:blur(10px)}
-.cmd code{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.cmd code{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;min-width:0}
 .small{font-size:13px;color:var(--dim);margin-top:14px;max-width:520px}
 #mute{position:fixed;bottom:24px;right:28px;z-index:5}
-@media(max-width:600px){.brand{left:20px;top:22px}.top-r{right:16px;top:16px}#sub{bottom:16vh}}
+@media(max-width:600px){.brand{left:20px;top:22px}.top-r{right:16px;top:16px}#sub{bottom:5vh}.choice{min-width:96px;padding:13px 20px}}
 @media(prefers-reduced-motion:reduce){.layer{transition:none}}
+body.fast .layer,body.fast #sub{transition-duration:.15s}
 </style>
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
 <div class="brand" id="brand"><i></i>Alta</div>
-<div class="top-r"><button class="ghost" id="skip" hidden>Skip</button></div>
+<div class="top-r"><button class="ghost" id="skip" hidden>Skip to questions</button></div>
 
 <section class="layer on" id="threshold">
   <h1>Every mind<br>is a <em>universe.</em></h1>
   <p class="sub">Yours, private, alive on your Mac.</p>
   <button class="enter" id="enter">Enter the universe</button>
-  <p class="hint">Sound on · about two minutes</p>
+  <p class="hint">Sound on · about four minutes</p>
   <button class="silent" id="enterSilent">Enter without sound</button>
 </section>
 
@@ -66,11 +78,56 @@ h1 em{font-style:normal;color:var(--gold)}
   <p class="small">You can change it any time. It will never be called after us.</p>
 </section>
 
+<section class="layer off" id="begin">
+  <h1>Your universe<br><em>begins here.</em></h1>
+</section>
+
+<section class="layer off q" id="qTelegram" data-key="telegram">
+  <span class="kicker">Your phone</span>
+  <h2>Talk to <em class="dn">it</em> on Telegram?</h2>
+  <div class="row"><button class="choice primary" data-v="yes">Yes</button><button class="choice" data-v="later">Later</button></div>
+  <p class="small">Your Daemon sets it up with you after the install. No token ever goes through a form.</p>
+</section>
+
+<section class="layer off q" id="qBriefing" data-key="briefing">
+  <span class="kicker">Your mornings</span>
+  <h2>A one-page brief, every morning?</h2>
+  <div class="row"><button class="choice primary" data-v="yes">Yes</button><button class="choice" data-v="no">No</button></div>
+  <p class="small">Your day, the weather, what is waiting on you. You choose what goes in, later, in chat.</p>
+</section>
+
+<section class="layer off q" id="qTime">
+  <label for="time">Ready at</label>
+  <input id="time" type="time" value="07:00" step="300">
+  <div class="row"><button class="choice primary" id="timeOk">This time</button></div>
+</section>
+
+<section class="layer off q" id="qTablet" data-key="tablet">
+  <span class="kicker">Paper</span>
+  <h2>Do you read on a tablet?</h2>
+  <div class="row"><button class="choice" data-v="remarkable">reMarkable</button><button class="choice" data-v="ipad">iPad</button><button class="choice" data-v="none">Neither</button></div>
+  <p class="small">Your brief can land there. You answer in the margin with the pen.</p>
+</section>
+
+<section class="layer off q" id="qImport" data-key="import_ai">
+  <span class="kicker">What it already knows</span>
+  <h2>Do you already use another AI?</h2>
+  <div class="row"><button class="choice primary" data-v="yes">Yes</button><button class="choice" data-v="no">No</button></div>
+  <p class="small">ChatGPT, Claude, Gemini... Your Daemon helps you bring what it knows, and checks every line with you.</p>
+</section>
+
+<section class="layer off q" id="qPriority">
+  <label for="prio">Your first priority</label>
+  <textarea id="prio" maxlength="140" rows="2" spellcheck="true" placeholder="In a sentence"></textarea>
+  <div class="count"><span id="prioN">0</span> / 140</div>
+  <div class="row"><button class="enter" id="prioOk" style="margin-top:0">Begin</button></div>
+</section>
+
 <section class="layer off" id="handoff">
   <h1 id="handoffTitle"></h1>
   <p class="sub" id="handoffSub"></p>
   <div class="cmd" id="cmdBox" hidden><code id="cmd"></code><button class="ghost" id="copy">Copy</button></div>
-  <p class="small" id="cmdNote" hidden>Paste it in Terminal. Your answers travel inside the command and stay on your Mac.</p>
+  <p class="small" id="cmdNote" hidden>Paste it in Terminal on your Mac. Your answers travel inside the command, nowhere else.</p>
 </section>
 
 <div id="sub" role="status" aria-live="polite"></div>
@@ -78,11 +135,15 @@ h1 em{font-style:normal;color:var(--gold)}
 
 <script>
 "use strict";
-/* ---------- mode: the same page runs in Alta.app (local server with token) and on the website ---------- */
+/* ---------- mode: the same page runs in Alta.app (local server sets alta-mode=app) and on the website ---------- */
 const params = new URLSearchParams(location.search);
-const APP = params.has("token") || window.ALTA_MODE === "app";
+const APP = document.querySelector('meta[name="alta-mode"]').content === "app";
+const FAST = params.has("fast");            // previews and tests: same film, compressed time, silent
+const SPEED = FAST ? .1 : 1;
 const INSTALL = "curl -fsSL https://os.altasystem.ai/install | bash";
+const KEYS = ["daemon_name", "telegram", "briefing", "briefing_time", "tablet", "import_ai", "first_priority"];
 const answers = {};
+if (FAST) document.body.classList.add("fast");
 
 /* ---------- galaxy: 3D particle spiral, rendered in 2D canvas with a moving camera ---------- */
 const cv = document.getElementById("sky"), cx = cv.getContext("2d");
@@ -104,13 +165,27 @@ const N = innerWidth < 700 ? 9000 : 16000, stars = new Float32Array(N*5); // x,y
 })();
 const bg = Array.from({length:500}, () => [Math.random(), Math.random(), Math.random()*.8+.2]);
 
+// the four forces: element, role, colour, orbit radius, angular speed (rad/s): each at its own rhythm
+const FORCES = [
+  {name:"ARCHITECT", el:"WOOD",  rgb:[143,214,154], r:300, w:.10,  a:.4},
+  {name:"OPERATOR",  el:"FIRE",  rgb:[255,138,92],  r:430, w:.24,  a:2.2},
+  {name:"REVIEWER",  el:"METAL", rgb:[222,228,238], r:570, w:.15,  a:3.9},
+  {name:"GUARDIAN",  el:"WATER", rgb:[111,182,255], r:720, w:.065, a:5.3}];
+// seasons of the pulse: build (spring), run (summer), harvest (autumn), rest (winter)
+const SEASONS = [[160,230,170],[255,214,140],[255,160,90],[150,190,255]];
+// memory motes: short-term memories drifting in; some settle into the lasting ring
+const MOTES = Array.from({length:180}, (_, i) => ({a: i*2.399, r: 200 + (i*137)%900, keep: i % 3 === 0, s: .35 + (i%7)*.06}));
+
 // camera state, animated by the timeline
-const cam = {dist: 2600, tilt: 1.05, spin: 0, core: 0, observer: 0, fov: 900};
+const cam = {dist: 2600, tilt: 1.05, spin: 0, core: 0, observer: 0, fov: 900, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1};
+const tgt = {x: 0, y: 0, z: 0};
 const tw = []; // active tweens
 function tween(obj, to, ms, ease = easeInOut){ const from = {}; for (const k in to) from[k] = obj[k];
-  const t0 = performance.now(); return new Promise(res => tw.push({obj, from, to, t0, ms, ease, res})); }
+  const t0 = performance.now(); return new Promise(res => tw.push({obj, from, to, t0, ms: Math.max(1, ms*SPEED), ease, res})); }
 function easeInOut(t){ return t<.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2; }
 function easeOut(t){ return 1 - Math.pow(1-t, 4); }
+function forcePos(f, now){ const a = f.a + now/1000*f.w; return [Math.cos(a)*f.r, 0, Math.sin(a)*f.r]; }
+function mix(a, b, t){ return a + (b-a)*t; }
 
 let last = performance.now();
 function frame(now){
@@ -118,6 +193,9 @@ function frame(now){
   for (let i = tw.length-1; i >= 0; i--){ const a = tw[i], p = Math.min(1, (now - a.t0)/a.ms), e = a.ease(p);
     for (const k in a.to) a.obj[k] = a.from[k] + (a.to[k]-a.from[k])*e; if (p >= 1){ tw.splice(i,1); a.res(); } }
   cam.spin += dt * 0.000045;
+  // the camera glides towards the force in focus (or back to the centre)
+  const want = cam.focus >= 0 ? forcePos(FORCES[cam.focus], now) : [0,0,0], k = Math.min(1, dt*.0022/SPEED);
+  tgt.x += (want[0]-tgt.x)*k; tgt.y += (want[1]-tgt.y)*k; tgt.z += (want[2]-tgt.z)*k;
   draw(now);
   requestAnimationFrame(frame);
 }
@@ -126,39 +204,70 @@ function draw(now){
   for (const [x,y,a] of bg){ cx.fillStyle = `rgba(255,255,255,${a*.35})`; cx.fillRect(x*W, y*H, 1, 1); }
   const ox = W/2, oy = H/2, cs = Math.cos(cam.spin), sn = Math.sin(cam.spin), ct = Math.cos(cam.tilt), st = Math.sin(cam.tilt);
   const f = cam.fov * Math.min(W,H)/900;
+  // world -> screen, centred on the camera target
+  const P = (x, y, z) => { x -= tgt.x; y -= tgt.y; z -= tgt.z;
+    const x1 = x*cs - z*sn, z1 = x*sn + z*cs, y2 = y*ct - z1*st, z2 = y*st + z1*ct, zc = z2 + cam.dist;
+    if (zc < 20) return null; const k = f/zc; return [ox + x1*k, oy + y2*k, k, zc]; };
+  // season tint (the pulse): blends the warm core towards the current season's colour
+  const si = Math.min(3, Math.floor(cam.season)), sf = cam.season - si, sA = SEASONS[si], sB = SEASONS[Math.min(3, si+1)];
+  const tint = cam.pulse * .55, sc = [mix(sA[0],sB[0],sf), mix(sA[1],sB[1],sf), mix(sA[2],sB[2],sf)];
   cx.globalCompositeOperation = "lighter";
-  for (let i=0;i<N;i++){ const j=i*5;
-    let x = stars[j], y = stars[j+1], z = stars[j+2];
-    const x1 = x*cs - z*sn, z1 = x*sn + z*cs;          // spin
-    const y2 = y*ct - z1*st, z2 = y*st + z1*ct;         // tilt
-    const zc = z2 + cam.dist; if (zc < 20) continue;
-    const k = f / zc, px = ox + x1*k, py = oy + y2*k;
-    if (px < -10 || px > W+10 || py < -10 || py > H+10) continue;
+  for (let i=0;i<N;i++){ const j=i*5, p = P(stars[j], stars[j+1], stars[j+2]); if (!p) continue;
+    const [px, py, k, zc] = p; if (px < -10 || px > W+10 || py < -10 || py > H+10) continue;
     const t = stars[j+4], sz = Math.max(.35, stars[j+3]*k*2.2);
     const a = Math.min(1, (.25 + (1-t)*.6) * Math.min(1, 1600/zc));
-    const r = 255, g = 200 + t*45, b = 150 + t*105;      // warm core, cool rim
-    cx.fillStyle = `rgba(${r},${g|0},${b|0},${a})`;
+    const r = mix(255, sc[0], tint*(1-t)), g = mix(200 + t*45, sc[1], tint*(1-t)), b = mix(150 + t*105, sc[2], tint*(1-t));
+    cx.fillStyle = `rgba(${r|0},${g|0},${b|0},${a})`;
     cx.fillRect(px, py, sz, sz);
   }
+  // the pulse: slow rings breathing out from the centre
+  if (cam.pulse > .01){ for (let i=0;i<3;i++){ const ph = ((now/3200) + i/3) % 1, rad = 60 + ph*1050;
+    ring(P, rad, `rgba(${sc[0]|0},${sc[1]|0},${sc[2]|0},${(1-ph)*.35*cam.pulse})`, 1.2); } }
+  // memory: motes drift towards the centre; one in three settles in the lasting ring
+  if (cam.memory > .01){ for (const m of MOTES){
+      if (m.keep && m.r <= 120){ m.r = 120; } else { m.r -= m.s * .9; if (m.r < 70) m.r = 900 + (m.a*97)%300; }
+      m.a += (m.keep && m.r <= 120 ? .004 : .0016);
+      const p = P(Math.cos(m.a)*m.r, Math.sin(m.a*3)*12, Math.sin(m.a)*m.r); if (!p) continue;
+      const settled = m.keep && m.r <= 120, al = cam.memory * (settled ? .95 : .55), s = Math.max(1, p[2]*(settled ? 5 : 3.2));
+      cx.fillStyle = settled ? `rgba(255,236,190,${al})` : `rgba(200,220,255,${al})`;
+      cx.beginPath(); cx.arc(p[0], p[1], s, 0, 7); cx.fill(); } }
   // the core: the Daemon's light
-  const zc = cam.dist, k = f/zc, glow = (180 + cam.core*520) * k + 8 + cam.core*40;
-  const pulse = 1 + Math.sin(now/900)*.04*cam.core;
-  const g = cx.createRadialGradient(ox, oy, 0, ox, oy, glow*pulse);
-  g.addColorStop(0, `rgba(255,244,214,${.55+cam.core*.45})`); g.addColorStop(.18, `rgba(240,207,138,${.25+cam.core*.35})`);
+  const pc = P(0,0,0) || [ox, oy, f/cam.dist], k0 = pc[2], beat = cam.pulse > .01 ? Math.pow(Math.max(0, Math.sin(now/520)), 12)*.18*cam.pulse : 0;
+  const glow = ((180 + cam.core*520) * k0 + 8 + cam.core*40) * (1 + Math.sin(now/900)*.04*cam.core + beat);
+  const cc = [mix(255, sc[0], tint*.8), mix(244, sc[1], tint*.8), mix(214, sc[2], tint*.8)];
+  const g = cx.createRadialGradient(pc[0], pc[1], 0, pc[0], pc[1], glow);
+  g.addColorStop(0, `rgba(${cc[0]|0},${cc[1]|0},${cc[2]|0},${.55+cam.core*.45})`); g.addColorStop(.18, `rgba(240,207,138,${.25+cam.core*.35})`);
   g.addColorStop(1, "rgba(240,207,138,0)");
-  cx.fillStyle = g; cx.beginPath(); cx.arc(ox, oy, glow*pulse, 0, 7); cx.fill();
+  cx.fillStyle = g; cx.beginPath(); cx.arc(pc[0], pc[1], glow, 0, 7); cx.fill();
+  // the four forces, each on its orbit
+  if (cam.forces > .01){ FORCES.forEach((fo, i) => { const [r,gg,b] = fo.rgb, lit = cam.focus < 0 || cam.focus === i ? 1 : .45;
+      ring(P, fo.r, `rgba(${r},${gg},${b},${.16*cam.forces*lit})`, 1);
+      const p = P(...forcePos(fo, now)); if (!p) return;
+      const rad = Math.max(3, p[2]*34) * (1 + (cam.focus === i ? .25 : 0));
+      const gr = cx.createRadialGradient(p[0], p[1], 0, p[0], p[1], rad*3.2);
+      gr.addColorStop(0, `rgba(255,255,255,${.95*cam.forces*lit})`); gr.addColorStop(.22, `rgba(${r},${gg},${b},${.8*cam.forces*lit})`);
+      gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+      cx.fillStyle = gr; cx.beginPath(); cx.arc(p[0], p[1], rad*3.2, 0, 7); cx.fill();
+      const la = cam.labels * cam.forces * (cam.focus === i ? 1 : cam.focus < 0 ? .7 : .25);
+      if (la > .01){ cx.globalCompositeOperation = "source-over"; cx.textAlign = "center";
+        cx.font = "500 11px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(243,241,236,${.85*la})`; cx.fillText(fo.name, p[0], p[1] - rad*3.2 - 10);
+        cx.font = "400 10px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(${r},${gg},${b},${.85*la})`; cx.fillText(fo.el, p[0], p[1] + rad*3.2 + 18);
+        cx.globalCompositeOperation = "lighter"; } }); }
   cx.globalCompositeOperation = "source-over";
   // the observer: a small presence outside the galaxy, a thin line of sight to the centre
   if (cam.observer > .01){ const a = cam.observer, px = W*.86, py = H*.2;
-    cx.strokeStyle = `rgba(243,241,236,${.18*a})`; cx.setLineDash([2,6]); cx.beginPath(); cx.moveTo(px,py); cx.lineTo(ox,oy); cx.stroke(); cx.setLineDash([]);
+    cx.strokeStyle = `rgba(243,241,236,${.18*a})`; cx.setLineDash([2,6]); cx.beginPath(); cx.moveTo(px,py); cx.lineTo(pc[0],pc[1]); cx.stroke(); cx.setLineDash([]);
     cx.fillStyle = `rgba(243,241,236,${.9*a})`; cx.beginPath(); cx.arc(px,py,3.2,0,7); cx.fill();
     cx.font = "500 11px Hanken Grotesk, system-ui"; cx.textAlign = "center"; cx.fillStyle = `rgba(243,241,236,${.7*a})`;
     cx.fillText("YOU", px, py - 14); }
 }
+function ring(P, rad, style, lw){ cx.strokeStyle = style; cx.lineWidth = lw; cx.beginPath(); let first = true;
+  for (let i=0;i<=96;i++){ const a = i/96*6.2832, p = P(Math.cos(a)*rad, 0, Math.sin(a)*rad); if (!p){ first = true; continue; }
+    if (first){ cx.moveTo(p[0], p[1]); first = false; } else cx.lineTo(p[0], p[1]); } cx.stroke(); }
 requestAnimationFrame(frame);
 
 /* ---------- sound: cinematic drone (WebAudio) + narrator lines, music ducks under the voice ---------- */
-let AC, music, sound = true, voice = null;
+let AC, music, sound = true, voice = null, skipping = false, cut = null;
 function startMusic(){
   AC = new (window.AudioContext || window.webkitAudioContext)();
   music = AC.createGain(); music.gain.value = 0; music.connect(AC.destination);
@@ -172,71 +281,185 @@ function duck(on){ if (!music) return; const t = AC.currentTime; music.gain.canc
   music.gain.setTargetAtTime(sound ? (on ? .22 : .55) : 0, t, .4); }
 
 const subEl = document.getElementById("sub");
-function say(file, text, hold = 900){
+// say(): one narrator line with its film subtitle. Story lines are skippable; question lines (always=true) are not.
+function say(file, text, hold = 900, always = false){
+  if (skipping && !always) return Promise.resolve();
   return new Promise(res => {
     subEl.textContent = text; subEl.classList.add("show");
-    const done = () => { duck(false); subEl.classList.remove("show"); setTimeout(res, hold); };
-    if (!sound){ setTimeout(done, 900 + text.length*62); return; }
+    let ended = false;
+    const done = () => { if (ended) return; ended = true; cut = null; duck(false); subEl.classList.remove("show"); setTimeout(res, hold*SPEED); };
+    cut = () => { if (voice) voice.pause(); done(); };
+    if (!sound || FAST){ setTimeout(done, (900 + text.length*62)*SPEED); return; }
     voice = new Audio(`voice/${file}.mp3`); duck(true);
     voice.onended = done; voice.onerror = () => setTimeout(done, 900 + text.length*62);
     voice.play().catch(voice.onerror);
   });
 }
-const wait = ms => new Promise(r => setTimeout(r, ms));
+const wait = ms => skipping ? Promise.resolve() : new Promise(r => setTimeout(r, ms*SPEED));
+const move = (to, ms, ease) => { const p = tween(cam, to, skipping ? 900 : ms, ease); return skipping ? Promise.resolve() : p; };
 const $ = id => document.getElementById(id);
-function show(id){ document.querySelectorAll(".layer").forEach(l => { const on = l.id === id; l.classList.toggle("off", !on); l.classList.toggle("on", on); }); }
+function show(id){ document.querySelectorAll(".layer").forEach(l => { const on = l.id === id; l.classList.toggle("off", !on); l.classList.toggle("on", on); });
+  if (id) document.body.dataset.screen = id; }
+function beat(name){ document.body.dataset.beat = name; }
+const esc = s => s.replace(/[<>&"]/g, "");
+
+/* ---------- answers: app saves to the local server after each one; web builds the install command ---------- */
+async function save(part){
+  Object.assign(answers, part);
+  if (!APP) return;
+  try { await fetch("/api/answers", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(part)}); } catch {}
+}
+async function loadSaved(){
+  if (!APP) return;
+  try { const r = await fetch("/api/answers"); if (r.ok){ const d = await r.json(); for (const k of KEYS) if (typeof d[k] === "string") answers[k] = d[k]; } } catch {}
+}
+function b64url(o){ return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
+
+// one question screen: resolves with the chosen value
+function choose(id){ return new Promise(res => { show(id); const btns = $(id).querySelectorAll(".choice");
+  setTimeout(() => btns[0] && btns[0].focus({preventScroll:true}), 500);
+  btns.forEach(b => b.onclick = () => { btns.forEach(x => x.onclick = null); res(b.dataset.v); }); }); }
+function askName(){ return new Promise(res => { show("qName"); setTimeout(() => $("name").focus(), 400);
+  const go = () => { const n = $("name").value.trim().replace(/\s+/g, " ");
+    if (!n || /^alta[iï]s$/i.test(n)) { $("name").focus(); return; } $("nameOk").onclick = null; $("name").onkeydown = null; res(n); };
+  $("nameOk").onclick = go; $("name").onkeydown = e => { if (e.key === "Enter") go(); }; }); }
+function askTime(){ return new Promise(res => { show("qTime"); setTimeout(() => $("time").focus(), 400);
+  const go = () => { const v = $("time").value; if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { $("time").focus(); return; } res(v); };
+  $("timeOk").onclick = go; $("time").onkeydown = e => { if (e.key === "Enter") go(); }; }); }
+function askPriority(){ return new Promise(res => { show("qPriority"); setTimeout(() => $("prio").focus(), 400);
+  const go = () => { const v = $("prio").value.replace(/\s+/g, " ").trim(); if (!v) { $("prio").focus(); return; } res(v.slice(0, 140)); };
+  $("prioOk").onclick = go; $("prio").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } }; }); }
+$("prio").oninput = () => { $("prioN").textContent = $("prio").value.length; };
 
 /* ---------- the film ---------- */
-async function enter(withSound){
-  sound = withSound; if (sound) startMusic();
-  $("mute").hidden = !sound; $("skip").hidden = false; show(null); $("brand").style.opacity = .5;
+async function film(){
   // beat 1 · the universe
-  tween(cam, {dist: 1500, tilt: .95}, 9000);
+  beat("universe");
+  move({dist: 1500, tilt: .95}, 9000);
   await wait(1200);
   await say("n01", "Every mind is a universe.");
   await say("n02", "Yours has never had a place to live.");
-  tween(cam, {dist: 520, tilt: .72}, 7000);
+  move({dist: 520, tilt: .72}, 7000);
   await say("n03", "Until now.", 1600);
   // beat 2 · the Daemon
-  await tween(cam, {dist: 240, core: 1}, 3500, easeOut);
+  beat("daemon");
+  await move({dist: 240, core: 1}, 3500, easeOut);
   await say("n04", "At its centre... a light.");
   await say("n05", "The ancients called it the daimon. The spirit that walks beside you.");
   await say("n06", "In machines, a daemon is the process that never sleeps.");
   await say("n07", "It keeps your memories. It learns how you think.");
-  tween(cam, {observer: 1}, 2500);
+  move({observer: 1}, 2500);
   await say("n08", "It is your reflection. Not you.");
   await say("n09", "You are the observer. Outside the galaxy... looking in.", 1200);
-  await say("n10", "Every daemon has a name. What will you call yours?", 400);
-  show("qName"); setTimeout(() => $("name").focus(), 400);
+  // beat 3 · the name
+  beat("name");
+  if (!answers.daemon_name){
+    await say("n10", "Every daemon has a name. What will you call yours?", 400, true);
+    await save({daemon_name: await askName()});
+  }
+  show(null);
+  document.querySelectorAll(".dn").forEach(e => e.textContent = answers.daemon_name);
+  // beat 4 · memory: it remembers like you do
+  beat("memory");
+  await move({observer: 0, dist: 380, tilt: .62, memory: 1}, 3500);
+  await say("n11", "It remembers the way you do.", 1100);
+  move({dist: 300, tilt: .55}, 9000);
+  await say("n12", "By day, it listens. At night, like sleep, it chooses what to keep.", 1100);
+  await say("n13", "Nothing is ever lost. And nothing it hears is an order.", 1500);
+  // beat 5 · the four forces, orbiting at their own rhythm; the camera visits each one
+  beat("forces");
+  move({memory: 0}, 3000);
+  await move({dist: 1500, tilt: 1.0, forces: 1}, 4500);
+  await say("n14", "Around it, four forces.", 1200);
+  move({labels: 1}, 1500);
+  const lines = [["n15","Wood. The Architect builds."],["n16","Fire. The Operator acts."],["n17","Metal. The Reviewer judges."],["n18","Water. The Guardian protects."]];
+  for (let i=0;i<4;i++){
+    if (skipping) break;
+    beat("force-" + FORCES[i].el.toLowerCase());
+    cam.focus = i; move({dist: 520 + i*40, tilt: .8}, 2600);
+    await wait(1400);
+    await say(lines[i][0], lines[i][1], 900);
+  }
+  cam.focus = -1;
+  beat("rhythm");
+  await move({dist: 1900, tilt: 1.12}, 4000);
+  await say("n19", "Each turns at its own rhythm.", 1400);
+  // beat 6 · the pulse: seasons and modes
+  beat("pulse");
+  move({labels: 0, dist: 1300, tilt: .9, pulse: 1}, 4000);
+  await wait(1500);
+  await say("n20", "And your universe has a pulse.", 1000);
+  move({season: 3}, 9000, t => t);
+  await say("n21", "Seasons to build. Seasons to rest. It moves with yours.", 2200);
+  // beat 7 · pull back
+  beat("begin");
+  move({dist: 3400, tilt: 1.15, pulse: .35, season: 0, forces: .7}, 9000);
+  await wait(2500);
+  show("begin");
+  await say("n22", "Your universe begins here.", 2600);
+  show(null);
+  skipping = false; $("skip").hidden = true;
+  // beat 8 · the questions, one film moment each
+  await questions();
+  // end
+  beat("end");
+  move({dist: 1100, tilt: .85, core: 1, forces: 1, pulse: .6}, 6000);
+  await say("n30", "Now... it wakes.", 600, true);
+  handoff();
 }
 
-function b64url(o){ return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
-async function named(){
-  const n = $("name").value.trim().replace(/\s+/g, " ");
-  if (!n || /^alta[iï]s$/i.test(n)) { $("name").focus(); return; }
-  answers.daemon_name = n;
-  tween(cam, {observer: 0, dist: 900, tilt: .9}, 5000);
+async function questions(){
+  const need = k => !(k in answers);
+  const angle = (tilt, dist) => move({tilt, dist, spin: cam.spin + .35}, 5000);
+  if (["telegram","briefing","tablet","import_ai","first_priority"].some(need)) await say("n23", "A few questions. Then it is yours.", 900, true);
+  if (need("telegram")){ beat("q-telegram"); angle(.95, 2200);
+    await say("n24", "Should it reach you on your phone? Through Telegram.", 300, true);
+    await save({telegram: await choose("qTelegram")}); show(null); }
+  if (need("briefing")){ beat("q-briefing"); angle(.7, 1700);
+    await say("n25", "Each morning, a single page. Your day, before it begins. Would you like it?", 300, true);
+    await save({briefing: await choose("qBriefing")}); show(null); }
+  if (answers.briefing === "yes" && need("briefing_time")){ beat("q-time"); angle(.6, 1400);
+    await say("n26", "At what hour?", 200, true);
+    await save({briefing_time: await askTime()}); show(null); }
+  if (need("tablet")){ beat("q-tablet"); angle(1.0, 2000);
+    await say("n27", "Do you read on paper? A reMarkable. An iPad.", 300, true);
+    await save({tablet: await choose("qTablet")}); show(null); }
+  if (need("import_ai")){ beat("q-import"); angle(.8, 1600);
+    await say("n28", "Has another AI already met you? Your Daemon can learn from it.", 300, true);
+    await save({import_ai: await choose("qImport")}); show(null); }
+  if (need("first_priority")){ beat("q-priority"); angle(.65, 900);
+    await say("n29", "Last question. What should it take off your plate first?", 300, true);
+    await save({first_priority: await askPriority()}); show(null); }
+}
+
+function handoff(){
+  const n = esc(answers.daemon_name || "Your Daemon");
   if (APP){
-    try { await fetch(`/api/answers?token=${encodeURIComponent(params.get("token"))}`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(answers)}); } catch {}
-    $("handoffTitle").innerHTML = `<em>${n.replace(/[<>&]/g,"")}</em> is waking up.`;
-    $("handoffSub").textContent = "Your universe is being built on this Mac. The journey continues.";
+    $("handoffTitle").innerHTML = `<em>${n}</em> is waking up.`;
+    $("handoffSub").textContent = "Your universe is being built on this Mac. Keep Terminal open; it tells you when it is ready.";
   } else {
-    $("handoffTitle").innerHTML = `<em>${n.replace(/[<>&]/g,"")}</em> is waiting for you.`;
+    const picked = {}; for (const k of KEYS) if (k in answers) picked[k] = answers[k];
+    $("handoffTitle").innerHTML = `<em>${n}</em> is waiting for you.`;
     $("handoffSub").textContent = "One command, and your universe begins on your Mac.";
-    $("cmd").textContent = `${INSTALL} -s -- --answers ${b64url(answers)}`;
+    $("cmd").textContent = `${INSTALL} -s -- --answers ${b64url(picked)}`;
     $("cmdBox").hidden = false; $("cmdNote").hidden = false;
   }
-  show("handoff");
+  show("handoff"); beat("handoff");
+}
+
+async function enter(withSound){
+  sound = withSound && !FAST; if (sound) startMusic();
+  $("mute").hidden = !sound; $("skip").hidden = false; show(null); $("brand").style.opacity = .5;
+  await loadSaved();
+  film();
 }
 
 $("enter").onclick = () => enter(true);
 $("enterSilent").onclick = () => enter(false);
-$("nameOk").onclick = named;
-$("name").addEventListener("keydown", e => { if (e.key === "Enter") named(); });
 $("copy").onclick = async () => { try { await navigator.clipboard.writeText($("cmd").textContent); $("copy").textContent = "Copied"; } catch {} };
 $("mute").onclick = () => { sound = !sound; $("mute").textContent = sound ? "Sound on" : "Sound off"; $("mute").setAttribute("aria-pressed", String(!sound));
   if (voice) voice.muted = !sound; duck(false); };
-$("skip").onclick = () => { if (voice) voice.pause(); subEl.classList.remove("show"); tween(cam, {dist: 240, core: 1, observer: 0}, 1500); show("qName"); };
+$("skip").onclick = () => { skipping = true; $("skip").hidden = true; if (cut) cut(); };
 </script>
 </body>
 </html>
