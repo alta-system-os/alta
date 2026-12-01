@@ -16,7 +16,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .layer{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
   padding:0 24px;pointer-events:none;transition:opacity 1.6s cubic-bezier(.2,.7,.2,1)}
 .layer{isolation:isolate}
-.q::before,#handoff::before,#begin::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+.q::before,#handoff::before,#begin::before,#story::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
   background:radial-gradient(ellipse 46% 40% at 50% 50%,#000000c4,#00000080 55%,#0000 80%)}
 .layer.off{opacity:0;visibility:hidden;transition:opacity 1.2s,visibility 0s 1.2s}.layer.on{pointer-events:auto}
 .brand{position:fixed;top:28px;left:32px;font-weight:500;letter-spacing:.02em;font-size:17px;z-index:5;display:flex;gap:10px;align-items:center;transition:opacity 1.2s}
@@ -66,6 +66,69 @@ h2{font-weight:300;font-size:clamp(28px,4.2vw,54px);line-height:1.08;letter-spac
 body.app [data-web]{display:none!important}
 body.zoomed .layer,body.zoomed #sub{opacity:0!important;pointer-events:none!important}
 #back{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:5}
+/* the pulse: the four seasons, the current one lit */
+#seasons{position:fixed;left:0;right:0;top:15vh;display:flex;gap:clamp(14px,3vw,40px);justify-content:center;flex-wrap:wrap;z-index:3;
+  font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim);opacity:0;transition:opacity 1.4s;pointer-events:none;padding:0 16px}
+#seasons span{transition:color .8s,opacity .8s,text-shadow .8s;opacity:.4}#seasons span b{font-weight:500;color:var(--ink)}
+#seasons span.on{opacity:1;color:var(--gold);text-shadow:0 0 18px #f0cf8a66}
+body[data-beat=pulse] #seasons{opacity:1}
+/* Maya's day: motion design over the Mac, the sky follows the hours */
+#daysky{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity 2s,background 2.4s;z-index:1;
+  background:radial-gradient(ellipse 80% 60% at 50% 100%,var(--sky,#f0cf8a) 0%,transparent 70%)}
+#daysky.on{opacity:.22}
+#story{justify-content:flex-start;padding-top:max(84px,13vh)}
+.day{list-style:none;padding:0;display:flex;gap:clamp(10px,3.4vw,44px);font-size:12px;letter-spacing:.14em;color:var(--dim);
+  font-variant-numeric:tabular-nums;position:relative;margin-bottom:clamp(22px,5vh,48px)}
+.day li{transition:color .8s,opacity .8s;opacity:.45}.day li.on{color:var(--gold);opacity:1}.day li.past{opacity:.75}
+.moment{min-height:min(300px,38vh);max-height:44vh;display:flex;align-items:center;justify-content:center}
+.moment>*{animation:rise 1.1s cubic-bezier(.2,.7,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(22px) scale(.97);filter:blur(8px)}to{opacity:1;transform:none;filter:none}}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes write{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+.later{opacity:0;animation:pop .7s cubic-bezier(.2,.7,.2,1) both}
+.card{background:#111214d9;border:1px solid var(--line);border-radius:22px;padding:22px 26px;backdrop-filter:blur(12px);text-align:left;
+  box-shadow:0 30px 80px #0009}
+.who{display:flex;gap:18px;align-items:center}
+.avatar{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font-size:26px;font-weight:400;color:#000;
+  background:radial-gradient(circle at 35% 30%,#ffe8bd,#e0a85c);box-shadow:0 0 40px #f0cf8a44}
+.who b{display:block;font-size:22px;font-weight:400}.who span{color:var(--soft);font-size:15px}
+.tablet{width:min(220px,60vw);aspect-ratio:3/4;border-radius:18px;background:#1c1d20;padding:14px;box-shadow:0 30px 80px #0009;border:1px solid #ffffff14}
+.paper{height:100%;border-radius:6px;background:#ecebe6;color:#222;padding:14px 14px;text-align:left;position:relative;font-size:13px}
+.paper b{font-weight:600;font-size:14px;display:block;margin-bottom:12px}
+.paper i{display:block;height:7px;border-radius:4px;background:#cfcdc6;margin:9px 0;width:92%}.paper i.s{width:60%}
+.pen{position:absolute;right:10px;bottom:12%;width:70%;transform:rotate(-4deg);color:#1d3f8f;
+  font:500 17px/1.15 "Bradley Hand","Segoe Print","Comic Sans MS",cursive;animation:write 2.2s 1.1s steps(28,end) both}
+.pen::after{content:"";display:block;height:2px;margin-top:4px;background:#1d3f8f88;border-radius:2px}
+.phone{width:min(290px,80vw);border-radius:30px;background:#141518;border:1px solid #ffffff1f;padding:22px 16px 18px;box-shadow:0 30px 80px #0009;text-align:left}
+.phone .bar{font-size:12px;color:var(--dim);text-align:center;margin-bottom:14px;letter-spacing:.04em}
+.bubble{background:#232428;border-radius:16px 16px 16px 4px;padding:12px 14px;font-size:14px;color:var(--ink);line-height:1.4}
+.bubble small{display:block;color:var(--dim);font-size:11px;margin-bottom:4px;letter-spacing:.06em;text-transform:uppercase}
+.ask{margin-top:12px;display:flex;gap:8px;align-items:center;font-size:13px;color:var(--soft)}
+.ask .yes{margin-left:auto;padding:7px 16px;border-radius:999px;border:1px solid #ffffff33;transition:.4s}
+.ask .yes.go{background:var(--gold);color:#000;border-color:var(--gold);box-shadow:0 0 24px #f0cf8a66}
+.sent{margin-top:12px;font-size:12px;color:#9be3a8;text-align:right}
+.flow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;max-width:92vw}
+.chip{border-radius:16px;padding:14px 18px;border:1px solid var(--line);background:#111214d9;font-size:16px;min-width:130px;text-align:center;
+  box-shadow:0 20px 60px #0008}
+.chip small{display:block;font-size:12px;color:var(--dim);margin-top:2px}
+.chip.wood{border-color:#8fd69a66;box-shadow:0 0 40px #8fd69a22}.chip.metal{border-color:#dee4ee66}.chip.done{border-color:var(--gold);color:var(--gold)}
+.arrow{width:34px;height:1px;background:linear-gradient(90deg,#ffffff22,#ffffff88);position:relative}
+.arrow::after{content:"";position:absolute;right:0;top:-3px;border:3.5px solid transparent;border-left:6px solid #ffffff88;border-right:0}
+.brief{width:min(340px,84vw)}.brief b{font-weight:500;font-size:17px;display:block;margin-bottom:12px}
+.brief p{font-size:15px;color:var(--soft);margin:8px 0}.brief p em{font-style:normal;color:#9be3a8;margin-right:8px}
+.night{text-align:center}.night p{font-size:15px;color:var(--soft);margin:10px 0}.night p em{font-style:normal;color:var(--gold);margin-right:6px}
+.moon{width:58px;height:58px;border-radius:50%;margin:0 auto 18px;box-shadow:inset -14px -6px 0 0 #e9e3d0;transform:rotate(-20deg);filter:drop-shadow(0 0 18px #e9e3d066)}
+/* setup: one screen of choices instead of a quiz */
+.cards{margin-top:30px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;width:min(92vw,760px)}
+.pick{all:unset;cursor:pointer;text-align:left;padding:16px 18px;border-radius:18px;border:1px solid #ffffff26;background:#0000005e;backdrop-filter:blur(8px);
+  transition:.25s;position:relative}
+.pick b{display:block;font-weight:400;font-size:16px;color:var(--ink);padding-right:26px}.pick span{display:block;font-size:13px;color:var(--dim);margin-top:4px}
+.pick::after{content:"";position:absolute;top:16px;right:16px;width:16px;height:16px;border-radius:50%;border:1px solid #ffffff44;transition:.25s}
+.pick i{font-style:normal}.pick:hover{border-color:#f0cf8a88}
+.pick[aria-pressed=true]{border-color:var(--gold);background:#f0cf8a14;box-shadow:0 0 40px #f0cf8a22}
+.pick[aria-pressed=true]::after{background:var(--gold);border-color:var(--gold);box-shadow:0 0 12px var(--gold)}
+.pick:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+@media(max-height:700px){.cards{margin-top:18px}.pick{padding:11px 14px}.pick span{display:none}#seasons{top:11vh}}
 @media(max-width:600px){.brand{left:20px;top:22px}.top-r{right:16px;top:16px}#sub{bottom:5vh}.choice{min-width:96px;padding:13px 20px}}
 @media(prefers-reduced-motion:reduce){.layer{transition:none}}
 body.fast .layer,body.fast #sub{transition-duration:.15s}
@@ -73,6 +136,8 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
+<div id="daysky" aria-hidden="true"></div>
+<div id="seasons" aria-hidden="true"><span><b>Spring</b> · build</span><span><b>Summer</b> · launch</span><span><b>Autumn</b> · repair</span><span><b>Winter</b> · protect</span></div>
 <div class="brand" id="brand"><i></i>Alta</div>
 <div class="top-r"><button class="ghost" id="skip" hidden>Skip to questions</button></div>
 
@@ -95,45 +160,29 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
   <h1>Your universe<br><em>begins here.</em></h1>
 </section>
 
-<section class="layer off q" id="qTelegram" data-key="telegram">
-  <span class="kicker">Your phone</span>
-  <h2>Talk to <em class="dn">it</em> on Telegram?</h2>
-  <div class="row"><button class="choice primary" data-v="yes">Yes</button><button class="choice" data-v="later">Later</button></div>
-  <p class="small">Your Daemon sets it up with you after the install. No token ever goes through a form.</p>
+<section class="layer off" id="story" aria-live="polite">
+  <ol class="day" id="day"><li>Maya</li><li>07:00</li><li>09:00</li><li>14:00</li><li>22:00</li><li>03:00</li></ol>
+  <div class="moment" id="moment"></div>
 </section>
 
-<section class="layer off q" id="qBriefing" data-key="briefing">
-  <span class="kicker">Your mornings</span>
-  <h2>A one-page brief, every morning?</h2>
-  <div class="row"><button class="choice primary" data-v="yes">Yes</button><button class="choice" data-v="no">No</button></div>
-  <p class="small">Your day, the weather, what is waiting on you. You choose what goes in, later, in chat.</p>
+<section class="layer off q" id="qSetup">
+  <span class="kicker">Your first setup</span>
+  <h2>What would you like to set up <em>first?</em></h2>
+  <div class="cards">
+    <button class="pick" data-k="telegram" aria-pressed="false"><b>Talk on Telegram</b><span>Reach <i class="dn">your Daemon</i> from your phone.</span></button>
+    <button class="pick" data-k="briefing" aria-pressed="false"><b>A morning brief</b><span>One page, ready when you wake.</span></button>
+    <button class="pick" data-k="remarkable" data-group="tablet" aria-pressed="false"><b>On my reMarkable</b><span>The brief on paper. Answer with the pen.</span></button>
+    <button class="pick" data-k="ipad" data-group="tablet" aria-pressed="false"><b>On my iPad</b><span>The brief where you read.</span></button>
+    <button class="pick" data-k="import_ai" aria-pressed="false"><b>Bring my other AI</b><span>What ChatGPT, Claude or Gemini already knows.</span></button>
+  </div>
+  <div class="row"><button class="enter" id="setupOk" style="margin-top:0">Continue</button></div>
+  <p class="small">Pick as many as you like, or none. The rest, we set up together later.</p>
 </section>
 
 <section class="layer off q" id="qTime">
-  <label for="time">Ready at</label>
+  <label for="time">Your brief, ready at</label>
   <input id="time" class="time" value="07:00" maxlength="5" inputmode="numeric" autocomplete="off" placeholder="07:00">
   <div class="row"><button class="choice primary" id="timeOk">This time</button></div>
-</section>
-
-<section class="layer off q" id="qTablet" data-key="tablet">
-  <span class="kicker">Paper</span>
-  <h2>Do you read on a tablet?</h2>
-  <div class="row"><button class="choice" data-v="remarkable">reMarkable</button><button class="choice" data-v="ipad">iPad</button><button class="choice" data-v="none">Neither</button></div>
-  <p class="small">Your brief can land there. You answer in the margin with the pen.</p>
-</section>
-
-<section class="layer off q" id="qImport" data-key="import_ai">
-  <span class="kicker">What it already knows</span>
-  <h2>Do you already use another AI?</h2>
-  <div class="row"><button class="choice primary" data-v="yes">Yes</button><button class="choice" data-v="no">No</button></div>
-  <p class="small">ChatGPT, Claude, Gemini... Your Daemon helps you bring what it knows, and checks every line with you.</p>
-</section>
-
-<section class="layer off q" id="qPriority">
-  <label for="prio">Your first priority</label>
-  <textarea id="prio" maxlength="140" rows="2" spellcheck="true" placeholder="In a sentence"></textarea>
-  <div class="count"><span id="prioN">0</span> / 140</div>
-  <div class="row"><button class="enter" id="prioOk" style="margin-top:0">Begin</button></div>
 </section>
 
 <section class="layer off" id="handoff">
@@ -190,29 +239,33 @@ const N = innerWidth < 700 ? 9000 : 16000, stars = new Float32Array(N*5); // x,y
 })();
 const bg = Array.from({length:500}, () => [Math.random(), Math.random(), Math.random()*.8+.2]);
 
-// the four forces: element, role, colour, orbit radius, angular speed (rad/s): each at its own rhythm
+// the four forces: the four guardians on ONE shared orbit, a quarter turn apart, turning together.
+// Order along the direction of travel is the generating cycle: Wood feeds Fire, Fire Metal, Metal Water, Water Wood.
+const ORBIT = 520, ORBIT_W = .09;
 const FORCES = [
-  {name:"ARCHITECT", el:"WOOD",  rgb:[143,214,154], r:300, w:.10,  a:.4},
-  {name:"OPERATOR",  el:"FIRE",  rgb:[255,138,92],  r:430, w:.24,  a:2.2},
-  {name:"REVIEWER",  el:"METAL", rgb:[222,228,238], r:570, w:.15,  a:3.9},
-  {name:"GUARDIAN",  el:"WATER", rgb:[111,182,255], r:720, w:.065, a:5.3}];
+  {name:"ARCHITECT", el:"WOOD",  rgb:[143,214,154], a:0},
+  {name:"OPERATOR",  el:"FIRE",  rgb:[255,138,92],  a:1.5708},
+  {name:"REVIEWER",  el:"METAL", rgb:[222,228,238], a:3.1416},
+  {name:"GUARDIAN",  el:"WATER", rgb:[111,182,255], a:4.7124}];
 // seasons of the pulse: build (spring), run (summer), harvest (autumn), rest (winter)
 const SEASONS = [[160,230,170],[255,214,140],[255,160,90],[150,190,255]];
 // memory motes: short-term memories drifting in; some settle into the lasting ring
 const MOTES = Array.from({length:180}, (_, i) => ({a: i*2.399, r: 200 + (i*137)%900, keep: i % 3 === 0, s: .35 + (i%7)*.06}));
 
 // camera state, animated by the timeline
-const cam = {dist: 2600, tilt: 1.05, spin: 0, core: 0, observer: 0, fov: 900, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1};
+const cam = {dist: 2600, tilt: 1.05, spin: 0, core: 0, observer: 0, fov: 900, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1,
+  flow: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0};
 const tgt = {x: 0, y: 0, z: 0};
 const tw = []; // active tweens
 function tween(obj, to, ms, ease = easeInOut){ const from = {}; for (const k in to) from[k] = obj[k];
   const t0 = performance.now(); return new Promise(res => tw.push({obj, from, to, t0, ms: Math.max(1, ms*SPEED), ease, res})); }
 function easeInOut(t){ return t<.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2; }
 function easeOut(t){ return 1 - Math.pow(1-t, 4); }
-function forcePos(f, now){ const a = f.a + now/1000*f.w; return [Math.cos(a)*f.r, 0, Math.sin(a)*f.r]; }
+function forcePos(f, now){ const a = f.a + now/1000*ORBIT_W; return [Math.cos(a)*ORBIT, 0, Math.sin(a)*ORBIT]; }
 function mix(a, b, t){ return a + (b-a)*t; }
 
-let last = performance.now();
+let last = performance.now(), lastSeason = -1, lastBeat = 0;
+const seasonEls = document.querySelectorAll("#seasons span");
 function frame(now){
   const dt = Math.min(50, now - last); last = now;
   for (let i = tw.length-1; i >= 0; i--){ const a = tw[i], p = Math.min(1, (now - a.t0)/a.ms), e = a.ease(p);
@@ -222,6 +275,9 @@ function frame(now){
   const want = cam.focus >= 0 ? forcePos(FORCES[cam.focus], now) : [0,0,0], k = Math.min(1, dt*.0022/SPEED);
   tgt.x += (want[0]-tgt.x)*k; tgt.y += (want[1]-tgt.y)*k; tgt.z += (want[2]-tgt.z)*k;
   draw(now);
+  const si = Math.max(0, Math.min(3, Math.round(cam.season)));
+  if (si !== lastSeason){ lastSeason = si; seasonEls.forEach((e, i) => e.classList.toggle("on", i === si)); }
+  const hb = Math.floor(now / HEART); if (hb !== lastBeat){ lastBeat = hb; if (cam.pulse > .5 || cam.led > .5) thump(cam.led > .5 ? .35 : 1); }
   requestAnimationFrame(frame);
 }
 function draw(now){
@@ -236,18 +292,19 @@ function draw(now){
   // season tint (the pulse): blends the warm core towards the current season's colour
   const sv = Math.max(0, Math.min(3, cam.season || 0)), si = Math.min(3, Math.floor(sv)), sf = sv - si, sA = SEASONS[si], sB = SEASONS[Math.min(3, si+1)];
   const tint = cam.pulse * .55, sc = [mix(sA[0],sB[0],sf), mix(sA[1],sB[1],sf), mix(sA[2],sB[2],sf)];
+  const fade = 1 - cam.mac*.92;
   cx.globalCompositeOperation = "lighter";
-  for (let i=0;i<N;i++){ const j=i*5, p = P(stars[j], stars[j+1], stars[j+2]); if (!p) continue;
+  if (fade > .02) for (let i=0;i<N;i++){ const j=i*5, p = P(stars[j], stars[j+1], stars[j+2]); if (!p) continue;
     const [px, py, k, zc] = p; if (px < -10 || px > W+10 || py < -10 || py > H+10) continue;
     const t = stars[j+4], sz = Math.max(.35, stars[j+3]*k*2.2);
-    const a = Math.min(1, (.25 + (1-t)*.6) * Math.min(1, 1600/zc));
+    const a = Math.min(1, (.25 + (1-t)*.6) * Math.min(1, 1600/zc)) * fade;
     const r = mix(255, sc[0], tint*(1-t)), g = mix(200 + t*45, sc[1], tint*(1-t)), b = mix(150 + t*105, sc[2], tint*(1-t));
     cx.fillStyle = `rgba(${r|0},${g|0},${b|0},${a})`;
     cx.fillRect(px, py, sz, sz);
   }
   // the pulse: slow rings breathing out from the centre
-  if (cam.pulse > .01){ for (let i=0;i<3;i++){ const ph = ((now/3200) + i/3) % 1, rad = 60 + ph*1050;
-    ring(P, rad, `rgba(${sc[0]|0},${sc[1]|0},${sc[2]|0},${(1-ph)*.35*cam.pulse})`, 1.2); } }
+  if (cam.pulse > .01){ for (let i=0;i<3;i++){ const ph = ((now/HEART) + i/3) % 1, rad = 60 + ph*1050;
+    ring(P, rad, `rgba(${sc[0]|0},${sc[1]|0},${sc[2]|0},${(1-ph)*.35*cam.pulse*fade})`, 1.2); } }
   // memory: motes drift towards the centre; one in three settles in the lasting ring
   if (cam.memory > .01){ for (const m of MOTES){
       if (m.keep && m.r <= 120){ m.r = 120; } else { m.r -= m.s * .9; if (m.r < 70) m.r = 900 + (m.a*97)%300; }
@@ -257,24 +314,29 @@ function draw(now){
       cx.fillStyle = settled ? `rgba(255,236,190,${al})` : `rgba(200,220,255,${al})`;
       cx.beginPath(); cx.arc(p[0], p[1], s, 0, 7); cx.fill(); } }
   // the core: the Daemon's light
-  const pc = P(0,0,0) || [ox, oy, f/cam.dist], k0 = pc[2], beat = cam.pulse > .01 ? Math.pow(Math.max(0, Math.sin(now/520)), 12)*.18*cam.pulse : 0;
+  const pc = P(0,0,0) || [ox, oy, f/cam.dist], k0 = pc[2], beat = heart(now)*.22*cam.pulse;
   // capped so close-ups keep the stars, the memories and the forces visible
-  const glow = Math.min(Math.min(W,H)*.42, (180 + cam.core*520) * k0 + 8 + cam.core*40) * (1 + Math.sin(now/900)*.04*cam.core + beat);
+  const glow = Math.min(Math.min(W,H)*.42, (180 + cam.core*520) * k0 + 8 + cam.core*40) * (1 + Math.sin(now/900)*.04*cam.core + beat) * (1 - cam.mac*.97);
   const cc = [mix(255, sc[0], tint*.8), mix(244, sc[1], tint*.8), mix(214, sc[2], tint*.8)];
   const g = cx.createRadialGradient(pc[0], pc[1], 0, pc[0], pc[1], glow);
   g.addColorStop(0, `rgba(${cc[0]|0},${cc[1]|0},${cc[2]|0},${.55+cam.core*.45})`); g.addColorStop(.18, `rgba(240,207,138,${.25+cam.core*.35})`);
   g.addColorStop(1, "rgba(240,207,138,0)");
   cx.fillStyle = g; cx.beginPath(); cx.arc(pc[0], pc[1], glow, 0, 7); cx.fill();
-  // the four forces, each on its orbit
-  if (cam.forces > .01){ FORCES.forEach((fo, i) => { const [r,gg,b] = fo.rgb, lit = cam.focus < 0 || cam.focus === i ? 1 : .45;
-      ring(P, fo.r, `rgba(${r},${gg},${b},${.16*cam.forces*lit})`, 1);
+  // the four forces: one shared orbit; the flow of the cycle runs along it (wood → fire → metal → water → wood)
+  if (cam.forces > .01){
+    ring(P, ORBIT, `rgba(240,207,138,${.2*cam.forces*fade})`, 1.1);
+    if (cam.flow > .01){ const a0 = FORCES[0].a + now/1000*ORBIT_W, head = a0 + ((now/2600) % 1)*6.2832;
+      for (let i=0;i<46;i++){ const a = head - i*.028, p = P(Math.cos(a)*ORBIT, 0, Math.sin(a)*ORBIT); if (!p) continue;
+        const q = Math.floor(((a - a0) % 6.2832 + 6.2832) % 6.2832 / 1.5708), c = FORCES[q].rgb, al = (1 - i/46)*.9*cam.flow;
+        cx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${al})`; cx.beginPath(); cx.arc(p[0], p[1], Math.max(1, p[2]*10*(1-i/60)), 0, 7); cx.fill(); } }
+    FORCES.forEach((fo, i) => { const [r,gg,b] = fo.rgb, lit = (cam.focus < 0 || cam.focus === i ? 1 : .45) * fade;
       const p = P(...forcePos(fo, now)); if (!p) return;
       const rad = Math.min(15, Math.max(3, p[2]*34)) * (1 + (cam.focus === i ? .3 : 0));
       const gr = cx.createRadialGradient(p[0], p[1], 0, p[0], p[1], rad*3.2);
       gr.addColorStop(0, `rgba(255,255,255,${.95*cam.forces*lit})`); gr.addColorStop(.22, `rgba(${r},${gg},${b},${.8*cam.forces*lit})`);
       gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
       cx.fillStyle = gr; cx.beginPath(); cx.arc(p[0], p[1], rad*3.2, 0, 7); cx.fill();
-      const la = cam.labels * cam.forces * (cam.focus === i ? 1 : cam.focus < 0 ? .7 : .25);
+      const la = cam.labels * cam.forces * fade * (cam.focus === i ? 1 : cam.focus < 0 ? .7 : .25);
       if (la > .01){ cx.globalCompositeOperation = "source-over"; cx.textAlign = "center";
         cx.font = "500 11px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(243,241,236,${.85*la})`; cx.fillText(fo.name, p[0], p[1] - rad*3.2 - 10);
         cx.font = "400 10px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(${r},${gg},${b},${.85*la})`; cx.fillText(fo.el, p[0], p[1] + rad*3.2 + 18);
@@ -286,6 +348,48 @@ function draw(now){
     cx.fillStyle = `rgba(243,241,236,${.9*a})`; cx.beginPath(); cx.arc(px,py,3.2,0,7); cx.fill();
     cx.font = "500 11px Hanken Grotesk, system-ui"; cx.textAlign = "center"; cx.fillStyle = `rgba(243,241,236,${.7*a})`;
     cx.fillText("YOU", px, py - 14); }
+  if (cam.mac > .01) drawMac(now);
+}
+// the heartbeat: lub-dub, one beat every HEART ms
+const HEART = 1150;
+function heart(now){ const ph = (now % HEART)/HEART; return Math.exp(-Math.pow((ph-.06)/.045, 2)) + .55*Math.exp(-Math.pow((ph-.26)/.05, 2)); }
+// The Mac mini, front three-quarter view, drawn so that its front LED sits exactly where the galaxy's core was.
+// cam.macS scales it around the LED (large = the LED fills the screen), cam.macY moves it down for the story.
+function drawMac(now){
+  const A = Math.min(1, cam.mac), s = cam.macS, w = Math.min(W*.6, 520) * s, h = w*.34, top = w*.17, back = .86;
+  const lx = W/2 + cam.macC*w*.33, ly = H*cam.macY, L = lx - w*.83, T = ly - h*.56, R = L + w, B = T + h, rr = h*.32;
+  cx.save(); cx.globalAlpha = A;
+  // soft shadow on the desk
+  const sh = cx.createRadialGradient(lx - w*.33, B + h*.12, 0, lx - w*.33, B + h*.12, w*.62);
+  sh.addColorStop(0, "rgba(0,0,0,.65)"); sh.addColorStop(1, "rgba(0,0,0,0)");
+  cx.fillStyle = sh; cx.fillRect(L - w*.3, B - h*.2, w*1.6, h*1.1);
+  // top face: a foreshortened square, a little narrower at the back
+  const ins = w*(1-back)/2, c = h*.1;
+  const tg = cx.createLinearGradient(0, T - top, 0, T); tg.addColorStop(0, "#a9acb2"); tg.addColorStop(1, "#dfe0e4");
+  cx.fillStyle = tg; cx.beginPath();
+  cx.moveTo(L + c, T + 1); cx.lineTo(R - c, T + 1); cx.quadraticCurveTo(R, T, R - ins*.25 - c*.3, T - top*.2);
+  cx.lineTo(R - ins - c*.4, T - top + c*.15); cx.quadraticCurveTo(R - ins, T - top, R - ins - c*1.4, T - top);
+  cx.lineTo(L + ins + c*1.4, T - top); cx.quadraticCurveTo(L + ins, T - top, L + ins + c*.4, T - top + c*.15);
+  cx.lineTo(L + ins*.25 + c*.3, T - top*.2); cx.quadraticCurveTo(L, T, L + c, T + 1); cx.fill();
+  cx.fillStyle = "rgba(255,255,255,.22)"; cx.beginPath(); cx.ellipse(L + w/2, T - top*.5, w*.04, top*.11, 0, 0, 7); cx.fill();
+  // front face
+  const fg = cx.createLinearGradient(0, T, 0, B); fg.addColorStop(0, "#d3d5d9"); fg.addColorStop(.5, "#b4b6bb"); fg.addColorStop(1, "#7d8086");
+  cx.fillStyle = fg; cx.beginPath(); cx.roundRect ? cx.roundRect(L, T, w, h, [h*.1, h*.1, rr, rr]) : cx.rect(L, T, w, h); cx.fill();
+  // top edge highlight
+  cx.strokeStyle = "rgba(255,255,255,.75)"; cx.lineWidth = Math.max(1, w*.003); cx.beginPath(); cx.moveTo(L + rr*.5, T + .5); cx.lineTo(R - rr*.5, T + .5); cx.stroke();
+  // ports on the left: two USB-C and the headphone jack
+  cx.fillStyle = "#2b2d31";
+  for (let i=0;i<2;i++){ const px = L + w*(.08 + i*.055), py = ly - h*.06; cx.beginPath();
+    cx.roundRect ? cx.roundRect(px, py, w*.03, h*.11, h*.05) : cx.rect(px, py, w*.03, h*.11); cx.fill(); }
+  cx.beginPath(); cx.arc(L + w*.205, ly - h*.005, h*.045, 0, 7); cx.fill();
+  // the LED: the light that was the centre of the galaxy
+  cx.globalCompositeOperation = "lighter";
+  const on = .75 + .25*Math.sin(now/900) + cam.led*.6*heart(now), lr = Math.max(2, w*.006);
+  const lg = cx.createRadialGradient(lx, ly, 0, lx, ly, lr*14*on);
+  lg.addColorStop(0, `rgba(255,250,235,${.95*on})`); lg.addColorStop(.12, `rgba(255,236,190,${.7*on})`); lg.addColorStop(1, "rgba(240,207,138,0)");
+  cx.fillStyle = lg; cx.beginPath(); cx.arc(lx, ly, lr*14*on, 0, 7); cx.fill();
+  cx.fillStyle = "#fffaf0"; cx.beginPath(); cx.arc(lx, ly, lr, 0, 7); cx.fill();
+  cx.restore();
 }
 function ring(P, rad, style, lw){ cx.strokeStyle = style; cx.lineWidth = lw; cx.beginPath(); let first = true;
   for (let i=0;i<=96;i++){ const a = i/96*6.2832, p = P(Math.cos(a)*rad, 0, Math.sin(a)*rad); if (!p){ first = true; continue; }
@@ -303,6 +407,12 @@ function startMusic(){
   const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = .05; lg.gain.value = 220; lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
   music.gain.linearRampToValueAtTime(.55, AC.currentTime + 6);
 }
+// the heartbeat, heard: a soft low lub-dub under the music
+function thump(gain){ if (!AC || !sound || FAST) return; const t = AC.currentTime;
+  [[0, 1], [.23, .6]].forEach(([d, v]) => { const o = AC.createOscillator(), g = AC.createGain(); o.type = "sine";
+    o.frequency.setValueAtTime(62, t + d); o.frequency.exponentialRampToValueAtTime(38, t + d + .18);
+    g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.32*v*gain, t + d + .015); g.gain.exponentialRampToValueAtTime(.0001, t + d + .3);
+    o.connect(g); g.connect(AC.destination); o.start(t + d); o.stop(t + d + .35); }); }
 function duck(on){ if (!music) return; const t = AC.currentTime; music.gain.cancelScheduledValues(t);
   music.gain.setTargetAtTime(sound ? (on ? .22 : .55) : 0, t, .4); }
 
@@ -360,13 +470,21 @@ function askName(){ return new Promise(res => { show("qName"); setTimeout(() => 
       hint.textContent = "Type a name first, then press the button.";
       hint.style.color = "#ffd28a"; $("name").focus(); return; } $("nameOk").onclick = null; $("name").onkeydown = null; res(n); };
   $("nameOk").onclick = go; $("name").onkeydown = e => { if (e.key === "Enter") go(); }; }); }
+// the setup screen: choices, not a quiz. Unpicked means "later"/"no"/"none"; the tablet cards are one or the other.
+function askSetup(){ return new Promise(res => { show("qSetup"); const picks = $("qSetup").querySelectorAll(".pick");
+  const was = {telegram: answers.telegram === "yes", briefing: answers.briefing === "yes", remarkable: answers.tablet === "remarkable",
+    ipad: answers.tablet === "ipad", import_ai: answers.import_ai === "yes"};
+  picks.forEach(b => { b.setAttribute("aria-pressed", String(!!was[b.dataset.k]));
+    b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true";
+      if (on && b.dataset.group) picks.forEach(x => { if (x.dataset.group === b.dataset.group) x.setAttribute("aria-pressed", "false"); });
+      b.setAttribute("aria-pressed", String(on)); }; });
+  setTimeout(() => picks[0].focus({preventScroll:true}), 500);
+  $("setupOk").onclick = () => { $("setupOk").onclick = null; const on = k => $("qSetup").querySelector(`.pick[data-k=${k}]`).getAttribute("aria-pressed") === "true";
+    res({telegram: on("telegram") ? "yes" : "later", briefing: on("briefing") ? "yes" : "no",
+      tablet: on("remarkable") ? "remarkable" : on("ipad") ? "ipad" : "none", import_ai: on("import_ai") ? "yes" : "no"}); }; }); }
 function askTime(){ return new Promise(res => { show("qTime"); setTimeout(() => $("time").focus(), 400);
   const go = () => { const v = $("time").value.trim().replace(/^(\d):/, "0$1:").replace(/^(\d\d)(\d\d)$/, "$1:$2"); $("time").value = v; if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { $("time").focus(); return; } res(v); };
   $("timeOk").onclick = go; $("time").onkeydown = e => { if (e.key === "Enter") go(); }; }); }
-function askPriority(){ return new Promise(res => { show("qPriority"); setTimeout(() => $("prio").focus(), 400);
-  const go = () => { const v = $("prio").value.replace(/\s+/g, " ").trim(); if (!v) { $("prio").focus(); return; } res(v.slice(0, 140)); };
-  $("prioOk").onclick = go; $("prio").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } }; }); }
-$("prio").oninput = () => { $("prioN").textContent = $("prio").value.length; };
 
 /* ---------- the film ---------- */
 async function film(){
@@ -422,63 +540,97 @@ async function film(){
     await say(lines[i][0], lines[i][1], 900);
   }
   cam.focus = -1;
-  // the cycle closes: water feeds wood; then the fifth element at the centre, the Daemon
+  // the cycle closes: water feeds wood; a light runs along the shared orbit
   beat("cycle");
-  move({dist: 1500, tilt: 1.0}, 3500);
+  move({dist: 1500, tilt: 1.0, flow: 1}, 3500);
   await say("n35", "And water feeds the wood. What one learns, the next builds on. The circle turns again, and each turn, it knows you a little better.", 1200);
-  move({dist: 700, tilt: .8, core: 1}, 3000);
+  move({dist: 700, tilt: .8, core: 1, flow: 0}, 3000);
   await say("n36", "And at the centre, the fifth: the one you named.", 1400);
   beat("rhythm");
-  await move({dist: 1900, tilt: 1.12}, 4000);
-  await say("n19", "Each turns at its own rhythm.", 1400);
-  // beat 6 · the pulse: seasons and modes
+  await move({dist: 1900, tilt: 1.12, flow: .6}, 4000);
+  await say("n19", "Four forces, one orbit. They turn together, as one.", 1400);
+  // beat 6 · the pulse, explained by two analogies: a heartbeat, then the seasons
   beat("pulse");
-  move({labels: 0, dist: 1300, tilt: .9, pulse: 1}, 4000);
+  move({labels: 0, flow: 0, dist: 1300, tilt: .9, pulse: 1}, 4000);
   await wait(1500);
-  await say("n20", "And your universe has a pulse.", 1000);
-  move({season: 3}, 9000, t => t);
-  await say("n21", "Seasons to build. Seasons to rest. It moves with yours.", 2200);
-  // beat 7 · pull back
+  await say("n20", "And your universe has a pulse. Like a heart: a beat to act, a beat to rest.", 1000);
+  move({season: 3}, 13000, t => t);
+  await say("n21", "Like the seasons. Spring, to build. Summer, to launch. Autumn, to repair. Winter, to protect what matters.", 800);
+  await say("n39", "You choose the season. It keeps the rhythm.", 1600);
+  // beat 7 · we leave the universe: the galaxy contracts into one light, the LED of a Mac mini
+  beat("home");
+  move({pulse: 0, season: 0, forces: 0, dist: 9000, tilt: 1.2}, 6000);
+  await say("n37", "Remember the light at its centre?", 400);
+  if (!skipping){ cam.macS = 12; await move({mac: 1, macS: 1, dist: 30000}, 5200, easeInOut); }
+  await say("n38", "It was never far away. It lives here, on your Mac.", 1400);
+  // beat 8 · Maya's day: how it works, concretely (the Daemon tells it)
+  if (!skipping) await maya();
+  // beat 9 · back through the light, into the universe
   beat("begin");
-  move({dist: 3400, tilt: 1.15, pulse: .35, season: 0, forces: .7}, 9000);
-  await wait(2500);
+  hideStory();
+  if (!skipping){ await move({macY: .5, macS: 1, macC: 0, led: 0}, 2000);
+    move({macS: 26, mac: 0, dist: 3400, tilt: 1.15, pulse: .35, forces: .7, core: 1}, 5000, easeInOut); }
+  await wait(2600);
   show("begin");
   await say("n22", "Your universe begins here.", 2600);
   show(null);
   storyOn(false);
-  // beat 8 · the questions, one film moment each
+  // beat 10 · the setup: choices, one screen
   await questions();
   // end
   beat("end");
-  move({dist: 1100, tilt: .85, core: 1, forces: 1, pulse: .6}, 6000);
+  move({dist: 1100, tilt: .85, core: 1, forces: 1, pulse: .6, mac: 0}, 6000);
   await say("n30", "Now... it wakes.", 600, true);
   await handoff();
 }
 
+// Maya, in six moments over the Mac; the LED beats when her Daemon acts, the sky follows the hours.
+const MOMENTS = [
+  {sky: "#f0cf8a", id: "n40", text: "Let me show you what that looks like. This is Maya. She runs a small studio, on her own.",
+   html: `<div class="card who"><div class="avatar">M</div><div><b>Maya</b><span>Runs a small studio, on her own.<br>Clients, quotes, product, invoices.</span></div></div>`},
+  {sky: "#ffb48a", id: "n41", text: "Seven in the morning. Her brief is waiting on her reMarkable. In the margin, she writes: follow up the Dupont quote.",
+   html: `<div class="tablet"><div class="paper"><b>Morning brief · Tuesday</b><i></i><i></i><i class="s"></i><i></i><i class="s"></i><p class="pen">follow up<br>the Dupont quote</p></div></div>`},
+  {sky: "#ffe2a8", id: "n42", text: "Nine. The follow-up is drafted in Telegram. It only goes out after her yes.",
+   html: `<div class="phone"><div class="bar">Telegram</div><div class="bubble"><small>Draft to Mr Dupont</small>Hello, a quick follow-up on the quote I sent last week. Happy to adjust it if needed.</div>
+     <div class="ask later" style="animation-delay:1.2s">Send it?<span class="yes" id="yes">Yes</span></div><div class="sent later" style="animation-delay:3.2s">Sent, after her yes ✓</div></div>`},
+  {sky: "#ffd27a", id: "n43", text: "Two in the afternoon. She asks for a tool to sort her invoices. The Architect builds it. The Reviewer checks it.",
+   html: `<div class="flow"><span class="chip wood">Architect<small>builds</small></span><span class="arrow later" style="animation-delay:1.4s"></span>
+     <span class="chip metal later" style="animation-delay:1.8s">Reviewer<small>checks</small></span><span class="arrow later" style="animation-delay:3.2s"></span>
+     <span class="chip done later" style="animation-delay:3.6s">Invoice sorter<small>ready</small></span></div>`},
+  {sky: "#9b7bff", id: "n44", text: "Ten at night. The evening brief closes her day.",
+   html: `<div class="card brief"><b>Evening brief</b><p class="later" style="animation-delay:.8s"><em>✓</em>Dupont followed up</p>
+     <p class="later" style="animation-delay:1.3s"><em>✓</em>Invoices sorted, by a new tool</p><p class="later" style="animation-delay:1.8s"><em>→</em>Tomorrow, 10:00: client call</p></div>`},
+  {sky: "#3d5bff", id: "n45", text: "Three in the morning. Maya sleeps. The Guardian runs the backup. Her Daemon sorts the day, and keeps what matters.",
+   html: `<div class="night"><div class="moon"></div><p class="later" style="animation-delay:.9s"><em>Guardian</em>backup done</p>
+     <p class="later" style="animation-delay:1.6s"><em>Daemon</em>the day sorted, what matters kept</p><p class="later" style="animation-delay:2.6s">Maya sleeps.</p></div>`}];
+async function maya(){
+  show("story"); $("daysky").classList.add("on");
+  move({macY: .7, macS: .34, macC: 1, led: 1}, 2400);
+  const days = $("day").querySelectorAll("li");
+  for (let i = 0; i < MOMENTS.length && !skipping; i++){ const m = MOMENTS[i];
+    beat("maya-" + i);
+    days.forEach((li, j) => { li.classList.toggle("on", j === i); li.classList.toggle("past", j < i); });
+    $("daysky").style.setProperty("--sky", m.sky);
+    $("moment").innerHTML = m.html;
+    if (i === 2) setTimeout(() => { const y = $("yes"); if (y) y.classList.add("go"); }, 2600*SPEED);
+    await say(m.id, m.text, i === MOMENTS.length - 1 ? 1600 : 900);
+  }
+  beat("maya-out");
+  await say("n46", "That's Maya's day. Now, let's set up yours.", 600);
+}
+function hideStory(){ $("daysky").classList.remove("on"); if (document.body.dataset.screen === "story") show(null); }
+
 async function questions(){
   const need = k => !(k in answers);
-  // questions: the galaxy steps back and dims so the words stay readable
+  // the galaxy steps back and dims so the words stay readable
   move({forces: .3, core: .7, pulse: .2}, 3000);
-  const angle = (tilt, dist) => move({tilt, dist: dist + 900, spin: cam.spin + .35}, 5000);
-  if (["telegram","briefing","tablet","import_ai","first_priority"].some(need)) await say("n23", "Hi. A few quick questions, and I'm all yours.", 900, true);
-  if (need("telegram")){ beat("q-telegram"); angle(.95, 2200);
-    await say("n24", "Want me to reach you on your phone too? On Telegram.", 300, true);
-    await save({telegram: await choose("qTelegram")}); show(null); }
-  if (need("briefing")){ beat("q-briefing"); angle(.7, 1700);
-    await say("n25", "Every morning I can have a one-page brief ready for you. Would you like that?", 300, true);
-    await save({briefing: await choose("qBriefing")}); show(null); }
-  if (answers.briefing === "yes" && need("briefing_time")){ beat("q-time"); angle(.6, 1400);
+  if (["telegram","briefing","tablet","import_ai"].some(need)){ beat("q-setup");
+    move({tilt: .85, dist: 2600, spin: cam.spin + .35}, 5000);
+    await say("n47", "What would you like to set up first? Pick as many as you like. The rest, we can do later.", 300, true);
+    await save(await askSetup()); show(null); }
+  if (answers.briefing === "yes" && need("briefing_time")){ beat("q-time"); move({tilt: .6, dist: 2300, spin: cam.spin + .35}, 5000);
     await say("n26", "What time works?", 200, true);
     await save({briefing_time: await askTime()}); show(null); }
-  if (need("tablet")){ beat("q-tablet"); angle(1.0, 2000);
-    await say("n27", "Do you read on a tablet? A reMarkable, or an iPad?", 300, true);
-    await save({tablet: await choose("qTablet")}); show(null); }
-  if (need("import_ai")){ beat("q-import"); angle(.8, 1600);
-    await say("n28", "Do you already use another AI? I can learn from what it knows about you.", 300, true);
-    await save({import_ai: await choose("qImport")}); show(null); }
-  if (need("first_priority")){ beat("q-priority"); angle(.65, 900);
-    await say("n29", "Last one. What should I take off your plate first?", 300, true);
-    await save({first_priority: await askPriority()}); show(null); }
 }
 
 let statusTimer = null;
@@ -518,7 +670,8 @@ function zoomOut(){ document.body.classList.add("zoomed"); $("back").hidden = fa
   tween(cam, {dist: 3600, tilt: 1.2, forces: 1, labels: 0}, 7000); }
 function zoomBack(){ document.body.classList.remove("zoomed"); $("back").hidden = true; tween(cam, {dist: 1000, tilt: .9}, 3000); }
 function replay(){ skipping = false; skipped = new Promise(r => onSkip = r);
-  Object.assign(cam, {dist: 2600, tilt: 1.05, core: 0, observer: 0, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1});
+  Object.assign(cam, {dist: 2600, tilt: 1.05, core: 0, observer: 0, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, flow: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0});
+  hideStory();
   show(null); film(); }
 
 async function enter(withSound){
@@ -545,7 +698,7 @@ if (APP) document.body.classList.add("app");
 $("mute").onclick = () => { sound = !sound; $("mute").textContent = sound ? "Sound on" : "Sound off"; $("mute").setAttribute("aria-pressed", String(!sound));
   if (voice) voice.muted = !sound; duck(false); };
 $("skip").onclick = () => { skipping = true; $("skip").hidden = true; onSkip(); if (cut) cut();
-  move({dist: 240, core: 1, observer: 0, memory: 0, labels: 0}, 900); };
+  hideStory(); move({dist: 240, core: 1, observer: 0, memory: 0, labels: 0, flow: 0, pulse: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0}, 900); };
 </script>
 </body>
 </html>

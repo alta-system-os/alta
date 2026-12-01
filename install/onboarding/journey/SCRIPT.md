@@ -7,8 +7,8 @@ shows the subtitle alone, timed to the text length, so the page works with no au
 - **Questions**: your Daemon talking to you, warm and conversational: the onboarding questions and what happens next.
 
 Each section has its own voice in `gen-voice.sh` (`NARRATION_VOICE`, `QUESTIONS_VOICE`, with model and settings).
-Narration: ElevenLabs `ZGgk7KqsgEdrlwJ93DA8` (chosen by the owner, 2026-12-01). Questions: not chosen yet, so those
-lines play as subtitles only. Regenerate with `./gen-voice.sh narration|questions [--voice ID] [--only n24,n25]`
+Narration: ElevenLabs `ZGgk7KqsgEdrlwJ93DA8` (chosen by the owner, 2026-12-01). Questions (the Daemon, Maya's story
+included): River `SAz9YHcvj6GT2YYXdXww` (owner, 2026-12-01). Regenerate with `./gen-voice.sh narration|questions [--voice ID] [--only n24,n25]`
 (key read from the macOS Keychain, never printed), then `python3 ../embed.py` so the installer carries the files.
 
 The tables are the source for `gen-voice.sh`: one line per row, `| id | text |`, under its section heading. The
@@ -39,9 +39,12 @@ page's `say()` calls use the same ids and texts; change both together.
 | n18 | Water. The Guardian. It watches over everything. Your secrets stay inside. Nothing goes out without your yes. |
 | n35 | And water feeds the wood. What one learns, the next builds on. The circle turns again, and each turn, it knows you a little better. |
 | n36 | And at the centre, the fifth: the one you named. |
-| n19 | Each turns at its own rhythm. |
-| n20 | And your universe has a pulse. |
-| n21 | Seasons to build. Seasons to rest. It moves with yours. |
+| n19 | Four forces, one orbit. They turn together, as one. |
+| n20 | And your universe has a pulse. Like a heart: a beat to act, a beat to rest. |
+| n21 | Like the seasons. Spring, to build. Summer, to launch. Autumn, to repair. Winter, to protect what matters. |
+| n39 | You choose the season. It keeps the rhythm. |
+| n37 | Remember the light at its centre? |
+| n38 | It was never far away. It lives here, on your Mac. |
 | n22 | Your universe begins here. |
 | n30 | Now... it wakes. |
 
@@ -49,13 +52,15 @@ page's `say()` calls use the same ids and texts; change both together.
 
 | id | text |
 |----|------|
-| n23 | Hi. A few quick questions, and I'm all yours. |
-| n24 | Want me to reach you on your phone too? On Telegram. |
-| n25 | Every morning I can have a one-page brief ready for you. Would you like that? |
+| n40 | Let me show you what that looks like. This is Maya. She runs a small studio, on her own. |
+| n41 | Seven in the morning. Her brief is waiting on her reMarkable. In the margin, she writes: follow up the Dupont quote. |
+| n42 | Nine. The follow-up is drafted in Telegram. It only goes out after her yes. |
+| n43 | Two in the afternoon. She asks for a tool to sort her invoices. The Architect builds it. The Reviewer checks it. |
+| n44 | Ten at night. The evening brief closes her day. |
+| n45 | Three in the morning. Maya sleeps. The Guardian runs the backup. Her Daemon sorts the day, and keeps what matters. |
+| n46 | That's Maya's day. Now, let's set up yours. |
+| n47 | What would you like to set up first? Pick as many as you like. The rest, we can do later. |
 | n26 | What time works? |
-| n27 | Do you read on a tablet? A reMarkable, or an iPad? |
-| n28 | Do you already use another AI? I can learn from what it knows about you. |
-| n29 | Last one. What should I take off your plate first? |
 | n31 | Paste that command in Terminal on your Mac. |
 | n32 | Your Mac builds your universe while you watch. |
 | n33 | Then I'll say hello. On Telegram, or right on your Mac. |
@@ -68,13 +73,15 @@ page's `say()` calls use the same ids and texts; change both together.
 | daemon | n04-n09 | into the core; the observer ("YOU") appears outside |
 | name | n10 | question: name your Daemon |
 | memory | n11-n13 | close on the core; motes drift in, one in three settles in the lasting ring |
-| forces | n34, n14-n18 | four bodies on their orbits; the camera visits Wood, Fire, Metal, Water |
-| cycle | n35-n36 | pull back, the circle closes; then close on the core, the fifth element (Earth): your Daemon |
-| rhythm | n19 | pull back, all four orbit at their own speed |
-| pulse | n20-n21 | rings breathe out of the core; colour moves through the four seasons |
-| begin | n22 | wide pull back, title card |
-| questions | n23-n29 | one screen each: Telegram, brief (+ time), tablet, existing AI, first priority (your Daemon speaks, first person) |
+| forces | n34, n14-n18 | the four guardians on ONE shared orbit, a quarter turn apart; the camera visits Wood, Fire, Metal, Water |
+| cycle | n35-n36 | pull back; a light runs along the orbit, Wood to Fire to Metal to Water and back; then close on the core, the fifth element (Earth): your Daemon |
+| rhythm | n19 | pull back, the four turn together |
+| pulse | n20, n21, n39 | heartbeat: the core beats lub-dub and rings leave it (heard, softly); then the four seasons, named on screen, colour moving through them |
+| home | n37-n38 | we leave the universe: the galaxy contracts into one light, the frame widens, it is the front LED of a Mac mini |
+| maya | n40-n46 | motion design over the Mac (LED beats when her Daemon acts), the sky follows the hours: Maya; 07:00 e-ink brief, margin note; 09:00 Telegram draft, sent after her yes; 14:00 Architect builds, Reviewer checks; 22:00 evening brief; 03:00 backup, memory sorted, Maya sleeps |
+| begin | n22 | back through the LED into the galaxy, title card |
+| setup | n47, n26 | one screen of choices, not a quiz: Telegram, morning brief, reMarkable or iPad, bring my other AI (any, or none); the time only if the brief is picked. First priority is asked by the Daemon in its first chat |
 | end | n30 | narrator: "it wakes" |
 | next | n31-n33 | web: install command + Copy, then 1 run it, 2 your Mac builds, 3 hello (app: 2-3, live install status); then Zoom out / Replay / Change my answers |
 
-Length: 36 lines; narration 850 characters, questions 506 characters (ElevenLabs bills per character).
+Length: 41 lines; narration 1709 characters, questions 844 characters (ElevenLabs bills per character).

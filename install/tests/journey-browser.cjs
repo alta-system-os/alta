@@ -13,7 +13,7 @@ const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/M
 const OUT = path.join(ROOT, '.preview');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ANSWERS = {daemon_name: 'Nova', telegram: 'yes', briefing: 'yes', briefing_time: '06:45', tablet: 'remarkable',
-  import_ai: 'yes', first_priority: 'I run a small studio. Take my inbox off my plate.'};
+  import_ai: 'yes'};
 
 async function chrome(){
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'journey-chrome-'));
@@ -74,19 +74,18 @@ async function play(p, a, shots, prefix = ''){
     const on = await p.ev('(document.querySelector(".layer.on") || {}).id || ""');
     if (!on || seen.has(on)) { if (on === 'handoff') break; continue; }
     seen.add(on); await sleep(500);
-    const label = {qName: 'name-q', qTelegram: 'q-telegram', qBriefing: 'q-brief', qTime: 'q-time', qTablet: 'q-tablet',
-      qImport: 'q-import-ai', qPriority: 'q-priority', handoff: 'handoff', begin: 'begin-title'}[on] || on;
+    const label = {qName: 'name-q', qSetup: 'q-setup', qTime: 'q-time', handoff: 'handoff', begin: 'begin-title'}[on] || on;
     if (shots && on !== 'begin') shots.push(await p.shot(prefix + label));
-    const click = v => p.ev(`document.querySelector("#${on} .choice[data-v='${v}']").click()`);
+    const pick = k => p.ev(`document.querySelector("#qSetup .pick[data-k='${k}']").click()`);
     const type = (sel, v) => p.ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.value = ${JSON.stringify(v)};
       e.dispatchEvent(new Event("input")); return true; })()`);
     if (on === 'qName'){ asked.push('daemon_name'); await type('#name', a.daemon_name); await p.ev('document.getElementById("nameOk").click()'); }
-    else if (on === 'qTelegram'){ asked.push('telegram'); await click(a.telegram); }
-    else if (on === 'qBriefing'){ asked.push('briefing'); await click(a.briefing); }
+    else if (on === 'qSetup'){ asked.push('telegram', 'briefing', 'tablet', 'import_ai');
+      if (a.telegram === 'yes') await pick('telegram'); if (a.briefing === 'yes') await pick('briefing');
+      if (a.tablet !== 'none') await pick(a.tablet); if (a.import_ai === 'yes') await pick('import_ai');
+      if (shots) shots.push(await p.shot(prefix + 'q-setup-picked'));
+      await p.ev('document.getElementById("setupOk").click()'); }
     else if (on === 'qTime'){ asked.push('briefing_time'); await type('#time', a.briefing_time); await p.ev('document.getElementById("timeOk").click()'); }
-    else if (on === 'qTablet'){ asked.push('tablet'); await click(a.tablet); }
-    else if (on === 'qImport'){ asked.push('import_ai'); await click(a.import_ai); }
-    else if (on === 'qPriority'){ asked.push('first_priority'); await type('#prio', a.first_priority); await p.ev('document.getElementById("prioOk").click()'); }
     else if (on === 'handoff') break;
   }
   if (!/^(handoff|next)$/.test(await p.ev('document.body.dataset.beat'))) throw Error('film did not reach the end');
@@ -108,11 +107,11 @@ async function play(p, a, shots, prefix = ''){
     if (!m) throw Error('install command: ' + cmd);
     const got = JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8'));
     if (JSON.stringify(got) !== JSON.stringify(ANSWERS)) throw Error('command answers differ: ' + JSON.stringify(got));
-    if (asked.length !== 7) throw Error('web mode asked ' + asked);
+    if (asked.length !== 6) throw Error('web mode asked ' + asked);
     if (await w.ev('document.getElementById("cmdBox").hidden')) throw Error('Copy box hidden');
     await w.size(390, 844); await sleep(300); shots.push(await w.shot('end-mobile'));
     if (await w.ev('document.documentElement.scrollWidth > innerWidth')) throw Error('mobile overflow');
-    console.log(`PASS web: ${shots.length} beats/questions captured, install command carries exactly the 7 answers, Copy shown, mobile fits`);
+    console.log(`PASS web: ${shots.length} beats/questions captured, install command carries exactly the 6 answers, Copy shown, mobile fits`);
 
     // ---- 2. app mode through the real server
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'journey-app-'));
@@ -137,7 +136,7 @@ async function play(p, a, shots, prefix = ''){
     if ((fs.statSync(path.join(tmp, 'onboarding.json')).mode & 0o777) !== 0o600) throw Error('answers not 0600');
     if (!/is waking up/.test(await a.ev('document.getElementById("handoffTitle").textContent'))) throw Error('app handoff');
     if (await a.ev('getComputedStyle(document.getElementById("cmdBox")).display') !== 'none') throw Error('install command shown in the app');
-    console.log(`PASS app: real server, 6 answers POSTed one by one and saved 0600, no time question when the brief is declined`);
+    console.log(`PASS app: real server, the name and the setup choices POSTed and saved 0600, no time question when the brief is declined`);
     server.proc.kill();
 
     // ---- 3. app mode with answers already given on the website (install.sh --answers): no question again
@@ -157,13 +156,12 @@ async function play(p, a, shots, prefix = ''){
       if (!(await r.ev('document.getElementById("skip").hidden'))) throw Error('Skip still shown on a question');
       shots.push(await r.shot('skip-to-questions'));
       await r.click('#name'); await r.type('Orion'); await r.click('#nameOk');
-      const plan = [['qTelegram', '#qTelegram .choice[data-v=later]'], ['qBriefing', '#qBriefing .choice[data-v=no]'], ['qTablet', '#qTablet .choice[data-v=none]'],
-        ['qImport', '#qImport .choice[data-v=no]'], ['qPriority', null]];
+      const plan = [['qSetup', '#setupOk']];
       for (const [layer, sel] of plan){ const t1 = Date.now();
         while (await r.ev('(document.querySelector(".layer.on")||{}).id') !== layer){
           if (await r.ev('document.body.dataset.beat') === 'memory' || Date.now() - t1 > 8000) throw Error('after Skip, expected ' + layer + ' got ' + await r.ev('document.body.dataset.beat')); await sleep(50); }
         await sleep(300);
-        if (sel) await r.click(sel); else { await r.click('#prio'); await r.type('Sort my inbox'); await r.click('#prioOk'); } }
+        await r.click(sel); }
       // the end: command + Copy clickable at once, then what happens next, then Zoom out / Replay
       const t2 = Date.now(); while (await r.ev('(document.querySelector(".layer.on")||{}).id') !== 'handoff'){ if (Date.now() - t2 > 8000) throw Error('no handoff'); await sleep(50); }
       await sleep(400); await r.click('#copy');
