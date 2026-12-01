@@ -15,7 +15,9 @@ from urllib.parse import urlsplit, parse_qs
 
 CHOICES = {'telegram': ('yes', 'later'), 'briefing': ('yes', 'no'),
            'tablet': ('remarkable', 'ipad', 'none'), 'import_ai': ('yes', 'no')}
-TEXT = {'daemon_name': 64, 'briefing_time': 5, 'briefing_topics': 1000, 'first_priority': 2000}
+# Same keys and limits as the journey page (install/onboarding/journey/index.html) and install.sh --answers.
+TEXT = {'daemon_name': 24, 'briefing_time': 5, 'briefing_topics': 1000, 'first_priority': 140}
+VOICE = re.compile(r'/voice/(n\d{2})\.mp3')
 
 
 def validate(data):
@@ -63,8 +65,11 @@ def workflows(data):
 
 
 def static_page(path):
-    # Same source as alta-map build; these defaults work before there is a system to count.
-    return (Path(path).read_text().replace('__OWNER_JSON__', '"there"')
+    # The journey page runs on the website too; served here it switches to app mode (saves to /api/answers).
+    # Same placeholders as the alta-map build; these defaults work before there is a system to count.
+    return (Path(path).read_text()
+            .replace('<meta name="alta-mode" content="web">', '<meta name="alta-mode" content="app">')
+            .replace('__OWNER_JSON__', '"there"')
             .replace('__BRAIN_JSON__', '"your Daemon"').replace('__PERIODS__', '[300,900,86400]')
             .replace('__STATS__', '{"modules":0,"running":0,"building":0,"pulsars":3,"pulsarsAlert":0,"ships":4}'))
 
@@ -75,6 +80,7 @@ def serve(args):
     used = False
     last_activity = time.monotonic()
     answers_path = Path(args.answers).expanduser()
+    voice_dir = Path(args.page).resolve().parent / 'voice'
     # Hash the exact inline script. No remote assets, eval, frames, forms or plugins.
     script = re.search(rb'<script>(.*?)</script>', page, re.S).group(1)
     import base64
@@ -97,7 +103,7 @@ def serve(args):
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'sha256-" + digest + "'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'sha256-" + digest + "'; style-src 'unsafe-inline'; connect-src 'self'; media-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -130,6 +136,12 @@ def serve(args):
                     self.reply(200, json.dumps(read_answers(answers_path)).encode())
                 except (ValueError, OSError):
                     self.reply(409, b'{"error":"Saved answers need attention in chat."}')
+            elif VOICE.fullmatch(url.path):
+                # Narration only: fixed names, one directory, no traversal. Missing files: the page shows subtitles.
+                try:
+                    self.reply(200, (voice_dir / (VOICE.fullmatch(url.path).group(1) + '.mp3')).read_bytes(), 'audio/mpeg')
+                except OSError:
+                    self.reply(404)
             elif url.path == '/api/status':
                 try:
                     status = Path(args.status).read_text()[:250] if args.status else 'Installing your system'

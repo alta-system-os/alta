@@ -7,7 +7,7 @@ working Python/CLT, the stdlib server cannot start earlier; it never triggers th
 
 ## Reuse and boundaries
 
-Reuse `views/galaxy/site/welcome.html`, Python's `http.server`, and upstream Electron's prebuilt macOS runtime; no
+Serve the journey film `install/onboarding/journey/index.html` (the same page as os.altasystem.ai/journey/), Python's `http.server`, and upstream Electron's prebuilt macOS runtime; no
 web framework, npm install, hosted service, DMG, or Apple Developer account. The shell is deliberately thin so the
 same page works in a browser. Source assets are embedded in `install.sh`, avoiding private GitHub access or a full
 Engine clone before onboarding. After editing an asset, run:
@@ -26,7 +26,9 @@ does not change the approved Engine pin.
 - Bind only `127.0.0.1`, port 0 (OS assigns a free port).
 - A random one-use `/?token=...` URL establishes an HttpOnly, SameSite=Strict session and redirects to a clean URL.
   All routes require authentication and an exact Host. POST also requires the exact Origin and JSON content type.
-- `/welcome.html` serves only the in-repo page; `/api/status` returns the installer's latest step.
+- `/welcome.html` serves only the journey page, switched to app mode (`<meta name="alta-mode" content="app">`);
+  `/voice/nNN.mp3` serves narration from `journey/voice/` (fixed names, 404 when absent: the page then shows timed
+  subtitles); `/api/status` returns the installer's latest step.
 - `GET /api/answers` resumes saved choices; `POST /api/answers` validates a bounded allowlist and atomically merges
   answers into `~/.config/alta/onboarding.json`, mode 0600. Request bodies and token URLs are never logged.
 - The browser cannot serve files, run commands, or accept credentials. Free text is for preferences only; the
@@ -35,7 +37,22 @@ does not change the approved Engine pin.
   status polling does not reset the idle timer. Already loaded pages explain how to continue in chat.
 
 Known keys: `daemon_name`, `telegram` (yes/later), `briefing` (yes/no), `briefing_time` (HH:MM), `briefing_topics`,
-`tablet` (remarkable/ipad/none), `import_ai` (yes/no), `first_priority`. No default Daemon name. No stored secrets.
+`tablet` (remarkable/ipad/none), `import_ai` (yes/no), `first_priority` (max 140; `daemon_name` max 24). No default Daemon name. No stored secrets.
+
+## Website mode and `--answers`
+
+On the website the journey ends with `curl -fsSL https://os.altasystem.ai/install | bash -s -- --answers <b64url>`
+(base64url JSON of the answers, built in the page). `install.sh` also reads `ALTA_ANSWERS`. It validates the same
+keys and limits as `server.py` (inline, needs a real Python 3; on a virgin Mac it retries after Homebrew), rejects
+anything else with a warning and continues, and merges into `~/.config/alta/onboarding.json` (0600). The app journey
+then skips the answered questions (`GET /api/answers`), the Telegram step honours `later`, the workflows are selected
+without the app, and BOOTSTRAP.md never re-asks. Tests: `bash install/tests/answers.sh`.
+
+## Narration
+
+Lines and beats: `journey/SCRIPT.md`. Audio: `journey/gen-voice.sh <voice_id>` (ElevenLabs, key from Keychain),
+then `python3 install/onboarding/embed.py`. No voice is approved yet, so `journey/voice/` is empty and the film
+runs on subtitles.
 
 Before `alta-bootstrap plan`, `welcome_selection` snapshots the selected briefing/tablet workflows and merges them
 with `ALTA_WITH`, without duplicates. Apply and check reuse that exact selection. `alta-bootstrap --answers` was

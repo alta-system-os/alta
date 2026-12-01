@@ -9,11 +9,15 @@
 <style>
 :root{--ink:#f3f1ec;--soft:#d9d6cf;--dim:#8d8a84;--gold:#f0cf8a;--line:#ffffff1a}
 *{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
 html,body{height:100%;background:#000;color:var(--ink);overflow:hidden;-webkit-font-smoothing:antialiased;
   font:300 16px/1.5 "Hanken Grotesk","SF Pro Display",-apple-system,system-ui,sans-serif}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .layer{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
   padding:0 24px;pointer-events:none;transition:opacity 1.6s cubic-bezier(.2,.7,.2,1)}
+.layer{isolation:isolate}
+.q::before,#handoff::before,#begin::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(ellipse 46% 40% at 50% 50%,#000000c4,#00000080 55%,#0000 80%)}
 .layer.off{opacity:0;visibility:hidden;transition:opacity 1.2s,visibility 0s 1.2s}.layer.on{pointer-events:auto}
 .brand{position:fixed;top:28px;left:32px;font-weight:500;letter-spacing:.02em;font-size:17px;z-index:5;display:flex;gap:10px;align-items:center;transition:opacity 1.2s}
 .brand i{width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 12px var(--gold)}
@@ -39,7 +43,7 @@ h2{font-weight:300;font-size:clamp(28px,4.2vw,54px);line-height:1.08;letter-spac
 .q input{all:unset;width:min(80vw,520px);text-align:center;font-size:clamp(30px,4.5vw,56px);font-weight:300;letter-spacing:-.02em;
   border-bottom:1px solid #ffffff30;padding:6px 0 12px;caret-color:var(--gold)}
 .q input::placeholder{color:#ffffff26}
-.q input[type=time]{width:min(60vw,260px);color-scheme:dark}
+.q input.time{width:min(60vw,240px);font-variant-numeric:tabular-nums}
 .q textarea{all:unset;width:min(86vw,640px);min-height:3.2em;text-align:center;font-size:clamp(20px,2.6vw,30px);font-weight:300;line-height:1.35;
   border-bottom:1px solid #ffffff30;padding:6px 0 12px;caret-color:var(--gold);white-space:pre-wrap;overflow-wrap:anywhere}
 .q .row{margin-top:34px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
@@ -98,7 +102,7 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
 
 <section class="layer off q" id="qTime">
   <label for="time">Ready at</label>
-  <input id="time" type="time" value="07:00" step="300">
+  <input id="time" class="time" value="07:00" maxlength="5" inputmode="numeric" autocomplete="off" placeholder="07:00">
   <div class="row"><button class="choice primary" id="timeOk">This time</button></div>
 </section>
 
@@ -233,7 +237,8 @@ function draw(now){
       cx.beginPath(); cx.arc(p[0], p[1], s, 0, 7); cx.fill(); } }
   // the core: the Daemon's light
   const pc = P(0,0,0) || [ox, oy, f/cam.dist], k0 = pc[2], beat = cam.pulse > .01 ? Math.pow(Math.max(0, Math.sin(now/520)), 12)*.18*cam.pulse : 0;
-  const glow = ((180 + cam.core*520) * k0 + 8 + cam.core*40) * (1 + Math.sin(now/900)*.04*cam.core + beat);
+  // capped so close-ups keep the stars, the memories and the forces visible
+  const glow = Math.min(Math.min(W,H)*.42, (180 + cam.core*520) * k0 + 8 + cam.core*40) * (1 + Math.sin(now/900)*.04*cam.core + beat);
   const cc = [mix(255, sc[0], tint*.8), mix(244, sc[1], tint*.8), mix(214, sc[2], tint*.8)];
   const g = cx.createRadialGradient(pc[0], pc[1], 0, pc[0], pc[1], glow);
   g.addColorStop(0, `rgba(${cc[0]|0},${cc[1]|0},${cc[2]|0},${.55+cam.core*.45})`); g.addColorStop(.18, `rgba(240,207,138,${.25+cam.core*.35})`);
@@ -243,7 +248,7 @@ function draw(now){
   if (cam.forces > .01){ FORCES.forEach((fo, i) => { const [r,gg,b] = fo.rgb, lit = cam.focus < 0 || cam.focus === i ? 1 : .45;
       ring(P, fo.r, `rgba(${r},${gg},${b},${.16*cam.forces*lit})`, 1);
       const p = P(...forcePos(fo, now)); if (!p) return;
-      const rad = Math.max(3, p[2]*34) * (1 + (cam.focus === i ? .25 : 0));
+      const rad = Math.min(15, Math.max(3, p[2]*34)) * (1 + (cam.focus === i ? .3 : 0));
       const gr = cx.createRadialGradient(p[0], p[1], 0, p[0], p[1], rad*3.2);
       gr.addColorStop(0, `rgba(255,255,255,${.95*cam.forces*lit})`); gr.addColorStop(.22, `rgba(${r},${gg},${b},${.8*cam.forces*lit})`);
       gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
@@ -284,8 +289,10 @@ const subEl = document.getElementById("sub");
 // say(): one narrator line with its film subtitle. Story lines are skippable; question lines (always=true) are not.
 function say(file, text, hold = 900, always = false){
   if (skipping && !always) return Promise.resolve();
-  return new Promise(res => {
+  return new Promise(async res => {
     subEl.textContent = text; subEl.classList.add("show");
+    // previews/tests (?fast): pause on the first line of each story beat so a screenshot can be taken
+    if (FAST && shotBeat && typeof window.__shot === "function"){ const n = shotBeat; shotBeat = null; await window.__shot(n); }
     let ended = false;
     const done = () => { if (ended) return; ended = true; cut = null; duck(false); subEl.classList.remove("show"); setTimeout(res, hold*SPEED); };
     cut = () => { if (voice) voice.pause(); done(); };
@@ -300,7 +307,8 @@ const move = (to, ms, ease) => { const p = tween(cam, to, skipping ? 900 : ms, e
 const $ = id => document.getElementById(id);
 function show(id){ document.querySelectorAll(".layer").forEach(l => { const on = l.id === id; l.classList.toggle("off", !on); l.classList.toggle("on", on); });
   if (id) document.body.dataset.screen = id; }
-function beat(name){ document.body.dataset.beat = name; }
+let shotBeat = null;
+function beat(name){ document.body.dataset.beat = name; if (!name.startsWith("q-")) shotBeat = name; }
 const esc = s => s.replace(/[<>&"]/g, "");
 
 /* ---------- answers: app saves to the local server after each one; web builds the install command ---------- */
@@ -324,7 +332,7 @@ function askName(){ return new Promise(res => { show("qName"); setTimeout(() => 
     if (!n || /^alta[iï]s$/i.test(n)) { $("name").focus(); return; } $("nameOk").onclick = null; $("name").onkeydown = null; res(n); };
   $("nameOk").onclick = go; $("name").onkeydown = e => { if (e.key === "Enter") go(); }; }); }
 function askTime(){ return new Promise(res => { show("qTime"); setTimeout(() => $("time").focus(), 400);
-  const go = () => { const v = $("time").value; if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { $("time").focus(); return; } res(v); };
+  const go = () => { const v = $("time").value.trim().replace(/^(\d):/, "0$1:").replace(/^(\d\d)(\d\d)$/, "$1:$2"); $("time").value = v; if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { $("time").focus(); return; } res(v); };
   $("timeOk").onclick = go; $("time").onkeydown = e => { if (e.key === "Enter") go(); }; }); }
 function askPriority(){ return new Promise(res => { show("qPriority"); setTimeout(() => $("prio").focus(), 400);
   const go = () => { const v = $("prio").value.replace(/\s+/g, " ").trim(); if (!v) { $("prio").focus(); return; } res(v.slice(0, 140)); };
@@ -410,7 +418,9 @@ async function film(){
 
 async function questions(){
   const need = k => !(k in answers);
-  const angle = (tilt, dist) => move({tilt, dist, spin: cam.spin + .35}, 5000);
+  // questions: the galaxy steps back and dims so the words stay readable
+  move({forces: .3, core: .7, pulse: .2}, 3000);
+  const angle = (tilt, dist) => move({tilt, dist: dist + 900, spin: cam.spin + .35}, 5000);
   if (["telegram","briefing","tablet","import_ai","first_priority"].some(need)) await say("n23", "A few questions. Then it is yours.", 900, true);
   if (need("telegram")){ beat("q-telegram"); angle(.95, 2200);
     await say("n24", "Should it reach you on your phone? Through Telegram.", 300, true);

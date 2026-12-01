@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 import sys
 ROOT = Path(__file__).resolve().parents[2]
-FILES = ['install/onboarding/server.py', 'install/onboarding/BOOTSTRAP.md', 'views/galaxy/site/welcome.html',
+FILES = ['install/onboarding/server.py', 'install/onboarding/BOOTSTRAP.md', 'install/onboarding/journey/index.html',
          'apps/onboarding/main.cjs', 'apps/onboarding/package.json',
          'apps/onboarding/launch.sh', 'apps/onboarding/icon.png']
+# Narration, when generated (journey/gen-voice.sh). Without it the journey shows timed subtitles.
+FILES += sorted(str(v.relative_to(ROOT)) for v in (ROOT / 'install/onboarding/journey/voice').glob('n[0-9][0-9].mp3'))
 data = {p: base64.b64encode((ROOT / p).read_bytes()).decode() for p in FILES}
 payload = base64.b64encode(gzip.compress(json.dumps(data, sort_keys=True).encode(), mtime=0)).decode()
 installer = ROOT / 'install.sh'

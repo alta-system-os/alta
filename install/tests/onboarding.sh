@@ -9,7 +9,10 @@ root=pathlib.Path.cwd()
 spec=importlib.util.spec_from_file_location('welcome',root/'install/onboarding/server.py'); m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 with tempfile.TemporaryDirectory() as tmp:
  t=pathlib.Path(tmp); answers=t/'config/onboarding.json';ready=t/'ready.json'
- proc=subprocess.Popen(['python3',str(root/'install/onboarding/server.py'),'--page',str(root/'views/galaxy/site/welcome.html'),'--ready',str(ready),'--answers',str(answers),'--idle-timeout','3'])
+ # The journey page plus a fixture voice directory (real narration is optional and may be absent).
+ (t/'journey/voice').mkdir(parents=True); page_src=t/'journey/index.html'
+ page_src.write_bytes((root/'install/onboarding/journey/index.html').read_bytes()); (t/'journey/voice/n01.mp3').write_bytes(b'ID3fixture')
+ proc=subprocess.Popen(['python3',str(root/'install/onboarding/server.py'),'--page',str(page_src),'--ready',str(ready),'--answers',str(answers),'--idle-timeout','3'])
  try:
   for _ in range(100):
    if ready.exists():break
@@ -27,12 +30,19 @@ with tempfile.TemporaryDirectory() as tmp:
    except urllib.error.HTTPError as e:return e.code,e.read(),e.headers
   assert req('/welcome.html',auth=False)[0]==403
   page=op.open(url).read();assert b'__OWNER_JSON__' not in page and b'fonts.googleapis' not in page
+  assert b'<meta name="alta-mode" content="app">' in page and b'content="web"' not in page, 'served page must run in app mode'
+  st,body,hd=req('/voice/n01.mp3');assert st==200 and body==b'ID3fixture' and hd['Content-Type']=='audio/mpeg'
+  assert "media-src 'self'" in hd['Content-Security-Policy']
+  assert req('/voice/n02.mp3')[0]==404, 'missing narration is a 404 (page falls back to subtitles)'
+  for bad in ('/voice/../index.html','/voice/x.mp3','/voice/n001.mp3','/voice/n01.mp3x','/journey/index.html'):
+   assert req(bad)[0]==404,bad
+  assert req('/voice/n01.mp3',auth=False)[0]==403
   assert req(url[len(origin):],auth=False)[0]==403, 'one-use token replay'
   assert req('/api/answers',{'daemon_name':'Nova'},auth=False)[0]==403
   assert req('/api/answers',{'daemon_name':'Nova'},origin_header=False)[0]==403
   assert req('/api/answers',{'daemon_name':'Nova'},extra={'Origin':'https://evil.test'})[0]==403
   assert req('/api/answers',extra={'Host':'evil.test'})[0]==403
-  for data in [{'token':'secret'},{'tablet':'shell'},{'daemon_name':'Altaïs'},{'daemon_name':''},{'briefing_time':'99:99'},{'first_priority':'x'*2001},{'briefing':True}]:
+  for data in [{'token':'secret'},{'tablet':'shell'},{'daemon_name':'Altaïs'},{'daemon_name':''},{'briefing_time':'99:99'},{'first_priority':'x'*141},{'daemon_name':'x'*25},{'briefing':True}]:
    assert req('/api/answers',data)[0]==400,data
   assert not answers.exists()
   assert req('/api/answers',{'daemon_name':'Nova','telegram':'later'})[0]==200
