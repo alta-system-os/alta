@@ -1,0 +1,153 @@
+# module.toml : workflow briefing of alta-system/workflows (morning and bedtime A5 briefs, morning podcast).
+# A workflow (R-058, thin owner core contract section 6 row 2a/2c): Alta glue that composes Engine pieces (alta-hook),
+# the remarkable package, the ipad workflow and optional tools; it ships with the alta-system/workflows tag.
+# Generic parts only: collect, compose, A5 render and delivery, annotation watch, morning podcast, the generic skills.
+# Every owner-specific part is a hook point or a param below, filled by the owner in overlays/briefing/hooks.toml of
+# their core repo ($ALTA_OS_REPO), with the filler commands in overlays/briefing/hooks/<cmd>, and run through
+# `alta-hook run briefing <point> [args...]`. The owner's skill text (layout, language, channel) is
+# overlays/briefing/<skill>.md of the core repo. A missing, failing, slow or out-of-contract hook never fails a run.
+# Morning podcast: one workflow with the brief (it reads the morning brief's items and shares params); not a separate id.
+
+schema = 1
+id = "briefing"                           # = folder briefing/ of alta-system/workflows = MANIFEST module id
+kind = "workflow"                         # was the package alta-system/packages/briefing v0.1.1 (archived 2026-11-28)
+version = "0.2.0"                         # ships with the alta-system/workflows tag
+engine = ">=0.1, <0.2"
+description = "Morning and bedtime A5 briefs and the morning podcast: collect inputs, render to PDF with headless Chrome, deliver to the tablet, watch for annotations."
+
+[files]
+collect_morning = "briefing-collect.sh"   # ~/.local/bin/briefing-collect.sh [--dry-run [--offline]]
+collect_bedtime = "bedtime-collect.sh"    # ~/.local/bin/bedtime-collect.sh [--dry-run [--offline]]
+render = "briefing-render.sh"             # ~/.local/bin/briefing-render.sh [--no-upload] <body.html> <title> [folder]
+annotation_watch = "briefing-annot-watch.sh"
+news = "ai-news.py"
+selftest = "briefing-selftest.sh"         # temp HOME, fake owner hooks; never linked, run by path
+compose = "brief-compose.py"              # /usr/bin/python3 -I <workflow>/brief-compose.py compose|shadow-diff|contract|check; run by path, never linked
+compose_config = "briefs.default.toml"     # owner overlay: overlays/briefing/briefs.toml of the core repo
+podcast = "podcast-episode.py"            # ~/.local/bin/podcast-episode.py (morning podcast episodes, Telegram buttons)
+
+[packages]                                # pinned in the owner's alta.lock, installed before this workflow
+remarkable = { version = ">=0.2, <0.3", via = "~/.local/bin/rm-pull-annotations.py, rm-deliver (default delivery target)" }
+
+[workflows]                               # installed before this one
+sunrise = { version = ">=0.1, <0.2", via = "~/.local/bin/sunrise.py (bedtime brief: location and sunrise)" }
+
+[install]
+script = "scripts/install.sh"             # idempotent: links the commands, the owner's hook fillers, copies the skills
+check = "scripts/check.sh"                # read-only, offline
+selftest = "tests/selftest.sh"            # temp HOME, fake owner, no network
+skills = ["morning-briefing", "bedtime-briefing"]
+
+[requires]
+devices = [
+  { name = "remarkable", how = "paired rmapi (package remarkable); or param delivery_target = ipad (workflow ipad)" },
+]
+accounts = [
+  { name = "google-calendar", how = "claude connector" },
+  { name = "gmail", how = "claude connector" },
+]
+bins = [
+  { name = "rmapi", how = "~/.local/bin/rmapi, paired (package remarkable README)" },
+  { name = "claude", how = "Claude Code CLI with the calendar and mail connectors" },
+  { name = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", how = "Google Chrome (headless PDF render)" },
+]
+engine = ["alta-hook"]
+
+# Optional: used when installed, a missing one leaves its section out (hooks.log line). Never installed by this workflow.
+[optional.packages]                       # alta-system/packages/<id>
+health-watch = { bin = "health-receiver.py" }
+plaud-pull = { bin = "plaud" }
+[optional.workflows]                      # folders of this repo
+people-digest = { bin = "people-digest.py" }
+
+# Owner values the tool reads with `alta-hook param briefing <name>`: the owner's registry [params] first, then the
+# machine config key `from_system` (~/.config/alta/system.toml), then `default`.
+[params.timezone]
+from_system = "timezone"
+default = ""                              # empty: the machine's local time
+pattern = '^$|^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$'
+[params.language]
+from_system = "language"
+default = "English"
+pattern = '^[A-Za-z][A-Za-z -]{1,30}$'
+[params.journal_folder]
+default = "/Alta"
+pattern = '^/[^\n"]{0,80}$'
+[params.syncthing_folders]
+default = ""                              # space-separated Syncthing folder ids shown in Systems; empty: no sync lines
+pattern = '^[a-z0-9 -]*$'
+[params.delivery_target]
+default = "remarkable"                    # deliver backend (DELIVER.md, ipad package): remarkable | ipad. The skills do not read it yet:
+pattern = '^[a-z0-9][a-z0-9-]{0,40}$'     # briefing-render.sh takes it as env BRIEFING_DELIVERY_TARGET (unset = remarkable)
+[params.score_log]
+default = ""                              # CSV of daily self-scores ("<YYYY-MM-DD>,..."); empty: the annotation watch never asks
+pattern = '^[A-Za-z0-9_./~ -]*$'
+[params.weather_lang]
+default = "en"                            # wttr.in language code of the weather line
+pattern = '^[a-z]{2}(-[a-z]{2})?$'
+[params.podcast_listener]
+default = "owner"                         # podcast-episode.py default listener id (env MP_LISTENER wins)
+pattern = '^[a-z0-9][a-z0-9_-]{0,30}$'
+[params.tts_respell]
+default = ""                              # space-separated word=spoken pairs applied to the podcast TTS text
+pattern = '^([^\s=]+=[^\s=]+( [^\s=]+=[^\s=]+)*)?$'
+[params.git_repos]
+default = "~/.openclaw/workspace"         # space-separated repos whose commits of the day the bedtime brief lists
+pattern = '^[A-Za-z0-9_./~ -]*$'
+
+# Values the caller passes to `alta-hook run briefing <point> ...`, positional, in the order of each point's args.
+[placeholders]
+kind = { pattern = '^(morning|bedtime)$' }
+date = { pattern = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', default = "today" }
+fields = { pattern = '^[a-z_]+=[^\n]{0,500}$', variadic = true }
+
+# ---- hook points (plan section 4). Bump `contract` on any breaking change of args or output.
+[hooks.title]
+kind = "value"
+contract = 1
+args = ["{kind}", "{date}"]
+pattern = '^[^/\n]{1,80}$'
+default = "{owner_display} {kind} {date}"
+timeout_s = 10
+doc = "Journal document title for the day's brief; used by both skills and by the annotation pull."
+
+[hooks.evening-trend]
+kind = "section"
+contract = 1
+args = ["{date}"]
+heading = "Evening check, last 7 days"
+max_lines = 15
+timeout_s = 20
+doc = "Bedtime collect: the owner's evening self-scores over the last 7 days."
+
+[hooks.evening-log]
+kind = "record"
+contract = 1
+args = ["{date}", "{fields}"]
+timeout_s = 20
+doc = "Bedtime skill, after reading the annotated Check du soir: key=value fields (day passion energy mood pain stress nutrition routine source note)."
+
+[hooks.passion-status]
+kind = "section"
+contract = 1
+args = ["{date}"]
+heading = "Passion check, last 7 days"
+max_lines = 6
+timeout_s = 20
+doc = "Morning collect: the owner's 7-day passion status; a line ALERT asks the skill for its meeting action."
+
+[hooks.passion-log]
+kind = "record"
+contract = 1
+args = ["{date}", "{fields}"]
+timeout_s = 20
+doc = "Morning skill (Check #1) and bedtime skill: key=value fields (day passion source note), or alert=done after the alert meeting. Prints OK, then the STATUS line, and ALERT when the meeting is due."
+
+[hooks.evening-routine]
+kind = "section"
+contract = 1
+args = []
+heading = "Evening shutdown sequence"
+max_lines = 15
+timeout_s = 10
+doc = "Bedtime collect: the steps of the owner's evening routine, one per line, printed as tick boxes in the Check du soir."

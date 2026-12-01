@@ -1,0 +1,10 @@
+{
+  "_comment": "Copy to ~/.config/remarkable/config.json, adjust, then chmod 600. Only folders listed in `folders` can receive a document; each must already exist on the tablet (rm-send.py never creates one). Paths are absolute reMarkable cloud paths. `default` is the alias rm-send.py uses without --to and the folder rm-redraw.py uploads to without --dest. `data_dir` holds backups and redraws (optional; $RM_DATA_DIR wins; default ~/.local/share/remarkable). rmapi must be installed and paired: `rmapi` on PATH, or its absolute path in `rmapi` (needed under launchd/cron, whose PATH is minimal).",
+  "folders": {
+    "inbox": "/Inbox"
+  },
+  "default": "inbox",
+  "max_bytes": 104857600,
+  "data_dir": "~/.local/share/remarkable",
+  "rmapi": "/opt/homebrew/bin/rmapi"
+}

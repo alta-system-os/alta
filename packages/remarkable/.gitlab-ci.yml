@@ -1,0 +1,24 @@
+# Lint and offline selftest (fake rmapi, temp HOME, no network, no tablet).
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+default:
+  image: alpine:3.20
+  before_script:
+    - apk add --no-cache zsh python3 ruby
+    - ln -sf "$(command -v python3)" /usr/bin/python3 || true
+
+lint:
+  stage: test
+  script:
+    - for f in rm-*; do python3 -m py_compile "$f"; done
+    - zsh -n scripts/install.sh scripts/check.sh tests/selftest.sh
+    - ruby -c Formula/remarkable.rb
+
+selftest:
+  stage: test
+  script:
+    - zsh tests/selftest.sh

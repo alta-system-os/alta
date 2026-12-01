@@ -1,0 +1,131 @@
+#!/usr/bin/env -S /usr/bin/python3 -I
+"""rm-deliver: the reMarkable backend of the `deliver` contract, version 1 (DELIVER.md of the ipad package).
+
+Usage:
+  rm-deliver put <pdf> <folder> <title>
+  rm-deliver pull <folder> <title> <outdir>
+  rm-deliver --help
+
+put   Upload <pdf> as the document <title> into <folder> (an alias or a folder path of the rm-send.py allowlist,
+      ~/.config/remarkable/config.json). Never overwrites. Prints the delivered cloud path (<folder>/<title>) or
+      `UPLOADFAIL <reason>`.
+pull  Fetch <folder>/<title> and overlay the handwriting. Prints `NONE` (no strokes yet), `NOTSYNCED` (the document
+      could not be fetched: not in the cloud yet, offline, or a fetch error; reason on stderr) or `ANNOTATED <n>`
+      (<outdir>/annotated.pdf and page-N.png for each annotated page).
+Exit 0 on every marker; 2 on a usage error (no marker printed).
+
+A thin wrapper: put calls `rm-send.py send <tmp>/<title>.pdf --to <folder>` (allowlist, no-overwrite check, ledger
+~/.local/share/remarkable/sent.jsonl, requester "deliver"); pull calls `rm-pull-annotations.py <folder>/<title>
+<outdir>`. Both scripts keep their own interfaces and callers. The scripts are found next to this file (the repo,
+whatever link points here). Python for the pull: $RM_RMC_PYTHON, default
+~/.local/share/rmc-venv/bin/python (pymupdf, rmc). Python 3.9 compatible, standard library only.
+"""
+import json, os, re, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+HOME = os.path.expanduser("~")
+SEND = os.path.join(HERE, "rm-send.py")
+PULL = os.path.join(HERE, "rm-pull-annotations.py")
+CONFIG = os.path.join(HOME, ".config/remarkable/config.json")
+PUT_TIMEOUT, PULL_TIMEOUT = 600, 600
+TITLE_RE = re.compile(r"^[^/\n\r\t\x00]{1,120}$")
+
+
+def usage(code):
+    print(__doc__.strip(), file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
+def one_line(s, n=200):
+    return " ".join((s or "").split())[:n] or "unknown"
+
+
+def good_title(t):
+    return bool(TITLE_RE.match(t)) and t == t.strip() and not t.startswith(".")
+
+
+def folder_path(folder):
+    """Cloud path of an allowlist alias, read-only; the alias itself when the config cannot say."""
+    if folder.startswith("/"):
+        return folder.rstrip("/") or "/"
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            p = (json.load(f).get("folders") or {}).get(folder)
+        if isinstance(p, str) and p.startswith("/"):
+            return p.rstrip("/") or "/"
+    except (OSError, ValueError, AttributeError):
+        pass
+    return folder
+
+
+def put(pdf, folder, title):
+    if not good_title(title):
+        return "UPLOADFAIL bad-title"
+    if not folder or "\n" in folder:
+        return "UPLOADFAIL bad-folder"
+    if not os.path.isfile(pdf):
+        return "UPLOADFAIL no-file"
+    if not pdf.lower().endswith(".pdf"):
+        return "UPLOADFAIL not-a-pdf"
+    if not os.path.isfile(SEND):
+        return "UPLOADFAIL no-backend"
+    tmp = tempfile.mkdtemp(prefix="rm-deliver-")
+    try:
+        src = os.path.join(tmp, title + ".pdf")   # rm-send names the document after the file
+        shutil.copyfile(pdf, src)
+        env = dict(os.environ, RM_SEND_REQUESTER=os.environ.get("RM_SEND_REQUESTER") or "deliver")
+        try:
+            p = subprocess.run(["/usr/bin/python3", "-I", SEND, "send", src, "--to", folder],
+                               capture_output=True, text=True, timeout=PUT_TIMEOUT, env=env)
+        except subprocess.TimeoutExpired:
+            return "UPLOADFAIL timeout"
+        fails = [l[5:] for l in p.stdout.splitlines() if l.startswith("FAIL ")]
+        if p.returncode != 0 or fails or not any(l.startswith("OK sent ") for l in p.stdout.splitlines()):
+            return "UPLOADFAIL " + one_line(fails[0] if fails else (p.stderr or p.stdout))
+        for l in p.stdout.splitlines():
+            if l.startswith("WARN "):
+                print(l, file=sys.stderr)
+        base = folder_path(folder)
+        return (base.rstrip("/") + "/" + title) if base.startswith("/") else (base + "/" + title)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def pull(folder, title, outdir):
+    if not good_title(title) or not folder or "\n" in folder:
+        print("pull: bad folder or title", file=sys.stderr)
+        return "NOTSYNCED"
+    py = os.environ.get("RM_RMC_PYTHON") or os.path.join(HOME, ".local/share/rmc-venv/bin/python")
+    if not os.access(py, os.X_OK) or not os.path.isfile(PULL):
+        print(f"pull: backend not installed ({py if not os.access(py, os.X_OK) else PULL} missing)", file=sys.stderr)
+        return "NOTSYNCED"
+    src = folder_path(folder).rstrip("/") + "/" + title
+    try:
+        p = subprocess.run([py, PULL, src, outdir], capture_output=True, text=True, timeout=PULL_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        print("pull: timeout", file=sys.stderr)
+        return "NOTSYNCED"
+    last = (p.stdout.strip().splitlines() or [""])[-1].strip()
+    if p.returncode == 0 and last == "NONE":
+        return "NONE"
+    m = re.match(r"^ANNOTATED (\d+)", last)
+    if p.returncode == 0 and m:
+        return f"ANNOTATED {m.group(1)}"
+    print("pull: " + one_line(p.stderr.strip().splitlines()[-1] if p.stderr.strip() else last), file=sys.stderr)
+    return "NOTSYNCED"
+
+
+def main(argv):
+    if len(argv) == 1 and argv[0] in ("-h", "--help"):
+        return usage(0)
+    if len(argv) == 4 and argv[0] == "put":
+        print(put(*argv[1:]), flush=True)
+        return 0
+    if len(argv) == 4 and argv[0] == "pull":
+        print(pull(*argv[1:]), flush=True)
+        return 0
+    return usage(2)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

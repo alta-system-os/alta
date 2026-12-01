@@ -1,0 +1,38 @@
+# module.toml : workflow ipad of alta-system/workflows, PDFs to the owner's iPad through iCloud Drive, Apple Pencil
+# annotations pulled back. Idea from alta-brain-setup PR #11, written fresh. Optional: only for an owner with
+# an iPad; the reMarkable stays the default delivery target of the briefing workflow (param delivery_target).
+# A workflow (R-058, thin owner core contract section 6 row 2a): ships with the alta-system/workflows tag.
+# Also holds DELIVER.md, the `deliver` contract every backend follows (rm-deliver of the remarkable package, ipad-deliver).
+
+schema = 1
+id = "ipad"                            # = folder ipad/ of alta-system/workflows = MANIFEST module id
+kind = "workflow"                      # was the package alta-system/packages/ipad v0.1.0 (archived 2026-11-28)
+version = "0.2.0"                      # ships with the alta-system/workflows tag
+engine = ">=0.1, <0.2"
+description = "Deliver PDFs to iCloud Drive/<folder> for the iPad (Files, Markup) and pull the annotated pages back."
+
+[workflows]                            # none: a leaf workflow
+
+[packages]                             # none
+
+[files]
+deliver = "ipad-deliver"                   # deliver contract v1 (DELIVER.md): put | pull | check
+
+[provides]
+deliver = 1                                # contract version; markers: <path> | UPLOADFAIL <reason> ; NONE | NOTSYNCED | ANNOTATED <n>
+
+[requires]
+devices = [
+  { name = "ipad", how = "signed in to the same iCloud account; Files app, Markup" },
+]
+accounts = [
+  { name = "icloud-drive", how = "System Settings > Apple Account > iCloud > iCloud Drive on" },
+]
+bins = [
+  { name = "/usr/bin/brctl", how = "macOS (pull of evicted files); pymupdf in ~/.local/share/rmc-venv for the page diff, optional" },
+]
+
+[install]
+script = "scripts/install.sh"        # idempotent: links ipad-deliver into ~/.local/bin
+check = "scripts/check.sh"           # read-only, offline
+selftest = "tests/selftest.sh"       # temp HOME, no network, no device

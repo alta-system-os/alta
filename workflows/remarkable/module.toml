@@ -1,0 +1,44 @@
+# module.toml : workflow remarkable of alta-system/workflows, the Alta glue around the reMarkable device package.
+# R-058 split (thin owner core contract section 6 row 2b): the device pipe (rm-* scripts, rmapi) is the standalone
+# package alta-system/packages/remarkable (no OpenClaw, no Alta paths; own config ~/.config/remarkable/config.json);
+# this workflow holds what ties it to Alta: the skills remarkable and remarkable-redraw, the night-writes command with
+# the report in the OpenClaw workspace, the automations, and the owner rules overlay (overlays/remarkable/ of the core).
+# Ships with the alta-system/workflows tag.
+
+schema = 1
+id = "remarkable"                       # = folder remarkable/ of alta-system/workflows = MANIFEST module id (the package id too)
+kind = "workflow"
+version = "0.2.0"                       # ships with the alta-system/workflows tag
+engine = ">=0.1, <0.2"
+description = "reMarkable in Alta: skills (send, pull, create, redraw), the watcher and night-writes automations, owner rules."
+
+[files]
+night_writes = "remarkable-night-writes.sh"   # ~/.local/bin/remarkable-night-writes.sh: rm-write-queue.py apply --report-dir <workspace>/memory
+
+[packages]                              # pinned in the owner's alta.lock, installed before this workflow
+remarkable = { version = ">=0.2, <0.3", via = "~/.local/bin/rm-*.py, rm-deliver (scripts/install.sh of the package clone)" }
+
+[workflows]                             # none
+
+[install]
+script = "scripts/install.sh"           # idempotent: link the command, copy the skills, move a 0.1 config to the package's path
+check = "scripts/check.sh"              # read-only, offline
+selftest = "tests/selftest.sh"          # temp HOME, no network, no device
+skills = ["remarkable", "remarkable-redraw"]
+
+[automations]                           # OpenClaw automations this workflow expects (created by the owner; export in core automations/)
+watcher = "reMarkable watcher: rm-watch.py every 2 min, an agent turn per change applies overlays/remarkable/remarkable-rules.md"
+night_writes = "reMarkable night writes: 03:00, exec ~/.local/bin/remarkable-night-writes.sh"
+
+[requires]
+bins = [
+  { name = "rmapi", how = "~/.local/bin/rmapi (ddvk fork), paired (package remarkable README)" },
+]
+paths = [
+  { name = "~/.config/remarkable/config.json", how = "package remarkable config (mode 600); scripts/install.sh moves a ~/.config/alta/remarkable.json over" },
+  { name = "~/.local/share/rmc-venv", how = "python venv with rmc, rmscene, pymupdf (package remarkable README)" },
+]
+devices = [
+  { name = "remarkable", how = "reMarkable tablet with cloud sync" },
+]
+accounts = []

@@ -1,0 +1,17 @@
+# Brief block (contract: brief-compose.py contract blocks/attend-owner)
+id = "attend-owner"
+title_fr = "En attente de toi"
+title_en = "Waiting on you"
+slots = ["morning"]
+code = "shared"
+data = ["workboard"]
+collector = "collect.py"
+schema = "schema.json"
+timeout_s = 45
+needs_llm = false
+network = false
+live_sections = []                 # the live morning skill reads the board itself; not in inputs.md
+rules = []
+
+[params]
+max_items = 15

@@ -1,0 +1,255 @@
+#!/usr/bin/env -S /usr/bin/python3 -I
+"""ipad-deliver: the iPad backend of the `deliver` contract, version 1 (DELIVER.md), through iCloud Drive.
+
+Usage:
+  ipad-deliver put <pdf> <folder> <title>
+  ipad-deliver pull <folder> <title> <outdir>
+  ipad-deliver check
+  ipad-deliver --help
+
+put    Copy <pdf> to iCloud Drive/<folder>/<title>.pdf: written under a hidden temp name in the same folder, then
+       linked to its final name (fails if the name exists, so it never overwrites), then the bytes are compared.
+       The folder is created inside iCloud Drive when missing; nothing outside it is listed, moved or deleted.
+       A copy of the original is kept in the state dir for the pull. Prints the delivered path or
+       `UPLOADFAIL <reason>` (no-icloud, exists, bad-title, bad-folder, no-file, not-a-pdf, copy-failed, byte-check).
+pull   Read iCloud Drive/<folder>/<title>.pdf back after the user annotated it (Files > Markup, Apple Pencil).
+       Evicted file (Optimise Mac Storage): `brctl download`, then wait up to $ALTA_IPAD_PULL_TIMEOUT s (120).
+       Prints `NOTSYNCED` (missing or still not downloaded; reason on stderr), `NONE` (same bytes as the original,
+       or no visible change) or `ANNOTATED <n>`: <outdir>/annotated.pdf (the iPad copy) and page-N.png for each of
+       the <n> pages whose pixels changed (pages added on the iPad count; no original kept = every page counts).
+       Without pymupdf the page diff is skipped: annotated.pdf is still written and it prints `ANNOTATED 0`, with
+       a WARN on stderr.
+check  Read-only: iCloud Drive root present, state dir, pymupdf available. Writes nothing. Exit 0 (WARN only).
+Exit 0 on every marker; 2 on a usage error (no marker printed).
+
+Paths (env overrides exist for the contract test):
+  iCloud Drive root  $ALTA_IPAD_ROOT,  default ~/Library/Mobile Documents/com~apple~CloudDocs
+  originals          $ALTA_IPAD_STATE, default ~/.local/share/ipad/originals/<folder>/<title>.pdf
+  pull python        $ALTA_RMC_PYTHON, default ~/.local/share/rmc-venv/bin/python (re-exec when pymupdf is missing)
+  brctl              $ALTA_IPAD_BRCTL, default /usr/bin/brctl
+Python 3.9 compatible; put is standard library only. Idea from alta-brain-setup PR #11, written fresh."""
+import errno, filecmp, os, re, shutil, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+ROOT = os.environ.get("ALTA_IPAD_ROOT") or os.path.join(HOME, "Library/Mobile Documents/com~apple~CloudDocs")
+STATE = os.environ.get("ALTA_IPAD_STATE") or os.path.join(HOME, ".local/share/ipad/originals")
+RMC_PY = os.environ.get("ALTA_RMC_PYTHON") or os.path.join(HOME, ".local/share/rmc-venv/bin/python")
+BRCTL = os.environ.get("ALTA_IPAD_BRCTL") or "/usr/bin/brctl"   # env: tests only (a fake, never the real daemon)
+SF_DATALESS = 0x40000000                       # st_flags bit of an evicted iCloud file
+DPI, TOL, MIN_PIX, PNG_DPI = 100, 48, 25, 130  # channel delta that counts as ink; pixels that make a page changed
+TITLE_RE = re.compile(r"^[^/\n\r\t\x00]{1,120}$")
+PART_RE = re.compile(r"^[^/\n\r\t\x00:]{1,80}$")
+
+
+def usage(code):
+    print(__doc__.strip(), file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
+def warn(msg):
+    print(f"WARN {msg}", file=sys.stderr, flush=True)
+
+
+def good_title(t):
+    return bool(TITLE_RE.match(t)) and t == t.strip() and not t.startswith(".")
+
+
+def folder_parts(folder):
+    """Relative folder under the iCloud Drive root, as a list of parts; None when unsafe. "/Alta" == "Alta"."""
+    f = folder.strip("/")
+    if not f:
+        return None
+    parts = f.split("/")
+    for p in parts:
+        if not PART_RE.match(p) or p != p.strip() or p.startswith(".") or p in (".", ".."):
+            return None
+    return parts
+
+
+def stub(p):
+    return os.path.join(os.path.dirname(p), "." + os.path.basename(p) + ".icloud")
+
+
+def is_local(p):
+    try:
+        st = os.stat(p)
+    except OSError:
+        return False
+    return not (getattr(st, "st_flags", 0) & SF_DATALESS) and st.st_size > 0
+
+
+# ---------------------------------------------------------------- put
+
+def put(pdf, folder, title):
+    parts = folder_parts(folder)
+    if parts is None:
+        return "UPLOADFAIL bad-folder"
+    if not good_title(title):
+        return "UPLOADFAIL bad-title"
+    if not os.path.isfile(pdf):
+        return "UPLOADFAIL no-file"
+    with open(pdf, "rb") as f:
+        if f.read(5) != b"%PDF-":
+            return "UPLOADFAIL not-a-pdf"
+    if not os.path.isdir(ROOT):
+        warn(f"iCloud Drive not found at {ROOT} (signed in to iCloud, iCloud Drive on?)")
+        return "UPLOADFAIL no-icloud"
+    dest_dir = os.path.join(ROOT, *parts)
+    dest = os.path.join(dest_dir, title + ".pdf")
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+    except OSError as e:
+        warn(f"cannot create {dest_dir}: {e.strerror}")
+        return "UPLOADFAIL copy-failed"
+    if os.path.lexists(dest) or os.path.lexists(stub(dest)):
+        return "UPLOADFAIL exists"                    # it may carry handwriting: never overwritten
+    tmp = os.path.join(dest_dir, f".{title}.pdf.part-{os.getpid()}")
+    try:
+        shutil.copyfile(pdf, tmp)
+        with open(tmp, "rb") as f:
+            os.fsync(f.fileno())
+        try:
+            os.link(tmp, dest)                        # atomic, fails when dest exists
+        except OSError as e:
+            if e.errno == errno.EEXIST:
+                return "UPLOADFAIL exists"
+            if os.path.lexists(dest):
+                return "UPLOADFAIL exists"
+            os.rename(tmp, dest)                      # file system without hard links; dest checked just above
+    except OSError as e:
+        warn(f"copy failed: {e.strerror}")
+        return "UPLOADFAIL copy-failed"
+    finally:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+    if not filecmp.cmp(pdf, dest, shallow=False):
+        os.unlink(dest)                               # our own fresh, broken copy
+        return "UPLOADFAIL byte-check"
+    try:
+        keep = os.path.join(STATE, *parts, title + ".pdf")
+        os.makedirs(os.path.dirname(keep), exist_ok=True)
+        shutil.copyfile(pdf, keep)
+    except OSError as e:
+        warn(f"original not kept ({e.strerror}): a later pull will count every page as annotated")
+    return dest
+
+
+# ---------------------------------------------------------------- pull
+
+def fitz_or_reexec(argv):
+    try:
+        import pymupdf
+        return pymupdf
+    except ImportError:
+        pass
+    if not os.environ.get("_IPAD_DELIVER_REEXEC") and os.access(RMC_PY, os.X_OK) \
+            and os.path.realpath(RMC_PY) != os.path.realpath(sys.executable):
+        os.environ["_IPAD_DELIVER_REEXEC"] = "1"
+        os.execv(RMC_PY, [RMC_PY, "-I", os.path.realpath(__file__)] + argv)
+    return None
+
+
+def changed_pages(fitz, a_path, o_path):
+    A = fitz.open(a_path)
+    O = fitz.open(o_path) if o_path else None
+    out = []
+    for i in range(len(A)):
+        if O is None or i >= len(O):
+            out.append(i)
+            continue
+        pa = A[i].get_pixmap(dpi=DPI, alpha=False, colorspace=fitz.csRGB)
+        po = O[i].get_pixmap(dpi=DPI, alpha=False, colorspace=fitz.csRGB)
+        if (pa.width, pa.height) != (po.width, po.height):
+            out.append(i)
+            continue
+        sa, so = pa.samples, po.samples
+        if sa == so:
+            continue
+        n = 0
+        for k in range(0, len(sa), 3):
+            if abs(sa[k] - so[k]) > TOL or abs(sa[k + 1] - so[k + 1]) > TOL or abs(sa[k + 2] - so[k + 2]) > TOL:
+                n += 1
+                if n >= MIN_PIX:
+                    out.append(i)
+                    break
+    return A, out
+
+
+def pull(folder, title, outdir, argv):
+    parts = folder_parts(folder)
+    if parts is None or not good_title(title):
+        print("pull: bad folder or title", file=sys.stderr)
+        return "NOTSYNCED"
+    src = os.path.join(ROOT, *parts, title + ".pdf")
+    if not (os.path.exists(src) or os.path.exists(stub(src))):
+        print(f"pull: not found: {src}", file=sys.stderr)
+        return "NOTSYNCED"
+    if not is_local(src):
+        if os.access(BRCTL, os.X_OK):
+            subprocess.run([BRCTL, "download", src], capture_output=True, timeout=60)
+        deadline = time.time() + int(os.environ.get("ALTA_IPAD_PULL_TIMEOUT", "120"))
+        while not is_local(src) and time.time() < deadline:
+            time.sleep(2)
+        if not is_local(src):
+            print(f"pull: not downloaded from iCloud yet: {src}", file=sys.stderr)
+            return "NOTSYNCED"
+        time.sleep(1)                                 # let the writer finish
+    orig = os.path.join(STATE, *parts, title + ".pdf")
+    has_orig = os.path.isfile(orig)
+    if has_orig and filecmp.cmp(src, orig, shallow=False):
+        return "NONE"
+    fitz = fitz_or_reexec(argv)
+    os.makedirs(outdir, exist_ok=True)
+    if fitz is None:
+        shutil.copyfile(src, os.path.join(outdir, "annotated.pdf"))
+        warn("pymupdf not available: page diff skipped, annotated.pdf copied whole (install the rmc venv)")
+        return "ANNOTATED 0"
+    if not has_orig:
+        warn(f"no original kept at {orig}: every page counts as annotated")
+    try:
+        A, pages = changed_pages(fitz, src, orig if has_orig else None)
+    except Exception as e:                            # a half-synced or broken PDF
+        print(f"pull: cannot read PDF: {e.__class__.__name__}", file=sys.stderr)
+        return "NOTSYNCED"
+    if not pages:
+        return "NONE"                                 # re-saved without visible change
+    shutil.copyfile(src, os.path.join(outdir, "annotated.pdf"))
+    for i in pages:
+        A[i].get_pixmap(dpi=PNG_DPI).save(os.path.join(outdir, f"page-{i + 1}.png"))
+    return f"ANNOTATED {len(pages)}"
+
+
+# ---------------------------------------------------------------- check
+
+def check():
+    print(("OK" if os.path.isdir(ROOT) else "WARN") + f" iCloud Drive root {ROOT}"
+          + ("" if os.path.isdir(ROOT) else " missing (put prints UPLOADFAIL no-icloud until iCloud Drive is on)"))
+    print(("OK" if os.path.isdir(STATE) else "WARN") + f" originals dir {STATE}"
+          + ("" if os.path.isdir(STATE) else " (created on first put)"))
+    print(("OK" if os.access(BRCTL, os.X_OK) else "WARN") + f" {BRCTL}")
+    try:
+        import pymupdf  # noqa: F401
+        ok = True
+    except ImportError:
+        ok = os.access(RMC_PY, os.X_OK) and subprocess.run([RMC_PY, "-I", "-c", "import pymupdf"],
+                                                           capture_output=True).returncode == 0
+    print(("OK" if ok else "WARN") + " pymupdf for the page diff" + ("" if ok else f" missing ({RMC_PY}); pull degrades"))
+    return 0
+
+
+def main(argv):
+    if len(argv) == 1 and argv[0] in ("-h", "--help"):
+        return usage(0)
+    if argv == ["check"]:
+        return check()
+    if len(argv) == 4 and argv[0] == "put":
+        print(put(*argv[1:]), flush=True)
+        return 0
+    if len(argv) == 4 and argv[0] == "pull":
+        print(pull(argv[1], argv[2], argv[3], argv), flush=True)
+        return 0
+    return usage(2)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

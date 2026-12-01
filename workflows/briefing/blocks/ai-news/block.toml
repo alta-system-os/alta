@@ -1,0 +1,18 @@
+# Brief block (contract: brief-compose.py contract blocks/ai-news)
+id = "ai-news"
+title_fr = "Actus IA"
+title_en = "AI news"
+slots = ["morning"]
+code = "shared"
+data = []                          # public RSS/Atom feeds (ai-news.py)
+collector = "collect.py"
+schema = "schema.json"
+timeout_s = 60
+needs_llm = false
+network = true
+live_sections = ["AI news"]
+rules = []
+
+[params]
+hours = 30                         # same window as the live collect
+max_lines = 40                     # same cap as the live collect (head -40, feed errors included)

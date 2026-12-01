@@ -1,0 +1,102 @@
+# workflows.toml: the index of the workflows shipped in Alta System OS (workflows/). Every optional workflow a client can turn on is listed here, and
+# this list is what the client chooses from (`alta-bootstrap --with <id>`). The Engine ships none of them.
+# Contract: INTERFACE.md. Taxonomy: README.md. Checked by tests/index-check.py (run by tests/run.sh).
+#
+# [workflows.<id>]  one optional workflow, folder <id>/ of this repo, with <id>/module.toml (kind = "workflow")
+#   summary    one line shown to the client when choosing
+#   version    = <id>/module.toml version
+#   requires   other workflows of this index, installed first (dependency order, cycles refused)
+#   packages   ids of [packages.<id>] below, installed first, at their pinned tag
+#   apps       ids of apps (alta-system/apps/<id>) the workflow needs; reported, never installed by this repo
+#   agents     agent templates (alta-system/agents/<id>) the workflow needs; reported, never installed by this repo
+#   status     "ready" (alta-bootstrap installs it) or "draft" (listed, refused by alta-bootstrap until ready)
+#
+# [packages.<id>]   a package (its own repo alta-system/packages/<id>, open-sourceable), pinned once for this repo ref
+#   repo, tag, commit   GitLab project path, release tag, the tag's commit (alta-bootstrap verifies the commit)
+#   install, check      scripts of the package clone (run from the clone)
+schema = 1
+
+[workflows.sunrise]
+summary = "Sunrise and sunset for the next wake-up at the owner's current place (bedtime brief, wake-up planning)."
+version = "0.1.0"
+requires = []
+packages = []
+apps = []
+agents = []
+status = "ready"
+
+[workflows.ipad]
+summary = "Deliver PDFs to the owner's iPad through iCloud Drive and pull the Apple Pencil annotations back."
+version = "0.2.0"
+requires = []
+packages = []
+apps = []
+agents = []
+status = "ready"
+
+[workflows.remarkable]
+summary = "reMarkable in Alta: send, pull, create and redraw skills, the watcher and night-writes automations."
+version = "0.2.0"
+requires = []
+packages = ["remarkable"]
+apps = []
+agents = []
+status = "ready"
+
+[workflows.briefing]
+summary = "Morning and bedtime A5 briefs and the morning podcast, delivered to the tablet, annotations watched."
+version = "0.2.0"
+requires = ["sunrise"]
+packages = ["remarkable"]
+apps = []
+agents = []
+status = "ready"            # needs Engine >= v0.2.0 (alta-hook resolves workflow hook points)
+
+[workflows.dji-ingest]
+summary = "Import a day of DJI camera footage, extract the audio and transcribe it locally."
+version = "0.1.1"
+requires = []
+packages = ["whisperx", "plaud-pull"]
+apps = []
+agents = []
+status = "draft"            # packages whisperx and plaud-pull are not in Alta System OS yet (pre-release list)
+
+[workflows.people-digest]
+summary = "Daily private people digest from read-only WhatsApp history and an optional social cache, for the brief."
+version = "0.1.0"
+requires = []
+packages = []
+apps = []
+agents = []
+status = "ready"
+
+
+[packages.remarkable]
+repo = "alta-system/packages/remarkable"
+path = "packages/remarkable"             # shipped in Alta System OS: alta-bootstrap runs it from there, never clones   # v0.2.2 = rmapi from config, PATH or XDG user bin; check WARN when not installed; packaging/CI/docs
+tag = "v0.2.2"
+commit = "59bf99e01f8a720b502e54c05535803be573cd1a"
+install = "scripts/install.sh"
+check = "scripts/check.sh"
+
+[packages.whisperx]
+repo = "alta-system/packages/whisperx"
+tag = "v0.2.0"
+commit = "6fdbd99460eb26ab4f366b1cc01a359878ee67f4"
+install = "scripts/install.sh"
+check = "scripts/check.sh"
+
+[packages.plaud-pull]
+repo = "alta-system/packages/plaud-pull"
+tag = "v0.2.0"
+commit = "e3831d145da3248a59e10eaac903dbbab933ee33"
+install = "scripts/install.sh"
+check = "scripts/check.sh"
+
+[packages.local-tts]                     # no workflow lists it yet (the briefing podcast will); pinned for that
+repo = "alta-system/packages/local-tts"
+tag = "v0.2.0"
+commit = "8f36a27a55c91d4fc9369f1a4f54c2a0b7cc4c52"
+install = "scripts/install.sh"
+check = "scripts/check.sh"
+

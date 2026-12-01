@@ -160,7 +160,7 @@ TTY_OK=0; { [ -r /dev/tty ] && [ -w /dev/tty ]; } && TTY_OK=1
 ENGINE_SHA_RELEASE="5705954b7669a08e4c97f992c929061d74ad8a33"
 ENGINE_SHA="${ALTA_ENGINE_SHA-$ENGINE_SHA_RELEASE}"
 if [ "${SKIP_BOOTSTRAP:-0}" = 1 ] && [ -z "${ALTA_ENGINE_SHA+x}" ]; then ENGINE_SHA=""; fi
-ALTA_REPO="${ALTA_REPO:-altasystem-ai/alta-system-os}"
+ALTA_REPO="${ALTA_REPO:-alta-system-os/alta}"
 ENGINE_URL="https://github.com/$ALTA_REPO.git"
 WORKFLOW_SELECTION="${ALTA_WITH:-}"
 PILOT_ARGS=()

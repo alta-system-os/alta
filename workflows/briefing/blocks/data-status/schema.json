@@ -1,0 +1,4 @@
+{"type": "object", "required": ["items"], "properties": {
+  "items": {"type": "array", "items": {"type": "object", "required": ["kind", "text"], "properties": {
+    "kind": {"enum": ["sync", "recording"]}, "text": {"type": "string"}}}},
+  "missing": {"type": "array", "items": {"type": "string"}}}}

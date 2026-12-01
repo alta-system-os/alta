@@ -18,7 +18,7 @@ git -C "$T/upstream" -c commit.gpgSign=false commit -q --allow-empty -m pinned
 pin=$(git -C "$T/upstream" rev-parse HEAD)
 git -C "$T/upstream" -c commit.gpgSign=false commit -q --allow-empty -m newest
 newest=$(git -C "$T/upstream" rev-parse HEAD)
-git config --global "url.file://$T/upstream.insteadOf" https://github.com/altasystem-ai/alta-system-os.git
+git config --global "url.file://$T/upstream.insteadOf" https://github.com/alta-system-os/alta.git
 
 {
   printf '%s\n' 'set -u' 'die() { echo "FAIL $*" >&2; exit 1; }' 'ok() { echo "OK $*"; }'
@@ -54,7 +54,7 @@ reject wrong-head "$clean" "$newest" "" "Existing Engine must be clean"
 [ "$(git -C "$clean" rev-parse HEAD)" = "$pin" ] || fail "wrong-head checkout was modified"
 git -C "$clean" remote set-url origin https://github.com/another/engine.git
 reject wrong-origin "$clean" "$pin" "" "Existing Engine must be clean"
-git -C "$clean" remote set-url origin https://github.com/altasystem-ai/alta-system-os.git
+git -C "$clean" remote set-url origin https://github.com/alta-system-os/alta.git
 : > "$clean/untracked"
 reject dirty "$clean" "$pin" "" "Existing Engine must be clean"
 absent="$T/unavailable/engine"

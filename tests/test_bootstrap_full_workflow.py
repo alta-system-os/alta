@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Full fresh-HOME apply with real sunrise; service/API adapters are the bootstrap selftest's.
 Usage: python3 tests/test_bootstrap_full_workflow.py ENGINE WORKFLOWS PROOF_DIR
-Also run by `alta-bootstrap selftest` (section 9) on a --shared clone of the seed-pinned checkout inside its temp dir.
+Also run by `alta-bootstrap selftest` (section 9) on the in-repo workflows/ of Alta System OS.
 No real launchctl, brew services, Gateway, hosted project creation or Telegram calls.
 Not a VM/production-service proof: verifies orchestration, rendered files, owner seed,
 agents, modules and real workflow installation/check/selection. Keeps all artifacts.
@@ -20,11 +20,9 @@ for p in (home, shims, gitbase):
     p.mkdir()
 bootstrap = engine / "scripts/install/alta-bootstrap"
 b = runpy.run_path(str(bootstrap), run_name="bootstrap_test_helpers")
-lock = b["read_toml"](str(engine / "templates/owner-os-repo/alta-lock.toml"))["repo"][0]
-pin, pin_tag = lock["commit"], lock["tag"]
-def git(*args):
-    return subprocess.check_output(["/usr/bin/git", "-C", str(workflows), *args], text=True).strip()
-assert git("rev-parse", "HEAD") == git("rev-parse", pin_tag + "^{}") == pin
+# Alta System OS ships its workflows in-repo (workflows/): pinned with the checkout itself
+assert (workflows / "workflows.toml").is_file()
+pin = "in-repo " + str(workflows)
 state = proof / "state.json"
 state.write_text(json.dumps({"groups": {"proofowner-os": {"id": 42, "visibility": "private"}},
     "projects": {}, "git_base": str(gitbase),

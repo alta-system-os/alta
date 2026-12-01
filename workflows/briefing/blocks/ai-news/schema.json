@@ -1,0 +1,5 @@
+{"type": "object", "required": ["items", "unavailable"], "properties": {
+  "items": {"type": "array", "items": {"type": "object", "required": ["text", "source", "title"], "properties": {
+    "text": {"type": "string"}, "source": {"type": "string"}, "title": {"type": "string"},
+    "link": {"type": "string"}, "when": {"type": "string"}}}},
+  "unavailable": {"type": "array", "items": {"type": "string"}}}}

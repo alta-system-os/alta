@@ -1,0 +1,4 @@
+{"type": "object", "required": ["items"], "properties": {
+  "items": {"type": "array", "items": {"type": "object", "required": ["kind", "text"], "properties": {
+    "kind": {"enum": ["sunrise", "weather"]}, "text": {"type": "string"}}}},
+  "missing": {"type": "array", "items": {"type": "string"}}}}

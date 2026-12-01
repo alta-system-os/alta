@@ -36,7 +36,7 @@ done
 cat > "$TMP/bin/git" <<'EOF'
 #!/bin/bash
 case "${3:-}" in
-  config) echo https://github.com/altasystem-ai/alta-system-os.git ;;
+  config) echo https://github.com/alta-system-os/alta.git ;;
   rev-parse)
     if [ "${4:-}" = --show-toplevel ]; then (cd "$2" && pwd -P)
     else echo "${FAKE_ENGINE_HEAD:-${ALTA_ENGINE_SHA:-${FAKE_RELEASE:-}}}"; fi ;;

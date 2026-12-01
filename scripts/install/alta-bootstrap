@@ -4050,6 +4050,7 @@ def main(argv):
 
 WORKFLOWS_REPO = "alta-system/workflows"   # every optional workflow (INTERFACE.md of that repo, schema 1)
 WORKFLOWS_DEFAULT = "~/alta_system/alta-system/workflows"
+WORKFLOWS_INREPO = "in Alta System OS (pinned with this checkout)"
 PACKAGES_DIR = "~/alta_system/alta-system/packages"
 WORKFLOW_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
 
@@ -4076,6 +4077,9 @@ def workflows_pin():
     env = os.environ.get("ALTA_WORKFLOWS")
     if env:
         return os.path.abspath(expand(env)), None, "ALTA_WORKFLOWS (unpinned)"
+    inrepo = os.path.join(ENGINE, "workflows")
+    if os.path.isfile(os.path.join(inrepo, "workflows.toml")):
+        return inrepo, None, WORKFLOWS_INREPO   # Alta System OS ships its workflows: pinned with this checkout
     cfg = load_config() or {}
     lock = os.path.join(expand(cfg.get("os_repo") or ""), "alta.lock") if cfg.get("os_repo") else ""
     if lock and os.path.isfile(lock):
@@ -4201,6 +4205,9 @@ def workflows_checkout_step(opts):
     """Locate the pinned checkout; apply clones or moves it to the pin. Returns the checkout path, or None (stop)."""
     mode, wf = opts["mode"], opts["workflows"]
     path, entry = wf["path"], wf["entry"]
+    if entry is None and wf["source"] == WORKFLOWS_INREPO:
+        R.line("OK", "workflows checkout", f"{short(path)} {WORKFLOWS_INREPO}")
+        return path
     if entry is None:
         R.line("WARN", "workflows checkout", f"{short(path)} from {wf['source']}: HEAD {git_head(path)[:12] or '?'}")
         return path
@@ -4224,6 +4231,19 @@ def package_step(opts, pid, pin, env):
     mode = opts["mode"]
     path = os.path.join(expand(PACKAGES_DIR), pid)
     label = f"package {pid}"
+    if pin.get("path"):   # shipped inside Alta System OS (packages/<id>): pinned with this checkout, never cloned
+        path = os.path.realpath(os.path.join(ENGINE, pin["path"]))
+        if not path.startswith(os.path.realpath(ENGINE) + os.sep) or not os.path.isdir(path):
+            R.line("FAIL", label, f"{pin['path']} is not a folder of this checkout")
+            return False
+        for action in (("install", "check") if mode == "apply" else ("check",)) if mode != "plan" else ():
+            script = os.path.join(path, pin.get(action) or f"scripts/{action}.sh")
+            rc, out, err = run([script], env=env, cwd=path, timeout=600)
+            if rc:
+                R.line("FAIL", label, f"{action} exited {rc}: {(err or out).strip()[-500:]}")
+                return False
+        R.line("OK" if mode != "plan" else "DIFF", label, f"{pin['path']} (in Alta System OS)" + (" check passed" if mode != "plan" else ": install, check"))
+        return True
     have = git_head(path) if os.path.isdir(os.path.join(path, ".git")) else ""
     if mode == "plan":
         R.line("OK" if have == pin["commit"] else "DIFF", label,
@@ -6103,17 +6123,17 @@ def selftest():
       rc == 64 and "unknown workflow: redis" in out and "== system" not in out, out[-300:])
     rc, out = bs("plan", "--with", "sunrise", extra={"HOME": home, "BOOTSTRAP_FAKE_STATE": state}, drop=nodrop)
     wf_default = os.path.join(home, "alta_system", "alta-system", "workflows")
-    t("--with sunrise on a machine with the seeded pin and no checkout yet: plan reports the clone, writes nothing",
-      re.search(r"^  DIFF  workflows checkout .*missing, pin [0-9a-f]{12}", out, re.M)
+    t("--with sunrise: plan uses the in-repo workflows/ (no clone), writes nothing",
+      re.search(r"^  OK    workflows checkout .*in Alta System OS", out, re.M)
       and "unknown workflow" not in out and not os.path.exists(wf_default), out[-500:])
     fresh = os.path.join(tmp, "fresh-home")       # a fresh Mac: no system.toml, no owner core, so no owner alta.lock
     os.makedirs(fresh)
     shutil.copy(os.path.join(home, ".gitconfig"), os.path.join(fresh, ".gitconfig"))
     rc, out = bs("plan", "--slug", "x", "--with", "sunrise", extra={"HOME": fresh, "BOOTSTRAP_FAKE_STATE": state},
                  drop=nodrop)
-    t("fresh HOME, no owner core: --with sunrise uses the Engine seed pin, plan reports the clone, writes nothing",
+    t("fresh HOME, no owner core: --with sunrise uses the in-repo workflows/, writes nothing",
       rc != 64 and "no alta-system/workflows pin" not in out
-      and re.search(r"^  DIFF  workflows checkout .*missing, pin [0-9a-f]{12}", out, re.M)
+      and re.search(r"^  OK    workflows checkout .*in Alta System OS", out, re.M)
       and not os.path.exists(os.path.join(fresh, "alta_system", "alta-system", "workflows")), out[-500:])
     # INTERFACE.md section 3.5: the selection record in the owner core (in process, a temp core repo)
     sel_core, sel_wf = os.path.join(tmp, "sel-core"), os.path.join(tmp, "sel-wf")
@@ -6725,20 +6745,12 @@ def selftest():
     # gate runner proves the card-level bootstrap. The real workflows checkout of the Engine seed pin is reached only
     # through a --shared clone inside tmp, detached at the pin: no write to it, its HEAD may move on without breaking this.
     full_test = os.path.join(ENGINE, "tests", "test_bootstrap_full_workflow.py")
-    seed_entry = workflows_lock_entry(os.path.join(ENGINE, "templates", "owner-os-repo", "alta-lock.toml")) or {}
-    wf_src = os.path.abspath(expand(seed_entry.get("path") or WORKFLOWS_DEFAULT))
-    wf_pin = seed_entry.get("commit") or ""
-    wf_tmp, full_proof = os.path.join(tmp, "wf-pinned"), os.path.join(tmp, "full-proof")
+    wf_tmp, full_proof = os.path.join(ENGINE, "workflows"), os.path.join(tmp, "full-proof")
     genv = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     genv["GIT_CEILING_DIRECTORIES"] = tmp
-    cl = subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", wf_src, wf_tmp],
-                        env=genv, capture_output=True, text=True)
-    co = subprocess.run(["git", "-C", wf_tmp, "checkout", "-q", "--detach", wf_pin], env=genv, capture_output=True,
-                        text=True) if cl.returncode == 0 and wf_pin else cl
-    t("full bootstrap: pinned workflows checkout staged in tmp from the seed pin",
-      os.path.isfile(full_test) and cl.returncode == 0 and co.returncode == 0,
-      f"{short(full_test)} {wf_src}@{wf_pin}: {(cl.stderr + co.stderr).strip()[-300:]}")
-    if cl.returncode == 0 and co.returncode == 0 and os.path.isfile(full_test):
+    ok_wf = os.path.isfile(os.path.join(wf_tmp, "workflows.toml"))
+    t("full bootstrap: in-repo workflows/ present", os.path.isfile(full_test) and ok_wf, short(wf_tmp))
+    if ok_wf and os.path.isfile(full_test):
         try:
             fr = subprocess.run([sys.executable, full_test, ENGINE, wf_tmp, full_proof], env=genv, cwd=tmp,
                                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=900)

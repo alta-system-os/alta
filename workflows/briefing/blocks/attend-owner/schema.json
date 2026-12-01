@@ -1,0 +1,6 @@
+{"type": "object", "required": ["items", "label"], "properties": {
+  "label": {"type": "string"},
+  "items": {"type": "array", "items": {"type": "object", "required": ["text", "id", "status", "priority"], "properties": {
+    "text": {"type": "string"}, "id": {"type": "string"}, "status": {"type": "string"},
+    "priority": {"enum": ["P0", "P1", "P2", "P3"]}, "title": {"type": "string"}}}},
+  "more": {"type": "integer"}}}

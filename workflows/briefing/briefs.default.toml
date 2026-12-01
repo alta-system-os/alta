@@ -1,0 +1,14 @@
+# briefs.default.toml : default brief composition of the briefing tool (brief-compose.py).
+# Generic block ids name blocks/<id>/; `hook:<point>` names a section or value hook point of
+# module.toml, run only through alta-hook (owner part; record points are refused). An owner overrides any key in
+# overlays/briefing/briefs.toml of their core repo (same shape; tables merge, lists replace).
+# MVP step 1 (shadow): composed at 05:50, compared at 06:45 with the live 06:10 collect; nothing is delivered.
+schema = 1
+
+[morning]
+time = "06:10"                     # live brief time (informational in the shadow step)
+compose_time = "05:50"
+blocks = ["weather", "calendar", "mail", "ai-news", "data-status", "hook:passion-status", "attend-owner", "hook:title"]
+
+[morning.params.ai-news]
+hours = 30

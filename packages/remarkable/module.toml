@@ -1,0 +1,33 @@
+# module.toml : package alta-system/packages/remarkable, the reMarkable device toolkit (cloud through rmapi).
+# Standalone (R-058): runs with no OpenClaw and no Alta paths. Configured by its own file ~/.config/remarkable/config.json
+# (mode 600, template config/config.json.example) and env vars (RM_DATA_DIR, RM_RMC_PYTHON, RM_REPORT_DIR,
+# RM_SEND_REQUESTER). The Alta glue (skills remarkable, remarkable-redraw, automations) is the Engine workflow
+# catalogue/workflows/remarkable, which pins this package by tag.
+
+schema = 1
+id = "remarkable"                            # = repo name (alta-system/packages/remarkable) = MANIFEST module id
+kind = "package"
+version = "0.2.2"                    # releases are git tags v<version>
+engine = ">=0.1, <0.2"
+description = "reMarkable cloud toolkit: watcher, annotation pull, redraws, write queue, new notebooks, rm-send, and the deliver backend."
+
+[files]
+deliver = "rm-deliver"                     # deliver contract v1 (DELIVER.md of the Engine workflow ipad): put <pdf> <folder> <title> | pull <folder> <title> <outdir>
+send = "rm-send.py"                        # rm-send.py send <file> [--to <alias>] (allowlist, never overwrites, ledger)
+pull_annotations = "rm-pull-annotations.py"   # rm-pull-annotations.py "<reMarkable path>" <outdir>
+
+[provides]
+deliver = 1                                # contract version; markers: <path> | UPLOADFAIL <reason> ; NONE | NOTSYNCED | ANNOTATED <n>
+
+[requires]
+bins = ["rmapi"]
+devices = ["remarkable"]
+
+[config]
+file = "~/.config/remarkable/config.json"  # fixed path, mode 600: folders (allowlist), default, max_bytes, data_dir
+env = ["RM_DATA_DIR", "RM_RMC_PYTHON", "RM_REPORT_DIR", "RM_SEND_REQUESTER"]
+
+[install]
+script = "scripts/install.sh"        # idempotent: links the commands into ~/.local/bin
+check = "scripts/check.sh"           # read-only, offline
+selftest = "tests/selftest.sh"       # temp HOME, no network, no device

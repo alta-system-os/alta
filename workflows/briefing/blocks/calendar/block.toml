@@ -1,0 +1,17 @@
+# Brief block (contract: brief-compose.py contract blocks/calendar)
+# needs_llm: read through the Claude Code connector, as the live collect does. Off in the shadow step (no LLM call).
+id = "calendar"
+title_fr = "Agenda du jour"
+title_en = "Today's calendar"
+slots = ["morning"]
+code = "shared"
+data = ["calendar"]
+collector = "collect.py"
+schema = "schema.json"
+timeout_s = 60
+needs_llm = true
+network = true
+live_sections = ["Gmail + Calendar"]
+rules = []
+
+[params]

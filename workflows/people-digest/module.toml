@@ -1,0 +1,25 @@
+schema = 1
+id = "people-digest"            # = folder people-digest/ of alta-system/workflows = MANIFEST module id
+kind = "workflow"
+version = "0.1.0"                # ships with the alta-system/workflows tag
+privacy = "private-output"       # the digest it writes is the owner's private data (never copied to shared surfaces)
+
+[workflows]                      # none: a leaf workflow
+
+[packages]                       # none
+
+[requires]
+bins = [
+  { name = "/usr/bin/python3", how = "macOS Command Line Tools (Python 3.9+, standard library only)" },
+  { name = "~/.local/bin/wacli", how = "WhatsApp CLI with a synced local store; called only with WACLI_READONLY=1 and --read-only (override the path with WACLI_BIN)" },
+]
+paths = [
+  { name = "~/.openclaw/workspace/memory/network-watchlist.md", how = "optional: copy templates/people-watchlist.template.md; without it the digest uses the most active two-way contacts" },
+  { name = "~/.config/alta/people-digest.json", how = "optional owner config (paths, dear_names); scripts/install.sh --config <owner file> links it" },
+]
+accounts = []
+
+[install]
+script = "scripts/install.sh"    # idempotent: link ~/.local/bin/people-digest.py; --config links the owner's config
+check = "scripts/check.sh"       # read-only, offline, never calls wacli
+selftest = "tests/selftest.sh"   # temp HOME, no network, no wacli

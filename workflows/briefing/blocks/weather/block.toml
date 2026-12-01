@@ -1,0 +1,18 @@
+# Brief block (contract: brief-compose.py contract blocks/weather)
+id = "weather"
+title_fr = "Lever du soleil et météo"
+title_en = "Sunrise and weather"
+slots = ["morning"]
+code = "shared"
+data = []
+optional_data = ["sunrise", "location"]
+collector = "collect.py"
+schema = "schema.json"
+timeout_s = 30
+needs_llm = false
+network = true                     # wttr.in, only when the date is today
+live_sections = ["Sunrise today", "Weather"]
+rules = []
+
+[params]
+location_file = "~/.local/share/bedtime-briefing/location.json"   # {"lat": .., "lon": ..}, written by the location sync

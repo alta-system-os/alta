@@ -1,0 +1,19 @@
+# Brief block (contract: brief-compose.py contract blocks/data-status)
+id = "data-status"
+title_fr = "État de la collecte"
+title_en = "Data collection status"
+slots = ["morning"]
+code = "shared"
+data = []
+optional_data = ["syncthing", "plaud"]   # each part is left out when its tool is missing
+collector = "collect.py"
+schema = "schema.json"
+timeout_s = 40
+needs_llm = false
+network = false                    # local Syncthing API (127.0.0.1) and the plaud CLI's own listing
+live_sections = ["Data collection status"]
+rules = []
+
+[params]
+plaud_days = 1
+plaud_max = 10

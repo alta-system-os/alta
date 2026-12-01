@@ -1,0 +1,32 @@
+schema = 1
+id = "sunrise"                   # = folder sunrise/ of alta-system/workflows = MANIFEST module id
+kind = "workflow"               # plan 2026-11-27 improve loop and taxonomy B1/B2 (R-058)
+version = "0.1.0"                # last tool-repo release (alta-system/tools/sunrise v0.1.0); ships with the alta-system/workflows tag from now on
+
+[workflows]                      # none: a leaf workflow
+
+[packages]                       # none
+
+[requires]
+bins = [
+  { name = "python3", how = "macOS (Xcode command line tools), 3.9+; stdlib only" },
+]
+optional = [
+  { name = "openclaw", how = "OpenClaw CLI with a paired phone node that shares its location (else the cached place only)" },
+  { name = "alta-hook", how = "Engine helper that reads the owner's param `node` (else SUNRISE_NODE, else no phone)" },
+]
+paths = [
+  { name = "~/.local/share/bedtime-briefing/location.json", how = "cached place {name, lat, lon, tz}; written on each phone fix (override: SUNRISE_LOCATION)" },
+]
+accounts = []
+
+# Owner values this tool reads (alta-hook param sunrise <name>; the owner sets them in overlays/sunrise/hooks.toml).
+[params.node]
+default = ""                     # empty: no phone lookup, the cached place only
+pattern = '^$|^[0-9A-Za-z_.:-]{1,128}$'
+
+[install]
+script = "scripts/install.sh"    # idempotent: link ~/.local/bin/sunrise.py
+check = "scripts/check.sh"       # read-only, offline (never refreshes the cache)
+check_args = ["--install-only"] # explicit structural check for `alta-bootstrap --with` onboarding
+selftest = "tests/selftest.sh"   # temp HOME, fake openclaw and alta-hook, no network
