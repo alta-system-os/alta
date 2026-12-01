@@ -18,7 +18,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlsplit, parse_qs
 
 CHOICES = {'telegram': ('yes', 'later'), 'briefing': ('yes', 'no'),
-           'tablet': ('remarkable', 'ipad', 'none'), 'import_ai': ('yes', 'no')}
+           'tablet': ('remarkable', 'ipad', 'none'), 'import_ai': ('yes', 'no'),
+           'model': ('local', 'claude', 'codex')}
 # Same keys and limits as the journey page (install/onboarding/journey/index.html) and install.sh --answers.
 TEXT = {'daemon_name': 24, 'briefing_time': 5, 'briefing_topics': 1000, 'first_priority': 140}
 VOICE = re.compile(r'/voice/(n\d{2})\.mp3')
