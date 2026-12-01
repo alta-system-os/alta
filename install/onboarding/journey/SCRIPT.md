@@ -33,11 +33,11 @@ page's `say()` calls use the same ids and texts; change both together.
 | n13 | Nothing is ever lost. |
 | n34 | But a mind that only remembers is a library. Yours can also act. |
 | n14 | Around the core, four forces. Not four tools: four parts of one mind, turning like seasons. |
-| n15 | The Architect. Wood. It notices what you need, sometimes before you do. It draws the plan, and builds the tool. |
-| n16 | The Operator. Fire. It carries the plan into your day. Your inbox, cleared before you wake. A trip, booked. A website, live by morning. |
-| n17 | The Reviewer. Metal. It weighs every piece of work. What isn't right goes back. Only what's ready reaches you. |
-| n18 | The Guardian. Water. It watches over everything. Your secrets stay inside. Nothing goes out without your yes. |
-| n35 | And water feeds the wood. What one learns, the next builds on. The circle turns again, and each turn, it knows you a little better. |
+| n15 | The Architect. It notices what you need, sometimes before you do. It draws the plan, and builds the tool. |
+| n16 | The Operator. It carries the plan into your day. Your inbox, cleared before you wake. A trip, booked. A website, live by morning. |
+| n17 | The Reviewer. It weighs every piece of work. What isn't right goes back. Only what's ready reaches you. |
+| n18 | The Guardian. It watches over everything. Your secrets stay inside. Nothing goes out without your yes. |
+| n35 | And the Guardian feeds the Architect. What one learns, the next builds on. The circle turns again, and each turn, it knows you a little better. |
 | n36 | And at the centre, the fifth: your Daemon. |
 | n19 | Four forces, one orbit. They turn together, as one. |
 | n48 | For billions of years, the universe has held together the same way: in cycles. Stars are born, burn, and return as dust that makes new stars. Without its cycles, it would fly apart. |
@@ -54,7 +54,7 @@ page's `say()` calls use the same ids and texts; change both together.
 | id | text |
 |----|------|
 | n40 | Let me show you what that looks like. This is Maya. She runs a small studio, on her own. |
-| n41 | Seven in the morning. Her brief is waiting on her reMarkable. In the margin, she writes: follow up the Dupont quote. |
+| n41 | Seven in the morning. Her brief is waiting on her paper tablet. In the margin, she writes: follow up the Dupont quote. |
 | n42 | Nine. The follow-up is drafted in Telegram. It only goes out after her yes. |
 | n43 | Two in the afternoon. She asks for a tool to sort her invoices. The Architect builds it. The Reviewer checks it. |
 | n44 | Ten at night. The evening brief closes her day. |

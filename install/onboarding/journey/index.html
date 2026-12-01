@@ -21,6 +21,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .layer.off{opacity:0;visibility:hidden;transition:opacity 1.2s,visibility 0s 1.2s}.layer.on{pointer-events:auto}
 .brand{position:fixed;top:28px;left:32px;font-weight:500;letter-spacing:.02em;font-size:17px;z-index:5;display:flex;gap:10px;align-items:center;transition:opacity 1.2s}
 .brand i{width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 12px var(--gold)}
+#devbar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9;display:flex;gap:8px;align-items:center;
+  padding:6px 10px;border-radius:10px;background:rgba(10,12,20,.75);border:1px solid rgba(255,255,255,.15);font:12px/1 ui-monospace,monospace;color:#cfd3ff}
+#devbar select,#devbar button{font:inherit;color:inherit;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:4px 6px}
 .top-r{position:fixed;top:22px;right:28px;z-index:5;display:flex;gap:10px}
 .ghost{all:unset;cursor:pointer;font-size:13px;color:var(--soft);padding:9px 16px;border-radius:999px;border:1px solid var(--line);
   backdrop-filter:blur(8px);background:#00000040;transition:.2s}.ghost:hover{border-color:#ffffff40;color:var(--ink)}
@@ -213,7 +216,12 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
 const params = new URLSearchParams(location.search);
 const APP = document.querySelector('meta[name="alta-mode"]').content === "app";
 const FAST = params.has("fast");            // previews and tests: same film, compressed time, silent
-const SPEED = FAST ? .1 : 1;
+// dev mode (?dev): a small bar to play faster and jump to a chapter. ?dev&speed=2&from=memory
+const DEV = params.has("dev");
+const DEVSPEED = DEV ? Math.min(4, Math.max(.5, parseFloat(params.get("speed")) || 1)) : 1;
+const CHAPTERS = [["universe","Universe"],["memory","Memory"],["forces","Four forces"],["cycle","Cycle"],["pulse","Pulse"],["home","The Mac"],["maya-in","Maya"],["begin","Setup"]];
+let jumpTo = DEV && CHAPTERS.some(c => c[0] === params.get("from")) && params.get("from") !== "universe" ? params.get("from") : null;
+const SPEED = FAST ? .1 : 1/DEVSPEED;
 const INSTALL = "curl -fsSL https://os.altasystem.ai/install | bash";
 const KEYS = ["daemon_name", "telegram", "briefing", "briefing_time", "tablet", "import_ai", "first_priority"];
 const answers = {};
@@ -249,11 +257,27 @@ const FORCES = [
   {name:"GUARDIAN",  el:"WATER", rgb:[111,182,255], a:4.7124}];
 // seasons of the pulse: build (spring), run (summer), harvest (autumn), rest (winter)
 const SEASONS = [[160,230,170],[255,214,140],[255,160,90],[150,190,255]];
-// memory motes: short-term memories drifting in; some settle into the lasting ring
-const MOTES = Array.from({length:180}, (_, i) => ({a: i*2.399, r: 200 + (i*137)%900, keep: i % 3 === 0, s: .35 + (i%7)*.06}));
+// memory, by day and by night: the sources around the galaxy send what they hear to the core;
+// at night the Daemon sorts it: what matters settles into named constellations, the rest fades to dust
+const SOURCES = [
+  {name:"Mail", g:"mail", rgb:[255,196,120]}, {name:"Calendar", g:"cal", rgb:[255,138,92]}, {name:"Telegram", g:"plane", rgb:[111,182,255]},
+  {name:"reMarkable", g:"pen", rgb:[236,235,230]}, {name:"Notes", g:"note", rgb:[240,207,138]}, {name:"ChatGPT · Claude", g:"spark", rgb:[190,160,255]},
+  {name:"Files", g:"folder", rgb:[143,214,154]}];
+const SRC_R = 620; SOURCES.forEach((o, i) => o.a = i/SOURCES.length*6.2832 + .3);
+const CONSTS = [
+  {name:"PEOPLE",   a: .9,  pts:[[-60,-50],[-20,-70],[20,-40],[60,-60],[40,10],[0,40],[-40,20]]},
+  {name:"PROJECTS", a: 3.0, pts:[[-70,0],[-35,-35],[0,-10],[35,-45],[70,-15],[45,35],[0,30]]},
+  {name:"IDEAS",    a: 5.0, pts:[[-50,40],[-55,-10],[-15,-50],[30,-35],[55,5],[25,45],[-10,10]]}];
+const CONST_R = 300;
+CONSTS.forEach(c => { const cxw = Math.cos(c.a)*CONST_R, czw = Math.sin(c.a)*CONST_R, ux = 1, uz = 0;
+  // each constellation stands up in a vertical plane facing the viewer
+  c.world = c.pts.map(([u, v]) => [cxw + ux*u*1.3, v*1.3 - 40, czw + uz*u*1.3]); });
+const MOTES = Array.from({length:231}, (_, i) => ({src: i % 7, d: (i/231)*6.5 + (i%5)*.12, keep: i % 3 === 0,
+  c: (i/3|0) % 3, st: ((i/9)|0) % 7, ca: i*2.399, cr: 45 + (i*53)%120, cy: Math.sin(i*1.7)*16}));
+let memClock = 0;
 
 // camera state, animated by the timeline
-const cam = {dist: 2600, tilt: 1.05, spin: 0, core: 0, observer: 0, fov: 900, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, cname: 0,
+const cam = {dist: 2600, tilt: 1.05, spin: 0, core: 0, observer: 0, fov: 900, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, cname: 0, night: 0, consts: 0,
   flow: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0};
 const tgt = {x: 0, y: 0, z: 0};
 const tw = []; // active tweens
@@ -271,6 +295,7 @@ function frame(now){
   for (let i = tw.length-1; i >= 0; i--){ const a = tw[i], p = Math.min(1, (now - a.t0)/a.ms), e = a.ease(p);
     for (const k in a.to) a.obj[k] = a.from[k] + (a.to[k]-a.from[k])*e; if (p >= 1){ tw.splice(i,1); a.res(); } }
   cam.spin += dt * 0.000045;
+  if (cam.memory > .01) memClock += dt/(1000*SPEED) * (1 - cam.night);
   // the camera glides towards the force in focus (or back to the centre)
   const want = cam.focus >= 0 ? forcePos(FORCES[cam.focus], now) : [0,0,0], k = Math.min(1, dt*.0022/SPEED);
   tgt.x += (want[0]-tgt.x)*k; tgt.y += (want[1]-tgt.y)*k; tgt.z += (want[2]-tgt.z)*k;
@@ -294,10 +319,11 @@ function draw(now){
   const tint = cam.pulse * .55, sc = [mix(sA[0],sB[0],sf), mix(sA[1],sB[1],sf), mix(sA[2],sB[2],sf)];
   const fade = 1 - cam.mac*.92;
   cx.globalCompositeOperation = "lighter";
-  if (fade > .02) for (let i=0;i<N;i++){ const j=i*5, p = P(stars[j], stars[j+1], stars[j+2]); if (!p) continue;
+  const sfade = fade * (1 - cam.memory*.65);   // the galaxy steps back while the memories travel
+  if (sfade > .02) for (let i=0;i<N;i++){ const j=i*5, p = P(stars[j], stars[j+1], stars[j+2]); if (!p) continue;
     const [px, py, k, zc] = p; if (px < -10 || px > W+10 || py < -10 || py > H+10) continue;
     const t = stars[j+4], sz = Math.max(.35, stars[j+3]*k*2.2);
-    const a = Math.min(1, (.25 + (1-t)*.6) * Math.min(1, 1600/zc)) * fade;
+    const a = Math.min(1, (.25 + (1-t)*.6) * Math.min(1, 1600/zc)) * sfade;
     const r = mix(255, sc[0], tint*(1-t)), g = mix(200 + t*45, sc[1], tint*(1-t)), b = mix(150 + t*105, sc[2], tint*(1-t));
     cx.fillStyle = `rgba(${r|0},${g|0},${b|0},${a})`;
     cx.fillRect(px, py, sz, sz);
@@ -305,14 +331,52 @@ function draw(now){
   // the pulse: slow rings breathing out from the centre
   if (cam.pulse > .01){ for (let i=0;i<3;i++){ const ph = ((now/HEART) + i/3) % 1, rad = 60 + ph*1050;
     ring(P, rad, `rgba(${sc[0]|0},${sc[1]|0},${sc[2]|0},${(1-ph)*.35*cam.pulse*fade})`, 1.2); } }
-  // memory: motes drift towards the centre; one in three settles in the lasting ring
-  if (cam.memory > .01){ for (const m of MOTES){
-      if (m.keep && m.r <= 120){ m.r = 120; } else { m.r -= m.s * .9; if (m.r < 70) m.r = 900 + (m.a*97)%300; }
-      m.a += (m.keep && m.r <= 120 ? .004 : .0016);
-      const p = P(Math.cos(m.a)*m.r, Math.sin(m.a*3)*12, Math.sin(m.a)*m.r); if (!p) continue;
-      const settled = m.keep && m.r <= 120, al = cam.memory * (settled ? .95 : .55), s = Math.max(1, p[2]*(settled ? 5 : 3.2));
-      cx.fillStyle = settled ? `rgba(255,236,190,${al})` : `rgba(200,220,255,${al})`;
-      cx.beginPath(); cx.arc(p[0], p[1], s, 0, 7); cx.fill(); } }
+  // memory, by day: the sources around the galaxy, each sending its own colour to the core
+  if (cam.memory > .01){ const M = cam.memory, nt = cam.night, ne = nt*nt*(3 - 2*nt);
+    if (nt > .01){ const sky = cx.createRadialGradient(ox, oy, 0, ox, oy, Math.max(W, H)*.8);
+      sky.addColorStop(0, `rgba(20,30,80,${.0*nt})`); sky.addColorStop(1, `rgba(16,24,70,${.35*nt*M})`);
+      cx.globalCompositeOperation = "source-over"; cx.fillStyle = sky; cx.fillRect(0, 0, W, H); cx.globalCompositeOperation = "lighter"; }
+    const spos = SOURCES.map(o => [Math.cos(o.a + cam.spin*0)*SRC_R, 0, Math.sin(o.a)*SRC_R]);
+    for (let i = 0; i < MOTES.length; i++){ const m = MOTES[i], o = SOURCES[m.src], t = (memClock - m.d)/2.4;
+      if (t <= 0) continue;
+      let x, y, z, al, sz = 4, col = o.rgb;
+      if (t < 1){ // travelling in: a gentle spiral from its source to the core
+        const e = t*t*(3 - 2*t), a = o.a + e*.9, r = SRC_R*(1 - e) + m.cr*e;
+        x = Math.cos(a)*r; y = Math.sin(t*3.1416)*40 + m.cy*e; z = Math.sin(a)*r; al = 1 - ne; sz = 4.5;
+        // a short tail behind it, in its source's colour
+        for (let k = 1; k <= 5; k++){ const e2 = Math.max(0, t - k*.025), ee = e2*e2*(3 - 2*e2), a2 = o.a + ee*.9, r2 = SRC_R*(1 - ee) + m.cr*ee;
+          const q = P(Math.cos(a2)*r2, Math.sin(e2*3.1416)*40 + m.cy*ee, Math.sin(a2)*r2); if (!q) continue;
+          cx.fillStyle = `rgba(${o.rgb[0]},${o.rgb[1]},${o.rgb[2]},${(1 - k/6)*.45*(1 - ne)*M})`; cx.beginPath(); cx.arc(q[0], q[1], Math.max(.7, q[2]*sz*.8*(1 - k/7)), 0, 7); cx.fill(); }
+      } else { // arrived: a warm cloud around the core; at night, sorted
+        const a = m.ca + now*.00012, cx0 = Math.cos(a)*m.cr, cz0 = Math.sin(a)*m.cr;
+        if (m.keep){ const [sx, sy, sz0] = CONSTS[m.c].world[m.st];
+          x = mix(cx0, sx, ne); y = mix(m.cy, sy, ne); z = mix(cz0, sz0, ne); al = .9; sz = 3.4 + ne*1.6;
+          col = [mix(o.rgb[0], 255, ne), mix(o.rgb[1], 240, ne), mix(o.rgb[2], 205, ne)];
+        } else { const r = m.cr*(1 + ne*2.6);
+          x = Math.cos(a)*r; y = m.cy*(1 + ne*3); z = Math.sin(a)*r; al = .75*(1 - ne*.75); sz = 3*(1 - ne*.5);
+          col = [mix(o.rgb[0], 150, ne), mix(o.rgb[1], 160, ne), mix(o.rgb[2], 190, ne)]; } }
+      const p = P(x, y, z); if (!p) continue;
+      cx.fillStyle = `rgba(${col[0]|0},${col[1]|0},${col[2]|0},${al*M})`;
+      cx.beginPath(); cx.arc(p[0], p[1], Math.max(.8, p[2]*sz), 0, 7); cx.fill(); }
+    // the constellations: lines and names, once the night has sorted things
+    if (cam.consts > .01) CONSTS.forEach(c => { const pts = c.world.map(w => P(...w)); if (pts.some(q => !q)) return;
+      cx.strokeStyle = `rgba(255,236,190,${.35*cam.consts*M})`; cx.lineWidth = 1; cx.beginPath();
+      pts.forEach((q, i) => i ? cx.lineTo(q[0], q[1]) : cx.moveTo(q[0], q[1])); cx.stroke();
+      pts.forEach(q => { const g = cx.createRadialGradient(q[0], q[1], 0, q[0], q[1], 9); g.addColorStop(0, `rgba(255,244,214,${.9*cam.consts*M})`);
+        g.addColorStop(1, "rgba(255,244,214,0)"); cx.fillStyle = g; cx.beginPath(); cx.arc(q[0], q[1], 9, 0, 7); cx.fill(); });
+      const top = pts.reduce((a, q) => q[1] < a[1] ? q : a), mx = pts.reduce((a, q) => a + q[0], 0)/pts.length;
+      cx.globalCompositeOperation = "source-over"; cx.textAlign = "center"; cx.font = "500 11px Hanken Grotesk, system-ui";
+      cx.fillStyle = `rgba(255,236,190,${.85*cam.consts*M})`; cx.fillText(c.name, mx, top[1] - 16); cx.globalCompositeOperation = "lighter"; });
+    // the sources themselves: a small lit pictogram each, dimmed when night falls
+    SOURCES.forEach((o, i) => { const p = P(...spos[i]); if (!p) return; const sA = M*(1 - ne*.75), s0 = Math.min(22, Math.max(11, p[2]*30));
+      const pulse = 1 + .08*Math.sin(now/500 + i);
+      const g = cx.createRadialGradient(p[0], p[1], 0, p[0], p[1], s0*2.2*pulse);
+      g.addColorStop(0, `rgba(${o.rgb[0]},${o.rgb[1]},${o.rgb[2]},${.35*sA})`); g.addColorStop(1, `rgba(${o.rgb[0]},${o.rgb[1]},${o.rgb[2]},0)`);
+      cx.fillStyle = g; cx.beginPath(); cx.arc(p[0], p[1], s0*2.2*pulse, 0, 7); cx.fill();
+      cx.globalCompositeOperation = "source-over";
+      glyph(o.g, p[0], p[1], s0, `rgba(${o.rgb[0]},${o.rgb[1]},${o.rgb[2]},${.95*sA})`);
+      cx.textAlign = "center"; cx.font = "500 10px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(243,241,236,${.7*sA})`;
+      cx.fillText(o.name.toUpperCase(), p[0], p[1] + s0 + 16); cx.globalCompositeOperation = "lighter"; }); }
   // the core: the Daemon's light
   const pc = P(0,0,0) || [ox, oy, f/cam.dist], k0 = pc[2], beat = heart(now)*.22*cam.pulse;
   // capped so close-ups keep the stars, the memories and the forces visible
@@ -363,7 +427,101 @@ const HEART = 1150;
 function heart(now){ const ph = (now % HEART)/HEART; return Math.exp(-Math.pow((ph-.06)/.045, 2)) + .55*Math.exp(-Math.pow((ph-.26)/.05, 2)); }
 // The Mac mini, front three-quarter view, drawn so that its front LED sits exactly where the galaxy's core was.
 // cam.macS scales it around the LED (large = the LED fills the screen), cam.macY moves it down for the story.
+/* ---------- the Mac mini, rendered once in real 3D (a WebGL ray-marched model, studio light), then drawn as an image ---------- */
+const MAC3D = {W2: .635, H2: .25, ro: [0, 1.05, 3.4], ta: [0, -.05, 0], fl: 3.2, RW: 1600, RH: 1000};
+let MACIMG = null, macTried = false;
+function macBasis(){ const [ro, ta] = [MAC3D.ro, MAC3D.ta], sub = (a, b) => a.map((v, i) => v - b[i]),
+  nrm = v => { const l = Math.hypot(...v); return v.map(x => x/l); }, crs = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const cw = nrm(sub(ta, ro)), cu = nrm(crs(cw, [0,1,0])), cv = crs(cu, cw); return {cw, cu, cv, sub}; }
+function macProject(X){ const {cw, cu, cv, sub} = macBasis(), d = sub(X, MAC3D.ro), dot = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const z = dot(d, cw), ux = dot(d, cu)/z*MAC3D.fl, uy = dot(d, cv)/z*MAC3D.fl;
+  return [ux*MAC3D.RH + MAC3D.RW/2, MAC3D.RH/2 - uy*MAC3D.RH]; }
+function renderMac(){
+  macTried = true;
+  try {
+    const c = document.createElement("canvas"); c.width = MAC3D.RW; c.height = MAC3D.RH;
+    const gl = c.getContext("webgl", {premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false}); if (!gl) return;
+    const {cw, cu, cv} = macBasis(), v3 = a => `vec3(${a.map(x => x.toFixed(5)).join(",")})`;
+    const fs = `precision highp float;
+uniform vec2 R;
+const float W2 = ${MAC3D.W2.toFixed(3)}, H2 = ${MAC3D.H2.toFixed(3)}, RP = .21, E = .03, GY = -${(MAC3D.H2 + .026).toFixed(3)};
+float sdRect(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+float slab(vec3 p, float hw, float hh, float r, float e){ vec2 w = vec2(sdRect(p.xz, vec2(hw), r) + e, abs(p.y) - hh + e);
+  return min(max(w.x, w.y), 0.) + length(max(w, 0.)) - e; }
+float body(vec3 p){ return slab(p, W2, H2, RP, E); }
+float foot(vec3 p){ return slab(p - vec3(0., -H2 - .012, 0.), W2 - .08, .014, RP - .06, .008); }
+float map(vec3 p){ return min(body(p), foot(p)); }
+vec3 nor(vec3 p){ vec2 e = vec2(.0007, 0.); return normalize(vec3(map(p + e.xyy) - map(p - e.xyy), map(p + e.yxy) - map(p - e.yxy), map(p + e.yyx) - map(p - e.yyx))); }
+vec3 env(vec3 d){
+  float top = smoothstep(.45, .92, d.y);                                   // the big softbox overhead
+  float key = smoothstep(.86, .97, dot(d, normalize(vec3(-.75, .35, .55))));  // a strip light, front left
+  float rim = smoothstep(.88, .98, dot(d, normalize(vec3(.9, .25, -.25))));   // a rim light, right
+  float warm = smoothstep(.6, 1., dot(d, normalize(vec3(.2, .15, 1.))));
+  float back = smoothstep(.2, .95, dot(d, normalize(vec3(0., .35, -1.))));       // a long panel behind the Mac, for the top face      // the galaxy's warm light, behind the viewer
+  float room = smoothstep(-.15, .7, d.y);                                       // a light studio all around
+  float fill = smoothstep(.1, .95, dot(d, normalize(vec3(0., .25, 1.))));       // a large soft panel behind the viewer
+  vec3 c = vec3(.06) + .7*back + .42*room + .75*fill*vec3(1., .97, .92) + 2.1*top*vec3(1., .99, .97) + 1.3*key + .8*rim*vec3(.95, .97, 1.) + .25*warm*vec3(1., .85, .6);
+  float sweep = smoothstep(.2, .95, dot(d, normalize(vec3(0., -.3, 1.))));      // the white studio sweep the front face mirrors
+  return d.y < -.02 ? vec3(.22) + .55*sweep*vec3(1., .98, .95) : c; }
+float hash(float n){ return fract(sin(n)*43758.5453); }
+vec3 glossy(vec3 r, float rough){ vec3 acc = vec3(0.);
+  for (int i = 0; i < 32; i++){ float f = float(i); vec3 j = vec3(hash(f*1.7) - .5, hash(f*2.3 + 1.) - .5, hash(f*3.1 + 2.) - .5);
+    acc += env(normalize(r + rough*j*2.)); } return acc/32.; }
+float ao(vec3 p, vec3 n){ float o = 0., w = 1.; for (int i = 1; i < 6; i++){ float h = .012*float(i); o += w*(h - map(p + n*h)); w *= .6; } return clamp(1. - 6.*o, 0., 1.); }
+float softsh(vec3 p, vec3 l){ float r = 1., t = .02; for (int i = 0; i < 48; i++){ float h = map(p + l*t); r = min(r, 9.*h/t); t += clamp(h, .01, .2); if (r < .001 || t > 4.) break; } return clamp(r, 0., 1.); }
+vec4 shade(vec2 fc){
+  vec2 uv = (fc - .5*R)/R.y;
+  vec3 ro = ${v3(MAC3D.ro)}, rd = normalize(uv.x*${v3(cu)} + uv.y*${v3(cv)} + ${MAC3D.fl.toFixed(3)}*${v3(cw)});
+  float t = 0., d = 1.; for (int i = 0; i < 140; i++){ d = map(ro + rd*t); if (d < .0004 || t > 8.) break; t += d*.9; }
+  if (d < .002){
+    vec3 p = ro + rd*t, n = nor(p), v = -rd, r = reflect(rd, n); float a = ao(p, n), fr = pow(1. - max(dot(n, v), 0.), 5.);
+    if (foot(p) < body(p) + .0005){ vec3 c = vec3(.012) + .05*(.04 + .96*fr)*glossy(r, .5); return vec4(c*a, 1.); }
+    vec3 F0 = vec3(.91, .92, .925), F = F0 + (1. - F0)*fr;
+    vec3 c = F*glossy(r, .28)*.9*a;
+    // the front: two USB-C ports and the headphone jack on the left, the status light on the right
+    if (n.z > .9){ vec2 q = p.xy;
+      for (int k = 0; k < 2; k++){ vec2 pc = vec2(-.47 + .085*float(k), -.03); vec2 h = abs(q - pc) - vec2(.026, .0085);
+        float dp = length(max(h + .0085, 0.)) - .0085; if (dp < 0.) c = vec3(.02) + vec3(.06)*smoothstep(-.006, 0., dp); }
+      float dj = length(q - vec2(-.3, -.03)) - .012; if (dj < 0.) c = vec3(.02) + vec3(.07)*smoothstep(-.004, 0., dj);
+      float dl = length(q - vec2(.47, -.03)) - .0055; if (dl < 0.) c = vec3(.9, .88, .82); }
+    return vec4(c, 1.); }
+  // the desk: no floor, only the contact shadow
+  float tg = (GY - ro.y)/rd.y; if (tg > 0.){ vec3 g = ro + rd*tg; float sh = softsh(g + vec3(0., .001, 0.), normalize(vec3(0., 1., .25)));
+    float cont = smoothstep(.9, 0., sdRect(g.xz, vec2(W2), RP)); float al = (1. - sh)*.75 + cont*.25; return vec4(0., 0., 0., clamp(al, 0., .85)); }
+  return vec4(0.); }
+void main(){ vec4 acc = vec4(0.);
+  for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) acc += shade(gl_FragCoord.xy + (vec2(float(x), float(y)) - .5)*.5);
+  acc /= 4.; gl_FragColor = vec4(pow(acc.rgb, vec3(1./2.2))*acc.a, acc.a); }`;
+    const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o);
+      if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+    const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, "attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}"));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr); gl.useProgram(pr);
+    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, "a"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform2f(gl.getUniformLocation(pr, "R"), c.width, c.height); gl.viewport(0, 0, c.width, c.height);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const img = document.createElement("canvas"); img.width = c.width; img.height = c.height; img.getContext("2d").drawImage(c, 0, 0);
+    const L = macProject([-MAC3D.W2, 0, MAC3D.W2]), Rr = macProject([MAC3D.W2, 0, MAC3D.W2]), led = macProject([.47, -.03, MAC3D.W2]);
+    MACIMG = {img, bw: Rr[0] - L[0], cx: (L[0] + Rr[0])/2, led, off: (led[0] - (L[0] + Rr[0])/2)/(Rr[0] - L[0])};
+  } catch (e) { console.warn("Mac render fell back to 2D:", e.message); MACIMG = null; }
+}
 function drawMac(now){
+  if (!macTried) renderMac();
+  if (!MACIMG) return drawMacFlat(now);
+  const A = Math.min(1, cam.mac), w = Math.min(W*.42, 380) * cam.macS, M = MACIMG, k = w / M.bw;
+  const lx = W/2 + cam.macC*w*M.off, ly = H*cam.macY;
+  cx.save(); cx.globalAlpha = A; cx.globalCompositeOperation = "source-over";
+  cx.imageSmoothingQuality = "high"; cx.drawImage(M.img, lx - M.led[0]*k, ly - M.led[1]*k, M.img.width*k, M.img.height*k);
+  // the LED: the light that was the centre of the galaxy
+  cx.globalCompositeOperation = "lighter";
+  const on = .75 + .25*Math.sin(now/900) + cam.led*.6*heart(now), lr = Math.max(1, w*.0035), gr = lr*(6 + 4*cam.led)*on;
+  const lg = cx.createRadialGradient(lx, ly, 0, lx, ly, gr);
+  lg.addColorStop(0, `rgba(255,250,235,${.8*on})`); lg.addColorStop(.25, `rgba(255,236,190,${.35*on})`); lg.addColorStop(1, "rgba(240,207,138,0)");
+  cx.fillStyle = lg; cx.beginPath(); cx.arc(lx, ly, gr, 0, 7); cx.fill();
+  cx.fillStyle = "#fffaf0"; cx.beginPath(); cx.arc(lx, ly, lr, 0, 7); cx.fill();
+  cx.restore();
+}
+function drawMacFlat(now){
   // a Mac mini, seen from the front and a little above: one block of aluminium, square footprint,
   // rounded corners in plan, a dark base set in underneath, ports front-left, the LED front-right
   const A = Math.min(1, cam.mac), s = cam.macS, w = Math.min(W*.5, 440) * s, h = w*.36, d = w*.2, r = w*.17, k = .1;
@@ -421,6 +579,17 @@ function drawMac(now){
   cx.fillStyle = "#fffaf0"; cx.beginPath(); cx.arc(lx, ly, lr, 0, 7); cx.fill();
   cx.restore();
 }
+// the sources' pictograms: simple line drawings, in the film's own style (not brand logos)
+function glyph(g, x, y, s, col){ cx.save(); cx.translate(x, y); cx.strokeStyle = col; cx.fillStyle = col; cx.lineWidth = Math.max(1.2, s*.09);
+  cx.lineJoin = cx.lineCap = "round"; const h = s/2; cx.beginPath();
+  if (g === "mail"){ cx.rect(-h, -h*.7, s, s*.7); cx.moveTo(-h, -h*.7); cx.lineTo(0, h*.05); cx.lineTo(h, -h*.7); }
+  else if (g === "cal"){ cx.rect(-h, -h*.75, s, s*.85); cx.moveTo(-h, -h*.35); cx.lineTo(h, -h*.35); cx.moveTo(-h*.45, -h); cx.lineTo(-h*.45, -h*.55); cx.moveTo(h*.45, -h); cx.lineTo(h*.45, -h*.55); cx.stroke(); cx.beginPath(); cx.arc(-h*.35, h*.15, s*.06, 0, 7); cx.arc(h*.1, h*.15, s*.06, 0, 7); cx.fill(); cx.beginPath(); }
+  else if (g === "plane"){ cx.moveTo(-h, -h*.05); cx.lineTo(h, -h*.7); cx.lineTo(h*.35, h*.75); cx.lineTo(-h*.05, h*.2); cx.closePath(); cx.moveTo(-h*.05, h*.2); cx.lineTo(h, -h*.7); }
+  else if (g === "pen"){ cx.moveTo(-h*.8, h*.8); cx.lineTo(h*.6, -h*.6); cx.lineTo(h*.85, -h*.35); cx.lineTo(-h*.55, h*1.05); cx.closePath(); cx.moveTo(-h, h*1.0); cx.lineTo(-h*.75, h*.75); }
+  else if (g === "note"){ cx.rect(-h*.8, -h, s*.8, s); for (let i=0;i<3;i++){ cx.moveTo(-h*.45, -h*.45 + i*h*.45); cx.lineTo(h*.45, -h*.45 + i*h*.45); } }
+  else if (g === "spark"){ cx.moveTo(0, -h); cx.quadraticCurveTo(h*.12, -h*.12, h, 0); cx.quadraticCurveTo(h*.12, h*.12, 0, h); cx.quadraticCurveTo(-h*.12, h*.12, -h, 0); cx.quadraticCurveTo(-h*.12, -h*.12, 0, -h); }
+  else if (g === "folder"){ cx.moveTo(-h, -h*.55); cx.lineTo(-h*.3, -h*.55); cx.lineTo(-h*.1, -h*.3); cx.lineTo(h, -h*.3); cx.lineTo(h, h*.7); cx.lineTo(-h, h*.7); cx.closePath(); }
+  cx.stroke(); cx.restore(); }
 function ring(P, rad, style, lw){ cx.strokeStyle = style; cx.lineWidth = lw; cx.beginPath(); let first = true;
   for (let i=0;i<=96;i++){ const a = i/96*6.2832, p = P(Math.cos(a)*rad, 0, Math.sin(a)*rad); if (!p){ first = true; continue; }
     if (first){ cx.moveTo(p[0], p[1]); first = false; } else cx.lineTo(p[0], p[1]); } cx.stroke(); }
@@ -441,8 +610,13 @@ function startMusic(){
 function thump(gain){ if (!AC || !sound || FAST) return; const t = AC.currentTime;
   [[0, 1], [.23, .6]].forEach(([d, v]) => { const o = AC.createOscillator(), g = AC.createGain(); o.type = "sine";
     o.frequency.setValueAtTime(62, t + d); o.frequency.exponentialRampToValueAtTime(38, t + d + .18);
-    g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.32*v*gain, t + d + .015); g.gain.exponentialRampToValueAtTime(.0001, t + d + .3);
-    o.connect(g); g.connect(AC.destination); o.start(t + d); o.stop(t + d + .35); }); }
+    g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.42*v*gain, t + d + .015); g.gain.exponentialRampToValueAtTime(.0001, t + d + .3);
+    o.connect(g); g.connect(AC.destination); o.start(t + d); o.stop(t + d + .35);
+    // laptop speakers can't play 40-60 Hz: a soft upper "knock" (around 130 Hz) makes the beat heard there too
+    const o2 = AC.createOscillator(), g2 = AC.createGain(); o2.type = "triangle";
+    o2.frequency.setValueAtTime(150, t + d); o2.frequency.exponentialRampToValueAtTime(95, t + d + .12);
+    g2.gain.setValueAtTime(0, t + d); g2.gain.linearRampToValueAtTime(.16*v*gain, t + d + .008); g2.gain.exponentialRampToValueAtTime(.0001, t + d + .16);
+    o2.connect(g2); g2.connect(AC.destination); o2.start(t + d); o2.stop(t + d + .2); }); }
 function duck(on){ if (!music) return; const t = AC.currentTime; music.gain.cancelScheduledValues(t);
   music.gain.setTargetAtTime(sound ? (on ? .22 : .55) : 0, t, .4); }
 
@@ -459,14 +633,15 @@ function say(file, text, hold = 900, always = false){
     cut = () => { if (voice) voice.pause(); done(); };
     if (!sound || FAST){ setTimeout(done, (900 + text.length*62)*SPEED); return; }
     voice = new Audio(`voice/${file}.mp3`); duck(true);
-    voice.onended = done; voice.onerror = () => setTimeout(done, 900 + text.length*62);
+    voice.playbackRate = DEVSPEED; voice.onended = done; voice.onerror = () => setTimeout(done, 900 + text.length*62);
     voice.play().catch(voice.onerror);
   });
 }
 // Skip resolves every pending wait and camera move at once, so the film jumps straight to the next question.
 let onSkip = () => {}, skipped = new Promise(r => onSkip = r);
 const wait = ms => skipping ? Promise.resolve() : Promise.race([new Promise(r => setTimeout(r, ms*SPEED)), skipped]);
-const move = (to, ms, ease) => { const p = tween(cam, to, skipping ? 900 : ms, ease); return skipping ? Promise.resolve() : Promise.race([p, skipped]); };
+const move = (to, ms, ease) => { if (jumpTo){ Object.assign(cam, to); return Promise.resolve(); }   // dev jump: land each move at once, in order
+  const p = tween(cam, to, skipping ? 900 : ms, ease); return skipping ? Promise.resolve() : Promise.race([p, skipped]); };
 const $ = id => document.getElementById(id);
 let story = false;   // true while a skippable part of the film plays
 function show(id){ document.querySelectorAll(".layer").forEach(l => { const on = l.id === id; l.classList.toggle("off", !on); l.classList.toggle("on", on); });
@@ -474,7 +649,10 @@ function show(id){ document.querySelectorAll(".layer").forEach(l => { const on =
   $("skip").hidden = !(story && !skipping && !id); }
 function storyOn(on){ story = on; $("skip").hidden = !(story && !skipping); }
 let shotBeat = null;
-function beat(name){ document.body.dataset.beat = name; if (!name.startsWith("q-")) shotBeat = name; }
+function beat(name){
+  // dev jump: the film runs in skip mode until the chosen chapter, then plays normally from there
+  if (jumpTo && name === jumpTo){ jumpTo = null; skipping = false; skipped = new Promise(r => onSkip = r); storyOn(story); }
+  document.body.dataset.beat = name; if (!name.startsWith("q-")) shotBeat = name; }
 const esc = s => s.replace(/[<>&"]/g, "");
 
 /* ---------- answers: app saves to the local server after each one; web builds the install command ---------- */
@@ -549,19 +727,23 @@ async function film(){
   document.querySelectorAll(".dn").forEach(e => e.textContent = answers.daemon_name);
   // beat 4 · memory: it remembers like you do
   beat("memory");
-  await move({observer: 0, dist: 380, tilt: .62, memory: 1}, 3500);
+  memClock = 0;
+  await move({observer: 0, dist: 1500, tilt: .9, memory: 1}, 3500);
   await say("n11", "It remembers the way you do.", 1100);
-  move({dist: 300, tilt: .55}, 9000);
-  await say("n12", "By day, it listens. At night, like sleep, it chooses what to keep.", 1100);
+  move({dist: 1250, tilt: .82}, 6000);
+  // "By day, it listens": the sources stream in. "At night...": the sky darkens and it sorts
+  wait(2600).then(() => { if (!skipping) move({night: 1, dist: 1000, tilt: .5}, 5000); });
+  await say("n12", "By day, it listens. At night, like sleep, it chooses what to keep.", 1600);
+  move({consts: 1}, 2000);
   await say("n13", "Nothing is ever lost.", 1500);
   await say("n34", "But a mind that only remembers is a library. Yours can also act.", 1200);
   // beat 5 · the four forces, orbiting at their own rhythm; the camera visits each one
   beat("forces");
-  move({memory: 0}, 3000);
+  move({memory: 0, night: 0, consts: 0}, 3000);
   await move({dist: 1500, tilt: 1.0, forces: 1}, 4500);
   await say("n14", "Around the core, four forces. Not four tools: four parts of one mind, turning like seasons.", 1200);
   move({labels: 1}, 1500);
-  const lines = [["n15","The Architect. Wood. It notices what you need, sometimes before you do. It draws the plan, and builds the tool."],["n16","The Operator. Fire. It carries the plan into your day. Your inbox, cleared before you wake. A trip, booked. A website, live by morning."],["n17","The Reviewer. Metal. It weighs every piece of work. What isn't right goes back. Only what's ready reaches you."],["n18","The Guardian. Water. It watches over everything. Your secrets stay inside. Nothing goes out without your yes."]];
+  const lines = [["n15","The Architect. It notices what you need, sometimes before you do. It draws the plan, and builds the tool."],["n16","The Operator. It carries the plan into your day. Your inbox, cleared before you wake. A trip, booked. A website, live by morning."],["n17","The Reviewer. It weighs every piece of work. What isn't right goes back. Only what's ready reaches you."],["n18","The Guardian. It watches over everything. Your secrets stay inside. Nothing goes out without your yes."]];
   for (let i=0;i<4;i++){
     if (skipping) break;
     beat("force-" + FORCES[i].el.toLowerCase());
@@ -573,7 +755,7 @@ async function film(){
   // the cycle closes: water feeds wood; a light runs along the shared orbit
   beat("cycle");
   move({dist: 1500, tilt: 1.0, flow: 1}, 3500);
-  await say("n35", "And water feeds the wood. What one learns, the next builds on. The circle turns again, and each turn, it knows you a little better.", 1200);
+  await say("n35", "And the Guardian feeds the Architect. What one learns, the next builds on. The circle turns again, and each turn, it knows you a little better.", 1200);
   move({dist: 700, tilt: .8, core: 1, flow: 0}, 3000);
   move({cname: 1}, 2200);
   await say("n36", "And at the centre, the fifth: your Daemon.", 1600);
@@ -598,6 +780,8 @@ async function film(){
   if (!skipping){ cam.macS = 12; await move({mac: 1, macS: 1, dist: 30000}, 5200, easeInOut); }
   await say("n38", "It was never far away. It lives here, on your Mac.", 1400);
   // beat 8 · Maya's day: how it works, concretely (the Daemon tells it)
+  beat("maya-in");
+  if (!skipping && cam.mac < .5) Object.assign(cam, {mac: 1, macS: 1, dist: 30000});   // dev jump straight to Maya
   if (!skipping) await maya();
   // beat 9 · back through the light, into the universe
   beat("begin");
@@ -622,7 +806,7 @@ async function film(){
 const MOMENTS = [
   {sky: "#f0cf8a", id: "n40", text: "Let me show you what that looks like. This is Maya. She runs a small studio, on her own.",
    html: `<div class="card who"><div class="avatar">M</div><div><b>Maya</b><span>Runs a small studio, on her own.<br>Clients, quotes, product, invoices.</span></div></div>`},
-  {sky: "#ffb48a", id: "n41", text: "Seven in the morning. Her brief is waiting on her reMarkable. In the margin, she writes: follow up the Dupont quote.",
+  {sky: "#ffb48a", id: "n41", text: "Seven in the morning. Her brief is waiting on her paper tablet. In the margin, she writes: follow up the Dupont quote.",
    html: `<div class="tablet"><div class="paper"><b>Morning brief · Tuesday</b><i></i><i></i><i class="s"></i><i></i><i class="s"></i><p class="pen">follow up<br>the Dupont quote</p></div></div>`},
   {sky: "#ffe2a8", id: "n42", text: "Nine. The follow-up is drafted in Telegram. It only goes out after her yes.",
    html: `<div class="phone"><div class="bar">Telegram</div><div class="bubble"><small>Draft to Mr Dupont</small>Hello, a quick follow-up on the quote I sent last week. Happy to adjust it if needed.</div>
@@ -704,7 +888,7 @@ function zoomOut(){ document.body.classList.add("zoomed"); $("back").hidden = fa
   tween(cam, {dist: 3600, tilt: 1.2, forces: 1, labels: 0}, 7000); }
 function zoomBack(){ document.body.classList.remove("zoomed"); $("back").hidden = true; tween(cam, {dist: 1000, tilt: .9}, 3000); }
 function replay(){ skipping = false; skipped = new Promise(r => onSkip = r);
-  Object.assign(cam, {dist: 2600, tilt: 1.05, core: 0, observer: 0, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, flow: 0, cname: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0});
+  Object.assign(cam, {dist: 2600, tilt: 1.05, core: 0, observer: 0, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, flow: 0, cname: 0, night: 0, consts: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0});
   hideStory();
   show(null); film(); }
 
@@ -712,6 +896,7 @@ async function enter(withSound){
   sound = withSound && !FAST; if (sound) startMusic();
   $("mute").hidden = !sound; show(null); $("brand").style.opacity = .5;
   await loadSaved();
+  if (jumpTo){ skipping = true; if (!answers.daemon_name) answers.daemon_name = "Nova"; }
   film();
 }
 
@@ -729,10 +914,18 @@ $("redo").onclick = () => { for (const k of KEYS) if (k !== "daemon_name") delet
   try { localStorage.setItem(STORE, JSON.stringify(answers)); } catch {}
   show(null); $("cmdBox").hidden = $("cmdNote").hidden = $("next").hidden = true; questions().then(handoff); };
 if (APP) document.body.classList.add("app");
+if (DEV){ const bar = document.createElement("div"); bar.id = "devbar";
+  const opt = (v, l, on) => `<option value="${v}"${on ? " selected" : ""}>${l}</option>`;
+  bar.innerHTML = `<b>DEV</b><select id="devSpeed">${[1,1.5,2,3].map(v => opt(v, v + "x", v === DEVSPEED)).join("")}</select>
+    <select id="devFrom">${CHAPTERS.map(([v, l]) => opt(v, l, v === (params.get("from") || "universe"))).join("")}</select><button id="devGo">Go</button>`;
+  document.body.appendChild(bar);
+  $("devGo").onclick = () => { const q = new URLSearchParams(location.search); q.set("speed", $("devSpeed").value); q.set("from", $("devFrom").value);
+    location.search = q.toString().replace(/dev=(&|$)/, "dev$1"); };
+  $("devSpeed").onchange = $("devFrom").onchange = $("devGo").onclick; }
 $("mute").onclick = () => { sound = !sound; $("mute").textContent = sound ? "Sound on" : "Sound off"; $("mute").setAttribute("aria-pressed", String(!sound));
   if (voice) voice.muted = !sound; duck(false); };
 $("skip").onclick = () => { skipping = true; $("skip").hidden = true; onSkip(); if (cut) cut();
-  hideStory(); move({dist: 240, core: 1, observer: 0, memory: 0, labels: 0, flow: 0, pulse: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0}, 900); };
+  hideStory(); move({dist: 240, core: 1, observer: 0, memory: 0, night: 0, consts: 0, labels: 0, flow: 0, pulse: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0}, 900); };
 </script>
 </body>
 </html>
