@@ -20,7 +20,8 @@ app.whenReady().then(() => {
     try { allowed = new URL(details.url).origin === url.origin; } catch {}
     callback({cancel: !allowed});
   });
-  win = new BrowserWindow({width:1100,height:860,minWidth:390,minHeight:640,frame:false,
+  win = new BrowserWindow({width:1100,height:860,minWidth:390,minHeight:640,titleBarStyle:'hiddenInset',  // macOS window buttons; the page has a drag strip
+    
     backgroundColor:'#000000',title:'Alta',show:false,
     webPreferences:{session:ses,contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
   win.webContents.setWindowOpenHandler(() => ({action:'deny'}));

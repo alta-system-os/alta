@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sys
 ROOT = Path(__file__).resolve().parents[2]
-FILES = ['install/onboarding/server.py', 'install/onboarding/BOOTSTRAP.md', 'install/onboarding/journey/index.html',
+FILES = ['install/onboarding/server.py', 'install/onboarding/qr.py', 'install/onboarding/BOOTSTRAP.md', 'install/onboarding/journey/index.html',
          'apps/onboarding/main.cjs', 'apps/onboarding/package.json',
          'apps/onboarding/launch.sh', 'apps/onboarding/icon.png']
 # Voice lines, per section (journey/SCRIPT.md "## Narration" / "## Questions", each with its own voice in

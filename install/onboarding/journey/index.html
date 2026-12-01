@@ -67,6 +67,15 @@ h2{font-weight:300;font-size:clamp(28px,4.2vw,54px);line-height:1.08;letter-spac
 .next li.lit{color:var(--ink);opacity:1}
 .acts{margin-top:30px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 body.app [data-web]{display:none!important}
+/* the end, in the app: the Daemon is awake, say hello (QR for the phone, or chat on this Mac) */
+#awake{margin-top:26px;display:flex;flex-direction:column;align-items:center;gap:16px}
+#awake[hidden]{display:none}
+.tg{display:flex;gap:26px;align-items:center;justify-content:center;flex-wrap:wrap;text-align:left}
+.tg img{width:168px;height:168px;border-radius:14px;box-shadow:0 0 40px #f0cf8a33;image-rendering:pixelated}
+.tg[hidden]{display:none}.tg p{margin:0 0 12px;color:var(--soft);font-size:15px}
+/* Alta.app has macOS window buttons over the page: this strip moves the window */
+#drag{display:none}body.app #drag{display:block;position:fixed;top:0;left:0;right:0;height:30px;z-index:20;-webkit-app-region:drag}
+body.app .brand{top:46px}body.app .top-r{top:40px}
 body.zoomed .layer,body.zoomed #sub{opacity:0!important;pointer-events:none!important}
 #back{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:5}
 /* the pulse: the four seasons, the current one lit */
@@ -199,6 +208,16 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
     <li data-step="2">Your Mac builds your universe</li>
     <li data-step="3"><i class="dn">Your Daemon</i> wakes up and says hello</li>
   </ol>
+  <div id="awake" hidden>
+    <div class="tg" id="tg" hidden>
+      <img id="qr" alt="QR code: open your Daemon on Telegram">
+      <div><p>Scan with your phone,<br>or open it here.</p>
+        <button class="choice primary" id="openTg">Open Telegram</button>
+        <p class="small" id="tgName"></p></div>
+    </div>
+    <div class="row"><button class="choice primary" id="hello" hidden>Say hello</button></div>
+    <p class="small" id="awakeNote"></p>
+  </div>
   <div class="row acts" id="acts" hidden>
     <button class="ghost" id="zoomOut">Zoom out</button>
     <button class="ghost" id="replay">Replay the film</button>
@@ -206,6 +225,7 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
   </div>
 </section>
 
+<div id="drag"></div>
 <div id="sub" role="status" aria-live="polite"></div>
 <button class="ghost" id="mute" hidden aria-pressed="false">Sound on</button>
 <button class="ghost" id="back" hidden>Back</button>
@@ -878,11 +898,38 @@ async function questions(){
 
 let statusTimer = null;
 async function pollStatus(){
-  try { const r = await fetch("/api/status"); if (!r.ok) return; const s = (await r.json()).status || "";
+  try { const r = await fetch("/api/status"); if (!r.ok) return; const d = await r.json(); const s = d.status || "";
     $("status").textContent = s;
-    if (/^Installer finished/.test(s)){ clearInterval(statusTimer); light(3);
-      $("handoffTitle").innerHTML = `<em>${esc(answers.daemon_name || "Your Daemon")}</em> is awake.`;
-      $("handoffSub").textContent = "Check Terminal for the result, then say hello in OpenClaw."; } } catch {}
+    if (d.done) awake(d.done);
+    else if (/^Installer finished/.test(s)){ clearInterval(statusTimer); light(3);   // stopped early: Terminal says why
+      $("handoffTitle").innerHTML = `<em>${esc(answers.daemon_name || "Your Daemon")}</em> is not awake yet.`;
+      $("handoffSub").textContent = "The installer stopped. Terminal says what to fix; then run the same command again."; } } catch {}
+}
+// The installer's last word: {ok, fails, telegram}. Telegram when the bot exists, else the chat on this Mac.
+let lastDone = null;
+function awake(done){
+  lastDone = done; clearInterval(statusTimer); $("next").hidden = $("status").hidden = true;
+  const n = answers.daemon_name || "Your Daemon", en = esc(n);
+  if (!done.ok){
+    $("handoffTitle").innerHTML = `<em>${en}</em> is almost awake.`;
+    $("handoffSub").textContent = `${done.fails} check${done.fails === 1 ? "" : "s"} to fix in Terminal. Then run the same command again: finished steps are skipped.`;
+  } else {
+    $("handoffTitle").innerHTML = `<em>${en}</em> is awake.`;
+    $("handoffSub").textContent = done.telegram ? `Say hello on Telegram. ${n} sets up the rest with you, one question at a time.`
+      : `Say hello. ${n} sets up the rest with you, Telegram included, so you can talk from your phone.`;
+  }
+  $("tg").hidden = !done.telegram;
+  if (done.telegram){ $("qr").src = "/api/telegram-qr.svg"; $("tgName").textContent = "@" + done.telegram; }
+  $("hello").hidden = false; $("hello").textContent = done.telegram ? "Or chat on this Mac" : "Say hello";
+  $("hello").className = done.telegram ? "ghost" : "choice primary";
+  $("awakeNote").textContent = "Nothing leaves your Mac without your yes.";
+  $("awake").hidden = false;
+}
+async function openFor(to, btn){
+  const label = btn.textContent;
+  try { const r = await fetch("/api/open", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to})});
+    btn.textContent = r.ok ? "Opening…" : "Open it from Terminal"; } catch { btn.textContent = "Open it from Terminal"; }
+  setTimeout(() => btn.textContent = label, 4000);
 }
 function light(step){ document.querySelectorAll("#next li").forEach(li => li.classList.toggle("lit", +li.dataset.step === step)); }
 // The end: what happens next, in three short beats, then the way back into the film.
@@ -892,7 +939,8 @@ async function handoff(){
   if (APP){
     $("handoffTitle").innerHTML = `<em>${n}</em> is waking up.`;
     $("handoffSub").textContent = "Your universe is being built on this Mac. Keep Terminal open.";
-    $("status").hidden = false; if (!statusTimer){ pollStatus(); statusTimer = setInterval(pollStatus, 3000); }
+    if (lastDone) awake(lastDone);   // replayed after the install: stay on the end screen
+    else { $("status").hidden = false; if (!statusTimer){ pollStatus(); statusTimer = setInterval(pollStatus, 3000); } }
   } else {
     const picked = {}; for (const k of KEYS) if (k in answers) picked[k] = answers[k];
     $("handoffTitle").innerHTML = `<em>${n}</em> is waiting for you.`;
@@ -934,6 +982,8 @@ $("copy").onclick = async () => { const t = $("cmd").textContent; let ok = false
   if (!ok){ const r = document.createRange(); r.selectNodeContents($("cmd")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
     try { ok = document.execCommand("copy"); } catch {} }
   $("copy").textContent = ok ? "Copied" : "Selected: press ⌘C"; };
+$("openTg").onclick = () => openFor("telegram", $("openTg"));
+$("hello").onclick = () => openFor("chat", $("hello"));
 $("zoomOut").onclick = zoomOut; $("back").onclick = zoomBack; $("replay").onclick = replay;
 $("redo").onclick = () => { for (const k of KEYS) if (k !== "daemon_name") delete answers[k];
   try { localStorage.setItem(STORE, JSON.stringify(answers)); } catch {}
