@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Alta · Enter the universe</title>
+<meta name="color-scheme" content="dark">
+<style>
+:root{--ink:#f3f1ec;--soft:#d9d6cf;--dim:#8d8a84;--gold:#f0cf8a;--line:#ffffff1a}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#000;color:var(--ink);overflow:hidden;-webkit-font-smoothing:antialiased;
+  font:300 16px/1.5 "Hanken Grotesk","SF Pro Display",-apple-system,system-ui,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.layer{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+  padding:0 24px;pointer-events:none;transition:opacity 1.6s cubic-bezier(.2,.7,.2,1)}
+.layer.off{opacity:0}.layer.on{pointer-events:auto}
+.brand{position:fixed;top:28px;left:32px;font-weight:500;letter-spacing:.02em;font-size:17px;z-index:5;display:flex;gap:10px;align-items:center;transition:opacity 1.2s}
+.brand i{width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 12px var(--gold)}
+.top-r{position:fixed;top:22px;right:28px;z-index:5;display:flex;gap:10px}
+.ghost{all:unset;cursor:pointer;font-size:13px;color:var(--soft);padding:9px 16px;border-radius:999px;border:1px solid var(--line);
+  backdrop-filter:blur(8px);background:#00000040;transition:.2s}.ghost:hover{border-color:#ffffff40;color:var(--ink)}
+h1{font-weight:300;font-size:clamp(40px,7vw,96px);line-height:1.02;letter-spacing:-.035em}
+h1 em{font-style:normal;color:var(--gold)}
+.sub{color:var(--soft);font-size:clamp(16px,1.6vw,20px);margin-top:22px;max-width:560px}
+.enter{all:unset;cursor:pointer;margin-top:44px;padding:16px 34px;border-radius:999px;background:var(--ink);color:#000;font-weight:500;font-size:16px;
+  letter-spacing:.01em;box-shadow:0 0 60px #f0cf8a33;transition:transform .25s,box-shadow .25s}
+.enter:hover{transform:scale(1.03);box-shadow:0 0 90px #f0cf8a55}
+.hint{margin-top:18px;font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim)}
+.silent{all:unset;cursor:pointer;margin-top:14px;font-size:13px;color:var(--dim);border-bottom:1px solid #ffffff22}
+/* film subtitles */
+#sub{position:fixed;left:0;right:0;bottom:12vh;text-align:center;padding:0 8vw;font-size:clamp(18px,2.1vw,28px);font-weight:300;
+  letter-spacing:.01em;color:var(--ink);text-shadow:0 2px 24px #000;opacity:0;transition:opacity .9s ease;pointer-events:none;z-index:4}
+#sub.show{opacity:1}
+/* question */
+.q label{display:block;font-size:12px;letter-spacing:.24em;text-transform:uppercase;color:var(--dim);margin-bottom:18px}
+.q input{all:unset;width:min(80vw,520px);text-align:center;font-size:clamp(30px,4.5vw,56px);font-weight:300;letter-spacing:-.02em;
+  border-bottom:1px solid #ffffff30;padding:6px 0 12px;caret-color:var(--gold)}
+.q input::placeholder{color:#ffffff26}
+.q .row{margin-top:34px;display:flex;gap:12px;justify-content:center}
+.cmd{margin-top:30px;display:flex;align-items:center;gap:14px;background:#0b0b0dcc;border:1px solid var(--line);border-radius:14px;padding:14px 14px 14px 20px;
+  max-width:min(92vw,760px);backdrop-filter:blur(10px)}
+.cmd code{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.small{font-size:13px;color:var(--dim);margin-top:14px;max-width:520px}
+#mute{position:fixed;bottom:24px;right:28px;z-index:5}
+@media(max-width:600px){.brand{left:20px;top:22px}.top-r{right:16px;top:16px}#sub{bottom:16vh}}
+@media(prefers-reduced-motion:reduce){.layer{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div class="brand" id="brand"><i></i>Alta</div>
+<div class="top-r"><button class="ghost" id="skip" hidden>Skip</button></div>
+
+<section class="layer on" id="threshold">
+  <h1>Every mind<br>is a <em>universe.</em></h1>
+  <p class="sub">Yours, private, alive on your Mac.</p>
+  <button class="enter" id="enter">Enter the universe</button>
+  <p class="hint">Sound on · about two minutes</p>
+  <button class="silent" id="enterSilent">Enter without sound</button>
+</section>
+
+<section class="layer off q" id="qName">
+  <label for="name">Name your Daemon</label>
+  <input id="name" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Type a name">
+  <div class="row"><button class="enter" id="nameOk" style="margin-top:0">This is its name</button></div>
+  <p class="small">You can change it any time. It will never be called after us.</p>
+</section>
+
+<section class="layer off" id="handoff">
+  <h1 id="handoffTitle"></h1>
+  <p class="sub" id="handoffSub"></p>
+  <div class="cmd" id="cmdBox" hidden><code id="cmd"></code><button class="ghost" id="copy">Copy</button></div>
+  <p class="small" id="cmdNote" hidden>Paste it in Terminal. Your answers travel inside the command and stay on your Mac.</p>
+</section>
+
+<div id="sub" role="status" aria-live="polite"></div>
+<button class="ghost" id="mute" hidden aria-pressed="false">Sound on</button>
+
+<script>
+"use strict";
+/* ---------- mode: the same page runs in Alta.app (local server with token) and on the website ---------- */
+const params = new URLSearchParams(location.search);
+const APP = params.has("token") || window.ALTA_MODE === "app";
+const INSTALL = "curl -fsSL https://os.altasystem.ai/install | bash";
+const answers = {};
+
+/* ---------- galaxy: 3D particle spiral, rendered in 2D canvas with a moving camera ---------- */
+const cv = document.getElementById("sky"), cx = cv.getContext("2d");
+let W, H, DPR;
+function resize(){ DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+  cv.width = W*DPR; cv.height = H*DPR; cx.setTransform(DPR,0,0,DPR,0,0); }
+addEventListener("resize", resize); resize();
+
+const N = innerWidth < 700 ? 9000 : 16000, stars = new Float32Array(N*5); // x,y,z,size,hue
+(function seed(){ let s = 7; const r = () => (s = (s*16807) % 2147483647) / 2147483647;
+  for (let i=0;i<N;i++){
+    const arm = i % 3, t = Math.pow(r(), .55), rad = 30 + t*1100, ang = arm*2.094 + rad*0.0062 + (r()-.5)*(0.9 - t*.5);
+    const spread = (1-t)*60 + 18, j = i*5;
+    stars[j]   = Math.cos(ang)*rad + (r()-.5)*spread*2;
+    stars[j+1] = (r()-.5)*(spread*.55)*(1.2-t);
+    stars[j+2] = Math.sin(ang)*rad + (r()-.5)*spread*2;
+    stars[j+3] = r() < .015 ? 1.9 : .5 + r()*.9;
+    stars[j+4] = t; }
+})();
+const bg = Array.from({length:500}, () => [Math.random(), Math.random(), Math.random()*.8+.2]);
+
+// camera state, animated by the timeline
+const cam = {dist: 2600, tilt: 1.05, spin: 0, core: 0, observer: 0, fov: 900};
+const tw = []; // active tweens
+function tween(obj, to, ms, ease = easeInOut){ const from = {}; for (const k in to) from[k] = obj[k];
+  const t0 = performance.now(); return new Promise(res => tw.push({obj, from, to, t0, ms, ease, res})); }
+function easeInOut(t){ return t<.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2; }
+function easeOut(t){ return 1 - Math.pow(1-t, 4); }
+
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(50, now - last); last = now;
+  for (let i = tw.length-1; i >= 0; i--){ const a = tw[i], p = Math.min(1, (now - a.t0)/a.ms), e = a.ease(p);
+    for (const k in a.to) a.obj[k] = a.from[k] + (a.to[k]-a.from[k])*e; if (p >= 1){ tw.splice(i,1); a.res(); } }
+  cam.spin += dt * 0.000045;
+  draw(now);
+  requestAnimationFrame(frame);
+}
+function draw(now){
+  cx.fillStyle = "#000"; cx.fillRect(0,0,W,H);
+  for (const [x,y,a] of bg){ cx.fillStyle = `rgba(255,255,255,${a*.35})`; cx.fillRect(x*W, y*H, 1, 1); }
+  const ox = W/2, oy = H/2, cs = Math.cos(cam.spin), sn = Math.sin(cam.spin), ct = Math.cos(cam.tilt), st = Math.sin(cam.tilt);
+  const f = cam.fov * Math.min(W,H)/900;
+  cx.globalCompositeOperation = "lighter";
+  for (let i=0;i<N;i++){ const j=i*5;
+    let x = stars[j], y = stars[j+1], z = stars[j+2];
+    const x1 = x*cs - z*sn, z1 = x*sn + z*cs;          // spin
+    const y2 = y*ct - z1*st, z2 = y*st + z1*ct;         // tilt
+    const zc = z2 + cam.dist; if (zc < 20) continue;
+    const k = f / zc, px = ox + x1*k, py = oy + y2*k;
+    if (px < -10 || px > W+10 || py < -10 || py > H+10) continue;
+    const t = stars[j+4], sz = Math.max(.35, stars[j+3]*k*2.2);
+    const a = Math.min(1, (.25 + (1-t)*.6) * Math.min(1, 1600/zc));
+    const r = 255, g = 200 + t*45, b = 150 + t*105;      // warm core, cool rim
+    cx.fillStyle = `rgba(${r},${g|0},${b|0},${a})`;
+    cx.fillRect(px, py, sz, sz);
+  }
+  // the core: the Daemon's light
+  const zc = cam.dist, k = f/zc, glow = (180 + cam.core*520) * k + 8 + cam.core*40;
+  const pulse = 1 + Math.sin(now/900)*.04*cam.core;
+  const g = cx.createRadialGradient(ox, oy, 0, ox, oy, glow*pulse);
+  g.addColorStop(0, `rgba(255,244,214,${.55+cam.core*.45})`); g.addColorStop(.18, `rgba(240,207,138,${.25+cam.core*.35})`);
+  g.addColorStop(1, "rgba(240,207,138,0)");
+  cx.fillStyle = g; cx.beginPath(); cx.arc(ox, oy, glow*pulse, 0, 7); cx.fill();
+  cx.globalCompositeOperation = "source-over";
+  // the observer: a small presence outside the galaxy, a thin line of sight to the centre
+  if (cam.observer > .01){ const a = cam.observer, px = W*.86, py = H*.2;
+    cx.strokeStyle = `rgba(243,241,236,${.18*a})`; cx.setLineDash([2,6]); cx.beginPath(); cx.moveTo(px,py); cx.lineTo(ox,oy); cx.stroke(); cx.setLineDash([]);
+    cx.fillStyle = `rgba(243,241,236,${.9*a})`; cx.beginPath(); cx.arc(px,py,3.2,0,7); cx.fill();
+    cx.font = "500 11px Hanken Grotesk, system-ui"; cx.textAlign = "center"; cx.fillStyle = `rgba(243,241,236,${.7*a})`;
+    cx.fillText("YOU", px, py - 14); }
+}
+requestAnimationFrame(frame);
+
+/* ---------- sound: cinematic drone (WebAudio) + narrator lines, music ducks under the voice ---------- */
+let AC, music, sound = true, voice = null;
+function startMusic(){
+  AC = new (window.AudioContext || window.webkitAudioContext)();
+  music = AC.createGain(); music.gain.value = 0; music.connect(AC.destination);
+  const lp = AC.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 420; lp.Q.value = .7; lp.connect(music);
+  [[55,0],[55.4,0],[82.4,-4],[110,-9]].forEach(([fr,det]) => { const o = AC.createOscillator(), g = AC.createGain();
+    o.type = "sawtooth"; o.frequency.value = fr; o.detune.value = det; g.gain.value = .07; o.connect(g); g.connect(lp); o.start(); });
+  const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = .05; lg.gain.value = 220; lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
+  music.gain.linearRampToValueAtTime(.55, AC.currentTime + 6);
+}
+function duck(on){ if (!music) return; const t = AC.currentTime; music.gain.cancelScheduledValues(t);
+  music.gain.setTargetAtTime(sound ? (on ? .22 : .55) : 0, t, .4); }
+
+const subEl = document.getElementById("sub");
+function say(file, text, hold = 900){
+  return new Promise(res => {
+    subEl.textContent = text; subEl.classList.add("show");
+    const done = () => { duck(false); subEl.classList.remove("show"); setTimeout(res, hold); };
+    if (!sound){ setTimeout(done, 900 + text.length*62); return; }
+    voice = new Audio(`voice/${file}.mp3`); duck(true);
+    voice.onended = done; voice.onerror = () => setTimeout(done, 900 + text.length*62);
+    voice.play().catch(voice.onerror);
+  });
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => document.getElementById(id);
+function show(id){ document.querySelectorAll(".layer").forEach(l => { const on = l.id === id; l.classList.toggle("off", !on); l.classList.toggle("on", on); }); }
+
+/* ---------- the film ---------- */
+async function enter(withSound){
+  sound = withSound; if (sound) startMusic();
+  $("mute").hidden = !sound; $("skip").hidden = false; show(null); $("brand").style.opacity = .5;
+  // beat 1 · the universe
+  tween(cam, {dist: 1500, tilt: .95}, 9000);
+  await wait(1200);
+  await say("n01", "Every mind is a universe.");
+  await say("n02", "Yours has never had a place to live.");
+  tween(cam, {dist: 520, tilt: .72}, 7000);
+  await say("n03", "Until now.", 1600);
+  // beat 2 · the Daemon
+  await tween(cam, {dist: 240, core: 1}, 3500, easeOut);
+  await say("n04", "At its centre... a light.");
+  await say("n05", "The ancients called it the daimon. The spirit that walks beside you.");
+  await say("n06", "In machines, a daemon is the process that never sleeps.");
+  await say("n07", "It keeps your memories. It learns how you think.");
+  tween(cam, {observer: 1}, 2500);
+  await say("n08", "It is your reflection. Not you.");
+  await say("n09", "You are the observer. Outside the galaxy... looking in.", 1200);
+  await say("n10", "Every daemon has a name. What will you call yours?", 400);
+  show("qName"); setTimeout(() => $("name").focus(), 400);
+}
+
+function b64url(o){ return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
+async function named(){
+  const n = $("name").value.trim().replace(/\s+/g, " ");
+  if (!n || /^alta[iï]s$/i.test(n)) { $("name").focus(); return; }
+  answers.daemon_name = n;
+  tween(cam, {observer: 0, dist: 900, tilt: .9}, 5000);
+  if (APP){
+    try { await fetch(`/api/answers?token=${encodeURIComponent(params.get("token"))}`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(answers)}); } catch {}
+    $("handoffTitle").innerHTML = `<em>${n.replace(/[<>&]/g,"")}</em> is waking up.`;
+    $("handoffSub").textContent = "Your universe is being built on this Mac. The journey continues.";
+  } else {
+    $("handoffTitle").innerHTML = `<em>${n.replace(/[<>&]/g,"")}</em> is waiting for you.`;
+    $("handoffSub").textContent = "One command, and your universe begins on your Mac.";
+    $("cmd").textContent = `${INSTALL} -s -- --answers ${b64url(answers)}`;
+    $("cmdBox").hidden = false; $("cmdNote").hidden = false;
+  }
+  show("handoff");
+}
+
+$("enter").onclick = () => enter(true);
+$("enterSilent").onclick = () => enter(false);
+$("nameOk").onclick = named;
+$("name").addEventListener("keydown", e => { if (e.key === "Enter") named(); });
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText($("cmd").textContent); $("copy").textContent = "Copied"; } catch {} };
+$("mute").onclick = () => { sound = !sound; $("mute").textContent = sound ? "Sound on" : "Sound off"; $("mute").setAttribute("aria-pressed", String(!sound));
+  if (voice) voice.muted = !sound; duck(false); };
+$("skip").onclick = () => { if (voice) voice.pause(); subEl.classList.remove("show"); tween(cam, {dist: 240, core: 1, observer: 0}, 1500); show("qName"); };
+</script>
+</body>
+</html>
