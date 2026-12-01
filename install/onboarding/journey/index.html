@@ -88,7 +88,7 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
   <label for="name">Name your Daemon</label>
   <input id="name" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Type a name">
   <div class="row"><button class="enter" id="nameOk" style="margin-top:0">This is its name</button></div>
-  <p class="small">You can change it any time. It will never be called after us.</p>
+  <p class="small">You can change it any time.</p>
 </section>
 
 <section class="layer off" id="begin">
@@ -356,8 +356,8 @@ function choose(id){ return new Promise(res => { show(id); const btns = $(id).qu
   btns.forEach(b => b.onclick = () => { btns.forEach(x => x.onclick = null); res(b.dataset.v); }); }); }
 function askName(){ return new Promise(res => { show("qName"); setTimeout(() => $("name").focus(), 400);
   const go = () => { const n = $("name").value.trim().replace(/\s+/g, " ");
-    if (!n || /^alta[iï]s$/i.test(n)) { const hint = $("qName").querySelector(".small");
-      hint.textContent = n ? "That name is taken: Alta's own assistant is called Altaïs. Pick another one." : "Type a name first, then press the button.";
+    if (!n) { const hint = $("qName").querySelector(".small");
+      hint.textContent = "Type a name first, then press the button.";
       hint.style.color = "#ffd28a"; $("name").focus(); return; } $("nameOk").onclick = null; $("name").onkeydown = null; res(n); };
   $("nameOk").onclick = go; $("name").onkeydown = e => { if (e.key === "Enter") go(); }; }); }
 function askTime(){ return new Promise(res => { show("qTime"); setTimeout(() => $("time").focus(), 400);

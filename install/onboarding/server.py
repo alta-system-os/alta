@@ -30,8 +30,6 @@ def validate(data):
             raise ValueError('Choose one of the offered options.')
         if key in TEXT and len(value) > TEXT[key]:
             raise ValueError('That answer is too long.')
-        if key == 'daemon_name' and value.strip().casefold() in ('altaïs', 'altais'):
-            raise ValueError('Please choose your own name, not Alta System’s agent name.')
         if key == 'briefing_time' and not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', value):
             raise ValueError('Use a time such as 07:00.')
     return {k: v.strip() for k, v in data.items()}
