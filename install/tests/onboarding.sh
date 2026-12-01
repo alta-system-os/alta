@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory() as tmp:
   assert req('/api/answers',{'daemon_name':'Nova'},origin_header=False)[0]==403
   assert req('/api/answers',{'daemon_name':'Nova'},extra={'Origin':'https://evil.test'})[0]==403
   assert req('/api/answers',extra={'Host':'evil.test'})[0]==403
-  for data in [{'token':'secret'},{'tablet':'shell'},{'daemon_name':'Altaïs'},{'daemon_name':''},{'briefing_time':'99:99'},{'first_priority':'x'*141},{'daemon_name':'x'*25},{'briefing':True}]:
+  for data in [{'token':'secret'},{'tablet':'shell'},{'daemon_name':''},{'briefing_time':'99:99'},{'first_priority':'x'*141},{'daemon_name':'x'*25},{'briefing':True}]:
    assert req('/api/answers',data)[0]==400,data
   assert not answers.exists()
   assert req('/api/answers',{'daemon_name':'Nova','telegram':'later'})[0]==200

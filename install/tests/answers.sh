@@ -55,7 +55,7 @@ python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8"));
 echo "PASS merge keeps earlier answers, newer ones win"
 
 before="$(shasum "$FILE")"
-for bad in '{"token":"secret"}' '{"daemon_name":"Nova","password":"x"}' '{"tablet":"shell"}' '{"daemon_name":"Altaïs"}' \
+for bad in '{"token":"secret"}' '{"daemon_name":"Nova","password":"x"}' '{"tablet":"shell"}' \
            '{"daemon_name":""}' '{"briefing_time":"99:99"}' '{"briefing":true}' '[1,2]' '{}' \
            "{\"first_priority\":\"$(printf 'x%.0s' $(seq 141))\"}" '{"daemon_name":"a\u0007b"}'; do
   out="$(run "$(enc "$bad")")"
@@ -67,7 +67,7 @@ for raw in 'not base64!' '$(touch /tmp/pwn)' "$(printf 'eyJh' )"; do
 done
 [ "$(shasum "$FILE")" = "$before" ] || fail "a rejected command changed the saved answers"
 [ ! -e /tmp/pwn ] || fail "shell text executed"
-echo "PASS rejects unknown keys, credentials, bad values, Altaïs, long text, control chars, non-base64, non-object; file untouched"
+echo "PASS rejects unknown keys, credentials, bad values, long text, control chars, non-base64, non-object; file untouched"
 
 # exactly 140 characters is allowed (the page's maxlength)
 out="$(run "$(enc "{\"first_priority\":\"$(printf 'y%.0s' $(seq 140))\"}")")"

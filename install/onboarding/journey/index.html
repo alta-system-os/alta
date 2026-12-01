@@ -234,7 +234,7 @@ function draw(now){
     const x1 = x*cs - z*sn, z1 = x*sn + z*cs, y2 = y*ct - z1*st, z2 = y*st + z1*ct, zc = z2 + cam.dist;
     if (zc < 20) return null; const k = f/zc; return [ox + x1*k, oy + y2*k, k, zc]; };
   // season tint (the pulse): blends the warm core towards the current season's colour
-  const si = Math.min(3, Math.floor(cam.season)), sf = cam.season - si, sA = SEASONS[si], sB = SEASONS[Math.min(3, si+1)];
+  const sv = Math.max(0, Math.min(3, cam.season || 0)), si = Math.min(3, Math.floor(sv)), sf = sv - si, sA = SEASONS[si], sB = SEASONS[Math.min(3, si+1)];
   const tint = cam.pulse * .55, sc = [mix(sA[0],sB[0],sf), mix(sA[1],sB[1],sf), mix(sA[2],sB[2],sf)];
   cx.globalCompositeOperation = "lighter";
   for (let i=0;i<N;i++){ const j=i*5, p = P(stars[j], stars[j+1], stars[j+2]); if (!p) continue;

@@ -57,8 +57,7 @@ Then: "A few quick settings and I take it from there. Shall we?" and go to the q
 
 ### Q1 · My name
 "I'm your Daemon. In ancient Greece the daimōn was each person's guiding spirit; in computing, a daemon quietly
-runs in the background. What would you like to call me?" No default and never Altaïs/Altais: that is Alta System's
-own agent. → `openclaw agents set-identity`, and IDENTITY.md (Name).
+runs in the background. What would you like to call me?" No default; any name is fine, Altaïs included. → `openclaw agents set-identity`, and IDENTITY.md (Name).
 
 ### Q2 · Telegram
 "Do you want to talk to me from your phone too, on Telegram?" [yes]
