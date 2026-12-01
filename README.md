@@ -9,7 +9,9 @@ curl -fsSL https://os.altasystem.ai/install | bash
 
 Run it as your admin user in Terminal (not with sudo). It prepares the Mac, installs OpenClaw and Claude Code (you sign
 in once), fetches this repository at the pinned release into `~/alta_system/alta-system/engine`, sets up the Daemon
-and the core agents, then opens your galaxy for a one-minute welcome tour. Your Daemon takes over in chat.
+and the core agents. A local Alta window opens at the start: tour your galaxy and answer a few preferences while
+downloads and sign-ins run. Your Daemon takes over in chat, without asking again. See [onboarding](install/onboarding/README.md)
+for the browser fallback and privacy details.
 
 ## The galaxy
 
@@ -35,6 +37,7 @@ and the core agents, then opens your galaxy for a one-minute welcome tour. Your 
 python3.13 scripts/install/alta-bootstrap selftest
 python3.13 -m unittest discover -s views/galaxy/tests
 bash install/tests/flow.sh && bash install/tests/engine-pin.sh && bash install/tests/pipe-safe.sh
+bash install/tests/onboarding.sh
 ```
 
 ## Releases

@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Welcome to your galaxy — Alta System</title>
-<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600&display=swap" rel="stylesheet">
+
 <style>
 :root{--bg:#000;--ink:#f2f1ee;--ink-soft:#e4e2dd;--muted:#a1a1a6;--dim:#8e8e93;--arc:#9fc4ff;--arc-soft:#d9e6fa;--line:#f2f1ee1f;--card:#0b0b0c}
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#000;color:var(--ink);font:400 16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
@@ -30,14 +30,18 @@ svg#sys{width:100%;height:100%;overflow:visible}
 .btn2{all:unset;cursor:pointer;padding:8px 18px;border-radius:999px;border:1px solid var(--line);color:var(--ink-soft);font-size:13px;margin-top:6px;display:inline-block}
 .pinfo{color:var(--ink-soft)!important;border:0!important;padding:0!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.stage{overflow-y:auto;padding-bottom:110px}.copy{flex-shrink:0}.scene{min-height:200px}.question .scene{position:fixed;inset:40% 0 0;margin:auto;opacity:.2;pointer-events:none;z-index:-1}.question .copy{width:100%;max-width:760px}
+form{text-align:left;max-width:560px;margin:22px auto}form label{display:block;color:var(--ink-soft);font-size:15px;margin:12px 0}input:not([type=radio]),textarea{display:block;width:100%;margin-top:8px;padding:12px 14px;background:#0b0f18e8;border:1px solid #9fc4ff50;border-radius:12px;color:var(--ink);font:inherit}textarea{height:80px;resize:vertical}fieldset{border:0;padding:0;display:flex;flex-wrap:wrap;gap:10px}fieldset label{flex:1;min-width:135px;border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;background:#0b0f18dd}fieldset label:has(:checked){border-color:var(--arc);background:#182334}input[type=radio]{accent-color:var(--arc);margin-right:10px}legend{font-size:13px;color:var(--muted)}[hidden]{display:none!important}#error{color:#e8a184;font-size:14px}.nav{bottom:0;padding:18px 10px;background:#000d}.nav button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--arc);outline-offset:4px}.nav button:disabled{opacity:.5;cursor:wait}#status{max-width:50%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}.bar{-webkit-app-region:drag}.bar span{-webkit-app-region:no-drag}
+@media(max-width:600px){.stage{padding-top:3vh}.copy p{font-size:16px}h1{font-size:36px}.dots{display:none}.bar{padding:0 20px}.scene{min-height:210px}}
 </style></head><body>
 <canvas id="sky"></canvas>
-<div class="bar"><b>Alta</b><span id="where">Welcome</span></div>
+<div class="bar"><b>Alta</b><span id="status" role="status">Preparing your universe</span><span id="where">Welcome</span></div>
 <div class="stage"><div class="copy" id="copy"></div><div class="scene"><svg id="sys" viewBox="-340 -300 680 600" preserveAspectRatio="xMidYMid meet"></svg></div></div>
 <div class="nav"><button id="prev">Back</button><div class="dots" id="dots"></div><button id="next" class="primary">Begin</button></div>
 <script>
-const OWNER=__OWNER_JSON__; let BRAIN=localStorage.getItem("alta.double")||__BRAIN_JSON__;const UNNAMED=BRAIN==="your agent";if(UNNAMED)BRAIN="Daemon";
-const STATS=__STATS__;   // filled by alta-map build from galaxy-data.json
+const OWNER=typeof __OWNER_JSON__ === "undefined" ? "there" : __OWNER_JSON__; let BRAIN="your Daemon";
+const STATS=typeof __STATS__ === "undefined" ? {modules:0,running:0,building:0,pulsars:3,pulsarsAlert:0,ships:4} : __STATS__;   // filled by alta-map build from galaxy-data.json
 const P=[ // the five core planets, Memory on the inner orbit (Earth: the stable centre)
  {id:"memory",cad:900,cadTxt:"intake every 15 min",name:"MEMORY",fn:"State",el:"土 Earth",c:"#d8c48e",r:112,a:0,s:38,mode:"prod"},
  {id:"operator",cad:300,cadTxt:"pulse every 5 min",name:"OPERATOR",fn:"Run",el:"火 Fire",c:"#e8a184",r:145,a:72,s:30,mode:"launch"},
@@ -49,17 +53,59 @@ const MODES={prod:{c:"#e7c46a",t:"Prod · the centre. Stability, backups, normal
  launch:{c:"#ff8a5c",t:"Launch · summer. What your users see comes first; only urgent work starts."},
  debug:{c:"#d6dde8",t:"Debug · autumn. No building: find the cause, fix it. Reviewer and Operator lead."},
  rest:{c:"#6aa3ff",t:"Rest · winter. Only the essentials; credits saved. Guardian keeps watch."}};
-let step=Math.min(8,Math.max(0,(parseInt((location.hash||"").slice(1)||new URLSearchParams(location.search).get("s"))||1)-1)),mode="prod",speed=1,anom=0,fleet=false;
+let step=Math.min(14,Math.max(0,(parseInt((location.hash||"").slice(1)||new URLSearchParams(location.search).get("s"))||1)-1)),mode="prod",speed=1,anom=0,fleet=false;
 const S=[
  {k:"Welcome",h:`${["Good night","Good morning","Good afternoon","Good evening"][Math.floor(new Date().getHours()/6)]}, <em>${OWNER}</em>.`,p:[`This is your universe. Not a chat window: a small system of agents that lives on your Mac, remembers for you, builds what you need and keeps it all running while you sleep.`,`Let me show you around. It takes a minute.`],show:["sun"]},
  {k:"Your galaxy",h:"Everything you own, in one galaxy.",p:[`Every tool, workflow and connection you use is a world in your galaxy. Some are running, some are still being built.`],facts:[[STATS.modules,"worlds"],[STATS.running,"running"],[STATS.building,"building"]].filter(f=>f[0]),show:["sun","dust"]},
- {k:"The centre",h:`At the centre: <em>your Daemon</em>.`,p:[`It holds your experience and your memories, and it is the one you talk to. It learns how you think, takes your requests, does most of the work and hands the rest to the right teammate.`,`It is your reflection as the system knows it, not you. You are the one looking at this screen, outside the galaxy: the observer. It serves you; it never becomes you.`,`In ancient Greece, the daimōn was each person's guiding spirit; in computing, a daemon quietly runs in the background. Keep the name, or give it your own.`],name:true,show:["sun","dust"]},
+ {k:"The centre",h:`At the centre: <em>your Daemon</em>.`,p:[`It holds your experience and your memories, and it is the one you talk to. It learns how you think, takes your requests, does most of the work and hands the rest to the right teammate.`,`It is your reflection as the system knows it, not you. You are the one looking at this screen, outside the galaxy: the observer. It serves you; it never becomes you.`,`In ancient Greece, the daimōn was each person's guiding spirit; in computing, a daemon quietly runs in the background. You will choose its name in a moment.`],show:["sun","dust"]},
  {k:"How it remembers",h:"It remembers like you do.",p:[`Everything your devices capture reaches your Daemon through a reader that sees but has no hands: it can read a video, never act on it.`,`New things wait in a short-term memory first. At night, like sleep, your Daemon decides what becomes a lasting memory, always noting where it came from. What keeps coming back becomes a habit it can automate for you. Nothing is forgotten: what was never confirmed goes to the archive.`,`And an idea it hears is never an order: acting always needs your yes, or the trust you gave that source.`],show:["sun","dust","pulsars"]},
  {k:"Four planets",h:"Four agents keep it alive.",p:[`Around your Daemon, four agents each hold one function, and they feed each other in a cycle: Architect builds, Operator runs, Reviewer checks every change, Guardian protects the reserves.`,`Each planet turns at its real rhythm: the faster it wakes, the shorter its year. Tap one.`],show:["sun","dust","planets"]},
  {k:"Seasons",h:"Your system has seasons.",p:[`One mode at a time, and the mode decides what is at the centre. In prod, your Daemon is. Say "we're in build mode" and the Architect moves to the centre; the whole system follows. Try it.`],modes:true,show:["sun","dust","planets"]},
  {k:"Pulsars",h:"Pulsars are its heartbeat.",p:[`${STATS.pulsars||"Small"} timers beat every few minutes, hours or days. They cost nothing while all is well, and only wake an agent when something needs it. If anomalies pile up, Guardian proposes the debug season by itself.`],pulse:true,show:["sun","dust","planets","pulsars"]},
  {k:"The night fleet",h:"At night, the fleet goes to work.",p:[`While you sleep, up to four tasks run in parallel on your machines: builds, backups, reviews. In the morning, your brief tells you what came back.`],show:["sun","dust","planets","pulsars","fleet"]},
- {k:"Ready",h:"Your galaxy is ready.",p:[`From here, just talk to ${BRAIN} in the OpenClaw app. Each agent will suggest things when they become useful, never before. You say yes or no.`],end:true,show:["sun","dust","planets","pulsars","fleet"]}];
+ {k:"Make it yours",h:"What will you call <em>your Daemon</em>?",p:["A name that means something to you. There is no default: this is your companion, not someone else’s.","Your answers stay on this Mac. Please never enter passwords, tokens or other secrets here."],q:"name",show:["sun","dust"]},
+ {k:"Keep in touch",h:"Your Daemon, <em>in your pocket</em>.",p:["Would you like to talk to your team on Telegram, too? Each agent gets its own topic. Sign-in happens separately, never in this form."],q:"telegram",show:["sun","dust"]},
+ {k:"Your morning",h:"Wake up to <em>what matters</em>.",p:["A one-page brief: your meetings and what to prepare, the weather and sunrise, decisions waiting on you, and what your agents did overnight.","Add news from your field, birthdays or people to reply to. Later, your Daemon can offer a short audio podcast and a lighter bedtime edition."],q:"briefing",show:["sun","dust"]},
+ {k:"A quieter start",h:"On paper. <em>On your terms</em>.",p:["Your brief can land on a reMarkable or iPad. Read it, tick your to-do list with a pen, and write instructions in the margin.","E-ink means a quieter evening and a morning without notifications. Open your phone when you choose to."],q:"tablet",show:["sun","dust"]},
+ {k:"Bring your story",h:"You needn’t <em>start from zero</em>.",p:["Already use ChatGPT, Claude, Gemini or another AI? Your Daemon can help bring over what it knows about you, then check it with you before remembering it.","No uploads or account details here. You will do that together in the chat."],q:"import_ai",show:["sun","dust"]},
+ {k:"First things first",h:"What can we <em>take off your plate</em>?",p:["In two sentences: what do you do, and what is the first thing you want help with?"],q:"priority",show:["sun","dust"]},
+ {k:"Over to your Daemon",h:"A galaxy with <em>you in mind</em>.",p:["Your saved answers are ready for your Daemon. Keep the installer Terminal open; it will tell you when setup is complete.","Then open the OpenClaw app and start a chat. Your Daemon will invite you to a relaxed 10–15 minute getting-to-know-you conversation, ideally by voice. It will only ask what is still missing."],end:true,show:["sun","dust","planets","pulsars","fleet"]}];
+let answers={}, connected=false, saving=false;
+const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const errorBox=document.createElement("p");errorBox.id="error";errorBox.setAttribute("role","alert");
+function field(form,key,label,type="text"){
+ const l=document.createElement("label"); l.textContent=label;
+ const input=document.createElement(type==="textarea"?"textarea":"input");input.id=key;input.name=key;
+ if(type!=="textarea")input.type=type;
+ input.value=answers[key]||""; input.required=true; input.maxLength=key==="daemon_name"?64:key==="first_priority"?2000:1000;
+ l.appendChild(input);form.appendChild(l);return input;
+}
+function choices(form,key,items){const fs=document.createElement("fieldset");const legend=document.createElement("legend");legend.textContent="Choose one";fs.appendChild(legend);
+ items.forEach(([value,label])=>{const l=document.createElement("label");const i=document.createElement("input");i.type="radio";i.name=key;i.value=value;i.required=true;i.checked=answers[key]===value;l.append(i,document.createTextNode(label));fs.appendChild(l)});form.appendChild(fs);}
+function question(kind){const f=document.createElement("form");f.id="answers";
+ if(kind==="name")field(f,"daemon_name","Your Daemon’s name");
+ if(kind==="telegram")choices(f,"telegram",[["yes","Yes, Telegram too"],["later","Later, just the app"]]);
+ if(kind==="briefing"){
+  choices(f,"briefing",[["yes","Yes, a morning brief"],["no","Not for now"]]);
+  const time=field(f,"briefing_time","What time? (your local time)","time");time.value=answers.briefing_time||"07:00";
+  const topics=field(f,"briefing_topics","What should be in it?","textarea");topics.value=answers.briefing_topics||"My day, weather, and what is waiting on me";
+  const toggle=()=>{const yes=f.querySelector('[name="briefing"]:checked')?.value==="yes";[time,topics].forEach(i=>{i.disabled=!yes;i.parentElement.hidden=!yes})};f.onchange=toggle;toggle();
+ }
+ if(kind==="tablet")choices(f,"tablet",[["remarkable","reMarkable"],["ipad","iPad"],["none","Neither / later"]]);
+ if(kind==="import_ai")choices(f,"import_ai",[["yes","Yes, help me import"],["no","No, start fresh"]]);
+ if(kind==="priority")field(f,"first_priority","Your work and your first priority","textarea");
+ f.onsubmit=e=>{e.preventDefault();document.getElementById("next").click()};
+ C.appendChild(f); C.appendChild(errorBox); errorBox.textContent=connected?"":"Preview only: your Daemon will ask these questions in chat.";
+}
+function offerChat(){const b=document.createElement("button");b.className="btn2";b.type="button";b.textContent="Finish with my Daemon in chat";b.onclick=()=>{step=S.length-1;render()};errorBox.append(document.createElement("br"),b)}
+async function saveAnswer(){const f=document.getElementById("answers");if(!f)return true;if(!f.reportValidity())return false;
+ const data=Object.fromEntries(new FormData(f));if(data.daemon_name&&["altaïs","altais"].includes(data.daemon_name.trim().toLowerCase())){errorBox.textContent="Choose your own name, not Alta System’s agent name.";return false}
+ if(connected){try {const r=await fetch("/api/answers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});if(!r.ok)throw Error();}
+ catch{errorBox.textContent="Not saved: the installer may have finished. Retry, or continue in chat; your Daemon will ask anything missing.";offerChat();return false}}
+ Object.assign(answers,data);if(data.daemon_name)setBrain(data.daemon_name.trim());return true;}
+async function connect(){if(!["http:","https:"].includes(location.protocol))return;
+ try{const r=await fetch("/api/answers");if(!r.ok)return;answers=await r.json();connected=true;if(answers.daemon_name)setBrain(answers.daemon_name);render();poll()}catch{}}
+async function poll(){try{const r=await fetch("/api/status");if(!r.ok)throw Error();const j=await r.json();document.getElementById("status").textContent=j.status;setTimeout(poll,4000)}catch{document.getElementById("status").textContent="Installer disconnected. Check Terminal; continue with your Daemon in chat."}}
 // ---- sky
 const cv=document.getElementById("sky"),cx=cv.getContext("2d");let W,H,stars=[];
 function rs(){W=cv.width=innerWidth*devicePixelRatio;H=cv.height=innerHeight*devicePixelRatio;stars=Array.from({length:420},()=>({x:Math.random()*W,y:Math.random()*H,z:Math.random()*.9+.1,t:Math.random()*6}))}
@@ -67,7 +113,7 @@ addEventListener("resize",rs);rs();
 function sky(t){cx.fillStyle="#000";cx.fillRect(0,0,W,H);
  const g=cx.createRadialGradient(W*.5,H*.62,0,W*.5,H*.62,W*.45);g.addColorStop(0,(mode==="prod"?"#9fc4ff":MODES[mode].c)+"1c");g.addColorStop(.5,"#06101f");;g.addColorStop(1,"#0000");cx.fillStyle=g;cx.fillRect(0,0,W,H);
  for(const s of stars){s.x-=s.z*.12*speed;if(s.x<0)s.x=W;const a=.35+.65*Math.abs(Math.sin(t/900+s.t));cx.fillStyle=`rgba(217,230,250,${a*s.z*.8})`;cx.fillRect(s.x,s.y,s.z*2.2,s.z*2.2)}
- requestAnimationFrame(sky)}
+ if(!reducedMotion)requestAnimationFrame(sky)}
 requestAnimationFrame(sky);
 // ---- system
 const NS="http://www.w3.org/2000/svg",svg=document.getElementById("sys");const mk=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);(p||svg).appendChild(e);return e};
@@ -85,7 +131,7 @@ const dbt=mk("text",{y:22,"text-anchor":"middle",style:"font:500 10px 'Hanken Gr
 function setBrain(n){BRAIN=n;dbt.textContent=n.toUpperCase();if(typeof setMode==="function"&&window.__ready)setMode(mode)}
 const PG={};P.forEach(p=>{const g=mk("g",{class:"pl",style:"cursor:pointer"},L.planets);mk("circle",{r:p.s*1.8,fill:p.c,opacity:.18,filter:"url(#blur)"},g);mk("circle",{r:p.s/2+6,fill:`url(#g${p.id})`},g);
  const t=mk("text",{y:p.s/2+22},g);t.textContent=p.name;const e=mk("text",{class:"el",y:p.s/2+35},g);e.textContent=p.fn+" · "+p.el;g.onclick=()=>info(p);PG[p.id]=g});
-const PER=__PERIODS__;const PUL=[];for(let i=0;i<STATS.pulsars;i++){const a=Math.random()*6.28,r=70+Math.random()*220;const pp=PER[i]||300;PUL.push({per:500*(1+Math.log10(pp/60)),el:mk("circle",{cx:Math.cos(a)*r,cy:Math.sin(a)*r,r:1.8,fill:i<STATS.pulsarsAlert?"#e8a184":"#9fc4ff"},L.pulsars),ph:Math.random()*1000,bad:i<STATS.pulsarsAlert})}
+const PER=typeof __PERIODS__ === "undefined" ? [300,900,86400] : __PERIODS__;const PUL=[];for(let i=0;i<STATS.pulsars;i++){const a=Math.random()*6.28,r=70+Math.random()*220;const pp=PER[i]||300;PUL.push({per:500*(1+Math.log10(pp/60)),el:mk("circle",{cx:Math.cos(a)*r,cy:Math.sin(a)*r,r:1.8,fill:i<STATS.pulsarsAlert?"#e8a184":"#9fc4ff"},L.pulsars),ph:Math.random()*1000,bad:i<STATS.pulsarsAlert})}
 const SH=[];for(let i=0;i<STATS.ships;i++){const g=mk("g",{},L.fleet);mk("path",{d:"M0,-5 L12,0 L0,5 L3,0z",fill:"#cfe8ff"},g);mk("path",{d:"M-2,0 L-26,0",stroke:"#9fc4ff",opacity:.45,"stroke-width":1.2},g);SH.push({g,o:i*1.57})}
 let T0=performance.now();
 function tick(t){const dt=(t-T0)/1000;T0=t;
@@ -93,17 +139,14 @@ function tick(t){const dt=(t-T0)/1000;T0=t;
  halo.setAttribute("r",66+6*Math.sin(t/700));{const a=t/2600;DB.setAttribute("transform",`translate(${Math.cos(a)*74},${Math.sin(a)*74*.98})`)}
  PUL.forEach(q=>{const k=((t+q.ph)%q.per)/q.per;q.el.setAttribute("r",k<.12?3.6+(anom&&q.bad?2:0):1.6);q.el.setAttribute("opacity",k<.12?1:.4)});
  SH.forEach(s=>{s.o+=dt*.5;const a=s.o,r=275;s.g.setAttribute("transform",`translate(${Math.cos(a)*r},${Math.sin(a)*r*.6}) rotate(${a*180/Math.PI+90})`)});
- requestAnimationFrame(tick)}
+ if(!reducedMotion)requestAnimationFrame(tick)}
 requestAnimationFrame(tick);
 // ---- copy
 const C=document.getElementById("copy");
-function render(){const s=S[step];C.innerHTML="";const add=(t,c,html)=>{const e=document.createElement(t);if(c)e.className=c;if(html!=null)e.innerHTML=html;C.appendChild(e);return e};
+function render(){const s=S[step];C.innerHTML="";document.body.classList.toggle("question",!!s.q);const add=(t,c,html)=>{const e=document.createElement(t);if(c)e.className=c;if(html!=null)e.innerHTML=html;C.appendChild(e);return e};
  add("div","step",s.k);document.getElementById("where").textContent=`${step+1} / ${S.length}`;add("h1",null,s.h);s.p.forEach(x=>add("p",null,x));
- if(s.name){const w=add("div","named");if(UNNAMED&&!localStorage.getItem("alta.double")){w.innerHTML='<p style="color:#e4e2dd;margin-top:14px">Its name:</p>';
-   const i=document.createElement("input");i.value=BRAIN;i.maxLength=24;i.style.cssText="all:unset;border-bottom:1px solid #f2f1ee38;padding:6px 4px;font:400 22px 'Hanken Grotesk';text-align:center;width:260px;color:#f2f1ee";
-   const save=()=>{const v=i.value.trim()||"Daemon";localStorage.setItem("alta.double",v);setBrain(v);w.innerHTML=`<p style="color:#d9e6fa;margin-top:14px">${v.replace(/[<>&]/g,"")} it is. Tell it in the chat too: “Your name is ${v.replace(/[<>&]/g,"")}.”</p>`};
-   i.onkeydown=e=>{if(e.key==="Enter")save()};i.onblur=save;w.appendChild(i);setTimeout(()=>i.focus(),300)}
-   else{w.innerHTML=`<p style="color:#d9e6fa;margin-top:14px">Yours is called <b>${BRAIN.replace(/[<>&]/g,"")}</b>.</p>`}}
+ if(s.q)question(s.q);
+ if(s.end&&!connected)add("p",null,"Any answers not saved will be covered in chat. No need to start over.");
  if(s.facts){const f=add("div","facts");s.facts.forEach(([n,l])=>{const d=document.createElement("div");d.textContent=n;const sm=document.createElement("small");sm.textContent=l;d.appendChild(sm);f.appendChild(d)})}
  if(s.modes){const m=add("div","modes");Object.keys(MODES).forEach(k=>{const b=document.createElement("button");b.textContent=k.toUpperCase();b.setAttribute("aria-pressed",k===mode);b.style.borderColor=MODES[k].c;b.onclick=()=>{setMode(k);render()};m.appendChild(b)});add("p",null,MODES[mode].t).style.color="#e6e9f2"}
  if(s.pulse){const b=add("button","btn2","Simulate anomalies");const lg=add("div","log");b.onclick=()=>{anom++;lg.textContent=`anomaly ${anom} — Operator woken`;if(anom>=3){lg.textContent="Anomalies pile up → Guardian proposes the debug season";setTimeout(()=>{setMode("debug");lg.textContent+=" · mode: DEBUG"},900)}}}
@@ -111,7 +154,7 @@ function render(){const s=S[step];C.innerHTML="";const add=(t,c,html)=>{const e=
  Object.keys(L).forEach(k=>L[k].classList.toggle("hide",!(s.show.includes(k)||(k==="orbits"&&s.show.includes("planets")))));
  speed=s.k==="The night fleet"?2.2:1;
  document.getElementById("prev").style.visibility=step?"visible":"hidden";
- const n=document.getElementById("next");n.textContent=step===0?"Begin":step===S.length-1?"Open your galaxy":"Next";
+ const n=document.getElementById("next");n.textContent=step===0?"Begin":step===S.length-1?"Continue in OpenClaw":s.q?(connected?"Save & continue":"Continue preview"):"Next";
  document.getElementById("dots").innerHTML=S.map((_,i)=>`<i class="${i===step?"on":""}"></i>`).join("")}
 const LEAD={prod:"memory",build:"architect",launch:"operator",debug:"reviewer",rest:"guardian"};
 const BASE={};P.forEach(p=>BASE[p.id]=p.r);
@@ -126,8 +169,9 @@ function setMode(k){mode=k;const c=LEAD[k],cp=P.find(p=>p.id===c);
 function info(p){const box=C.querySelector(".pinfo")||Object.assign(document.createElement("p"),{className:"pinfo"});box.style.cssText="border-left:2px solid "+p.c+";padding-left:12px;color:#e6e9f2";
  const txt={memory:"Your Daemon: your reflection and your memory, the one you talk to. Every note, recording and document that comes in is filed, and nothing is lost.",operator:"Operator keeps what runs running. It sleeps while all is well and wakes the moment a pulsar reports a problem.",architect:"Architect designs and builds new tools and workflows, and offers to turn what you ask often into one.",reviewer:"Reviewer checks every change before it lands: nothing breaks your system without being seen.",guardian:"Guardian protects the reserves: backups, credits, safety. It offers ways to keep your system safe."}[p.id];
  box.textContent=txt+" Its rhythm: "+p.cadTxt+" — the slower its rhythm, the longer its year.";C.appendChild(box)}
-document.getElementById("next").onclick=()=>{if(step<S.length-1){step++;render()}else location.href="index.html"};
-document.getElementById("prev").onclick=()=>{if(step>0){step--;render()}};
-addEventListener("keydown",e=>{if(e.key==="ArrowRight")document.getElementById("next").click();if(e.key==="ArrowLeft")document.getElementById("prev").click()});
-window.__ready=1;setBrain(BRAIN);setMode("prod");render();
+document.getElementById("next").onclick=async()=>{if(saving)return;saving=true;const n=document.getElementById("next");n.disabled=true;
+ try{if(step<S.length-1){if(!await saveAnswer())return;step++;render()}else{errorBox.textContent="Open OpenClaw from Applications when the installer finishes, then say hello to your Daemon.";C.appendChild(errorBox)}}finally{saving=false;n.disabled=false}};
+document.getElementById("prev").onclick=()=>{if(!saving&&step>0){step--;render()}};
+addEventListener("keydown",e=>{if(["INPUT","TEXTAREA","BUTTON"].includes(e.target.tagName))return;if(e.key==="ArrowRight")document.getElementById("next").click();if(e.key==="ArrowLeft")document.getElementById("prev").click()});
+window.__ready=1;setBrain(BRAIN);setMode("prod");render();connect();
 </script></body></html>

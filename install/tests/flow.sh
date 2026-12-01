@@ -173,7 +173,8 @@ printf '%s\n' "$pre" | grep -q '^export HOMEBREW_SUDO_CHECKED=1$' \
   && ok "sudo: HOMEBREW_SUDO_CHECKED=1 exported after sudo -v, before any brew (no second password at the Tailscale .pkg)" \
   || bad "sudo: HOMEBREW_SUDO_CHECKED=1 missing or before sudo -v"
 printf '%s\n' "$pre" | grep -q 'while kill -0 "\$\$" 2>/dev/null; do sudo -n true; sleep 50; done ) </dev/null >/dev/null 2>&1 &' \
-  && printf '%s\n' "$pre" | grep -q "trap 'kill \"\$SUDO_KEEPALIVE\" 2>/dev/null' EXIT" \
+  && grep -q '^trap install_cleanup EXIT$' "$SRC" \
+  && grep '^install_cleanup()' "$SRC" | grep -q 'welcome_stop;.*kill "$SUDO_KEEPALIVE"' \
   && ok "sudo keepalive: never prompts (-n), detached from the script's stdin and the log, killed on exit" \
   || bad "sudo keepalive line changed"
 

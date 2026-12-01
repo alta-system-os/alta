@@ -3,6 +3,15 @@
 `alta-system/install`: the public installer. Each release pins one Alta Engine commit (`ENGINE_SHA_RELEASE` in
 `install.sh`); `ALTA_ENGINE_SHA` overrides it.
 
+## Unreleased · Galaxy-first onboarding
+
+- Start the local welcome flow before sudo/downloads and Claude sign-in, not after bootstrap.
+- Ship the galaxy tour and six preference steps inside the curl installer; save allowlisted answers privately.
+- Map briefing/tablet choices to the bootstrap plan; the agent skips answered questions and keeps voice Q5 in chat.
+- Add the pinned, checksum-verified Electron shell (115.3 MiB arm64 / 119.4 MiB x64); local assembly, ad-hoc signing,
+  browser fallback with token rotation, and no remote renderer content.
+- Keep no-TTY/opt-out fallback and stop the local server on install exit or user inactivity.
+
 ## v1.2.1 (2026-11-30, Engine v0.2.2)
 
 - Pins Engine v0.2.2 (`9cf26e4c60dd5ef7d9e693dadaa4b37dd6236333`): an existing OS repo can be adopted
