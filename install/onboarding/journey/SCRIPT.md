@@ -13,7 +13,7 @@ use the same ids and texts; change both together.
 | id | text |
 |----|------|
 | n01 | Every mind is a universe. |
-| n02 | But your digital world never had a place to live. |
+| n02 | But your digital mind never had a place to live. |
 | n03 | Until now. |
 | n04 | At its centre... a light. |
 | n05 | The ancients called it the daimōn. The spirit that walks beside you. |
