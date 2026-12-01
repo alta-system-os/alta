@@ -68,6 +68,7 @@ h2{font-weight:300;font-size:clamp(28px,4.2vw,54px);line-height:1.08;letter-spac
 .acts{margin-top:30px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 body.app [data-web]{display:none!important}
 /* the end, in the app: the Daemon is awake, say hello (QR for the phone, or chat on this Mac) */
+#wait .cmd input{all:unset;flex:1;min-width:0;text-align:left;font-size:15px;color:var(--ink)}
 #awake{margin-top:26px;display:flex;flex-direction:column;align-items:center;gap:16px}
 #awake[hidden]{display:none}
 .tg{display:flex;gap:26px;align-items:center;justify-content:center;flex-wrap:wrap;text-align:left}
@@ -203,6 +204,11 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
   <div class="cmd" id="cmdBox" hidden><code id="cmd"></code><button class="ghost" id="copy">Copy</button></div>
   <p class="small" id="cmdNote" hidden>Paste it in Terminal on your Mac. Your answers travel inside the command, nowhere else.</p>
   <p class="status" id="status" hidden></p>
+  <form id="wait" hidden data-web>
+    <div class="cmd"><input id="waitEmail" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com" aria-label="Your e-mail">
+      <button class="ghost" id="waitGo">Join the waitlist</button></div>
+    <p class="small" id="waitNote">One e-mail when it is ready for you. Nothing else.</p>
+  </form>
   <ol class="next" id="next" hidden>
     <li data-step="1" data-web>Paste the command in Terminal</li>
     <li data-step="2">Your Mac builds your universe</li>
@@ -706,6 +712,11 @@ async function loadSaved(){
   if (!APP){ try { const d = JSON.parse(localStorage.getItem(STORE) || "{}"); for (const k of KEYS) if (typeof d[k] === "string") answers[k] = d[k]; } catch {} return; }
   try { const r = await fetch("/api/answers"); if (r.ok){ const d = await r.json(); for (const k of KEYS) if (typeof d[k] === "string") answers[k] = d[k]; } } catch {}
 }
+// Alta runs on macOS for now: other visitors get the waitlist instead of the command. iPads report "MacIntel" too.
+const ON_MAC = /mac/i.test(navigator.userAgentData?.platform || navigator.platform || "") && navigator.maxTouchPoints < 2;
+// Website only: anonymous, cookieless analytics (os-site /analytics.js). Never loaded in Alta.app or the installer.
+function track(event, props){ try { window.altaTrack?.(event, props || {}); } catch {} }
+if (!APP && location.protocol === "https:"){ const a = document.createElement("script"); a.src = "/analytics.js"; a.defer = true; document.head.append(a); }
 function b64url(o){ return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
 
 // one question screen: resolves with the chosen value
@@ -943,6 +954,13 @@ async function handoff(){
     else { $("status").hidden = false; if (!statusTimer){ pollStatus(); statusTimer = setInterval(pollStatus, 3000); } }
   } else {
     const picked = {}; for (const k of KEYS) if (k in answers) picked[k] = answers[k];
+    track("journey_finished", {mac: ON_MAC, picked: Object.keys(picked).filter(k => k !== "daemon_name").join(",")});
+    if (!ON_MAC){
+      $("handoffTitle").innerHTML = `<em>${n}</em> will wait for you.`;
+      $("handoffSub").textContent = "Alta runs on a Mac for now. Windows, Linux and a private cloud are coming: join the waitlist.";
+      $("wait").hidden = false; $("next").hidden = true;
+      show("handoff"); beat("handoff"); $("acts").hidden = false; beat("next"); return;
+    }
     $("handoffTitle").innerHTML = `<em>${n}</em> is waiting for you.`;
     $("handoffSub").textContent = "One command, and your universe begins on your Mac.";
     $("cmd").textContent = `${INSTALL} -s -- --answers ${b64url(picked)}`;
@@ -976,7 +994,12 @@ async function enter(withSound){
 $("enter").onclick = () => enter(true);
 $("enterSilent").onclick = () => enter(false);
 // Clipboard API needs a secure context (https or localhost); otherwise select the text and use the legacy copy.
-$("copy").onclick = async () => { const t = $("cmd").textContent; let ok = false;
+$("wait").onsubmit = e => { e.preventDefault(); const email = $("waitEmail").value.trim();
+  if (!$("waitEmail").checkValidity()) return;
+  if (!window.altaTrack){ $("waitNote").textContent = "The waitlist could not load (an ad blocker?). Try again later."; return; }
+  track("waitlist_joined", {email, platform: navigator.userAgentData?.platform || navigator.platform || ""});
+  $("wait").querySelector(".cmd").hidden = true; $("waitNote").textContent = "You're on the list. See you soon."; };
+$("copy").onclick = async () => { const t = $("cmd").textContent; let ok = false; track("install_copied");
   // a pending permission prompt can leave writeText unsettled: give it 1.5 s, then fall back
   try { ok = await Promise.race([navigator.clipboard.writeText(t).then(() => true), new Promise(r => setTimeout(() => r(false), 1500))]); } catch {}
   if (!ok){ const r = document.createRange(); r.selectNodeContents($("cmd")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
@@ -987,7 +1010,7 @@ $("hello").onclick = () => openFor("chat", $("hello"));
 $("zoomOut").onclick = zoomOut; $("back").onclick = zoomBack; $("replay").onclick = replay;
 $("redo").onclick = () => { for (const k of KEYS) if (k !== "daemon_name") delete answers[k];
   try { localStorage.setItem(STORE, JSON.stringify(answers)); } catch {}
-  show(null); $("cmdBox").hidden = $("cmdNote").hidden = $("next").hidden = true; questions().then(handoff); };
+  show(null); $("cmdBox").hidden = $("cmdNote").hidden = $("next").hidden = $("wait").hidden = true; questions().then(handoff); };
 if (APP) document.body.classList.add("app");
 if (DEV){ const bar = document.createElement("div"); bar.id = "devbar";
   const opt = (v, l, on) => `<option value="${v}"${on ? " selected" : ""}>${l}</option>`;
