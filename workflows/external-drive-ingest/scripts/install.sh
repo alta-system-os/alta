@@ -5,7 +5,7 @@
 # For each command of the tool:
 #   link   ~/.local/bin/<command> -> <this clone>/<command>
 #            KEEP    already linked here
-#            RELINK  a symlink to another path (e.g. the retired pinned clone ~/alta_system/alta-system/tools/external-drive-ingest): re-pointed
+#            RELINK  a symlink to another path (e.g. a stale copy from another checkout): re-pointed
 #            ARCHIVE a regular file: moved to ~/.local/share/archive/<date>/external-drive-ingest/ first (never deleted)
 #            LINK    no entry yet
 # Then the requirements are reported (MISSING lines; nothing is installed for them, see README).

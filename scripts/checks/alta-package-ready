@@ -96,6 +96,7 @@ SERVICES = {
     "ElevenLabs": r"api\.elevenlabs\.io|elevenlabs",
     "Google APIs": r"googleapis\.com",
     "Plaud": r"\bplaud\b",
+    "DJI": r"\bdji\b",
     "Anna's Archive": r"anna'?s archive|annas-archive",
     "Library Genesis": r"libgen|library genesis",
     "Project Gutenberg": r"gutenberg\.org|project gutenberg",
