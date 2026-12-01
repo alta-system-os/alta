@@ -1,0 +1,34 @@
+# module.toml : package alta-system/packages/local-tts (long text to one audio file with a local TTS server).
+# Standalone: no dependency on any assistant platform or on Alta paths; configured by environment variables and its
+# own config file (${XDG_CONFIG_HOME:-~/.config}/local-tts/config.json). The server itself (model, reference voice,
+# the service that keeps it running) and which config a caller points it at belong to the installing system.
+schema = 1
+id = "local-tts"                 # = repo name (alta-system/packages/local-tts) = MANIFEST module id
+kind = "package"
+version = "0.2.0"                # releases are git tags v<version>
+description = "Turn a long text into one audio file (Opus, MP3 or WAV) with a local OpenAI-compatible TTS server."
+
+[files]
+command = "tts-synth.sh"         # <link dir>/tts-synth.sh <in.txt> <out.ogg|out.opus|out.mp3|out.wav> [flags]
+config_example = "config/config.json.example"
+
+[requires]
+bins = [
+  { name = "bash", how = "macOS built-in" },
+  { name = "ffmpeg", how = "brew install ffmpeg (ffprobe comes with it)" },
+  { name = "jq", how = "brew install jq" },
+  { name = "curl", how = "macOS built-in" },
+  { name = "bc", how = "macOS built-in" },
+]
+services = [
+  { name = "local TTS server", how = "an OpenAI-compatible /v1/audio/speech server, e.g. mlx-audio serving Qwen3-TTS on 127.0.0.1:8791" },
+]
+config = [
+  { name = "${XDG_CONFIG_HOME:-~/.config}/local-tts/config.json", how = "optional voice block {baseUrl, model, extraBody{ref_audio, ref_text, lang_code}}; LOCAL_TTS_CONFIG / LOCAL_TTS_CONFIG_KEY read it from another JSON file" },
+]
+accounts = []
+
+[install]
+script = "scripts/install.sh"    # idempotent: link tts-synth.sh into the link dir
+check = "scripts/check.sh"       # read-only; one GET to the local server
+selftest = "tests/selftest.sh"   # temp HOME, stub TTS server on loopback, needs ffmpeg + jq

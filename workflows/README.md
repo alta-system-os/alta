@@ -63,3 +63,10 @@ tests/bootstrap-fresh-home.sh   end-to-end: alta-bootstrap --with <id> in a fres
 - Run `tests/run.sh` (with `ALTA_ENGINE=<engine checkout>` for the workflows that need `alta-hook`) and the secret scan
   (`gitleaks detect --no-banner`, plus `agent-precommit.sh --scan-text` from the Engine) before every push.
 - A new workflow: add `<id>/` with the files above, add `[workflows.<id>]` to `workflows.toml`, run `tests/run.sh`.
+
+### Bundled local speech synthesis
+
+`packages.local-tts.path` resolves to `packages/local-tts` in this checkout, like reMarkable.
+Bootstrap uses that path, not a private GitLab clone. The upstream tag/commit record provenance only.
+See [local-tts](../packages/local-tts/README.md) for install, configuration and offline selftest.
+The TTS server, model weights and owner reference audio are not included.

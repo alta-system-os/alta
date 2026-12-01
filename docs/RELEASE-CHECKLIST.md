@@ -18,7 +18,7 @@ Open items to close before Alta System OS goes public. Strike an item only with 
 ## Workflows
 - [ ] `dji-ingest` is draft: its packages `whisperx` and `plaud-pull` are still private repos (GitLab
       `alta-system/packages/*`). Bring them into `packages/` after a privacy check, then set it back to ready.
-- [ ] Package `local-tts` (briefing podcast, not used yet) is also a private GitLab repo.
+- [x] Package `local-tts` ships publicly in `packages/local-tts` with LICENSE/NOTICE; no private clone, model or reference audio.
 - [ ] `cymatics-content` was left out on purpose (the owner's own content project): decide whether it ships.
 - [ ] `workflows/README.md`, `INTERFACE.md` and `CHANGELOG.md` still describe the old separate `alta-system/workflows`
       repository and `alta-system/packages/<id>` repos.
