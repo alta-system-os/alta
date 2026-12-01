@@ -1092,7 +1092,7 @@ function issueBadge(t, ids) {
   lab(n + (n > 1 ? ' issues' : ' issue'), X(t.x), Y(t.y) + 13 * LS, 9.5, C.warn, t.anchor, 500, false, 6, 1, { minZ: Z_PLANET });
 }
 function ago(iso) { if (!iso) return '—'; const m = (Date.now() - Date.parse(iso)) / 60000; if (m < 1) return 'just now'; if (m < 60) return Math.round(m) + ' min ago'; const hh = m / 60; if (hh < 24) return Math.round(hh) + ' h ago'; return Math.round(hh / 24) + ' d ago'; }
-function fmtT(iso) { return iso ? new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; }
+function fmtT(iso) { return iso ? new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; }
 function labBounds(g) { const ip = g.inputs, f = ip ? (ip.frame || [ip.x - ip.rx, ip.y - ip.ry, ip.rx * 2, ip.ry * 2]) : g.frame; return [X(f[0]) + 4, Y(f[1]) + 14 * LS, X(f[0] + f[2]) - 4, Y(f[1] + f[3]) - 2]; }
 function sparkle(x, y, r, col) {
   const k = r * 1.9; ctx.beginPath(); ctx.moveTo(x, y - k); ctx.quadraticCurveTo(x, y, x + k, y); ctx.quadraticCurveTo(x, y, x, y + k);
@@ -2136,7 +2136,7 @@ function agoFr(iso) {
   if (m < 1) return "à l'instant"; if (m < 60) return `il y a ${Math.round(m)} min`; if (m < 1440) return `il y a ${Math.round(m / 60)} h`;
   return `il y a ${Math.round(m / 1440)} j`;
 }
-function whenFr(iso) { return iso ? `${new Date(iso).toLocaleString('fr-FR', { timeZone: 'Asia/Bangkok', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} (${agoFr(iso)})` : 'jamais'; }
+function whenFr(iso) { return iso ? `${new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} (${agoFr(iso)})` : 'jamais'; }
 function mrPol(deg, r) { const a = deg * Math.PI / 180; return [Math.cos(a) * r, Math.sin(a) * r]; }
 // Alta Protocol fleet: tasks of the library planet (counts by status only; titles stay in the fleet view)
 const FCOL = { todo: '#4b5263', claimed: '#c9a227', running: '#f2c94c', review: '#bb87fc', done_awaiting_validation: '#4cb782', accepted: '#26b5ce', rejected: '#eb5757', blocked: '#e2731c' };
