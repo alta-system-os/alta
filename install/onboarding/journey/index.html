@@ -169,11 +169,11 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
   <span class="kicker">Your first setup</span>
   <h2>What would you like to set up <em>first?</em></h2>
   <div class="cards">
-    <button class="pick" data-k="telegram" aria-pressed="false"><b>Talk on Telegram</b><span>Reach <i class="dn">your Daemon</i> from your phone.</span></button>
-    <button class="pick" data-k="briefing" aria-pressed="false"><b>A morning brief</b><span>One page, ready when you wake.</span></button>
-    <button class="pick" data-k="remarkable" data-group="tablet" aria-pressed="false"><b>On my reMarkable</b><span>The brief on paper. Answer with the pen.</span></button>
-    <button class="pick" data-k="ipad" data-group="tablet" aria-pressed="false"><b>On my iPad</b><span>The brief where you read.</span></button>
-    <button class="pick" data-k="import_ai" aria-pressed="false"><b>Bring my other AI</b><span>What ChatGPT, Claude or Gemini already knows.</span></button>
+    <button class="pick" data-k="telegram" aria-pressed="false"><b>Ask from anywhere</b><span>Message <i class="dn">your Daemon</i> on Telegram. Nothing goes out without your yes.</span></button>
+    <button class="pick" data-k="briefing" aria-pressed="false"><b>Start the day ahead</b><span>A brief ready when you wake: mail, meetings, what matters.</span></button>
+    <button class="pick" data-k="remarkable" data-group="tablet" aria-pressed="false"><b>Think on paper</b><span>Your brief on the reMarkable. Write in the margin, it follows up.</span></button>
+    <button class="pick" data-k="ipad" data-group="tablet" aria-pressed="false"><b>Read it on iPad</b><span>Your brief where you already read.</span></button>
+    <button class="pick" data-k="import_ai" aria-pressed="false"><b>Don't start from zero</b><span>Bring what ChatGPT, Claude or Gemini already knows about you.</span></button>
   </div>
   <div class="row"><button class="enter" id="setupOk" style="margin-top:0">Continue</button></div>
   <p class="small">Pick as many as you like, or none. The rest, we set up together later.</p>
@@ -192,9 +192,9 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
   <p class="small" id="cmdNote" hidden>Paste it in Terminal on your Mac. Your answers travel inside the command, nowhere else.</p>
   <p class="status" id="status" hidden></p>
   <ol class="next" id="next" hidden>
-    <li data-step="1" data-web>Run the command</li>
+    <li data-step="1" data-web>Paste the command in Terminal</li>
     <li data-step="2">Your Mac builds your universe</li>
-    <li data-step="3">Your Daemon says hello</li>
+    <li data-step="3"><i class="dn">Your Daemon</i> wakes up and says hello</li>
   </ol>
   <div class="row acts" id="acts" hidden>
     <button class="ghost" id="zoomOut">Zoom out</button>
@@ -253,7 +253,7 @@ const SEASONS = [[160,230,170],[255,214,140],[255,160,90],[150,190,255]];
 const MOTES = Array.from({length:180}, (_, i) => ({a: i*2.399, r: 200 + (i*137)%900, keep: i % 3 === 0, s: .35 + (i%7)*.06}));
 
 // camera state, animated by the timeline
-const cam = {dist: 2600, tilt: 1.05, spin: 0, core: 0, observer: 0, fov: 900, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1,
+const cam = {dist: 2600, tilt: 1.05, spin: 0, core: 0, observer: 0, fov: 900, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, cname: 0,
   flow: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0};
 const tgt = {x: 0, y: 0, z: 0};
 const tw = []; // active tweens
@@ -322,6 +322,14 @@ function draw(now){
   g.addColorStop(0, `rgba(${cc[0]|0},${cc[1]|0},${cc[2]|0},${.55+cam.core*.45})`); g.addColorStop(.18, `rgba(240,207,138,${.25+cam.core*.35})`);
   g.addColorStop(1, "rgba(240,207,138,0)");
   cx.fillStyle = g; cx.beginPath(); cx.arc(pc[0], pc[1], glow, 0, 7); cx.fill();
+  // the fifth, at the centre: the Daemon's name written under its light, then its role and element
+  if (cam.cname > .01 && answers.daemon_name){ const a = cam.cname*(1 - cam.mac), op = cx.globalCompositeOperation;
+    cx.globalCompositeOperation = "source-over"; cx.textAlign = "center";
+    cx.font = "300 30px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(255,240,205,${.95*a})`;
+    cx.fillText(answers.daemon_name, pc[0], pc[1] + Math.min(glow*.5, 120) + 34);
+    cx.font = "500 11px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(240,207,138,${.8*a})`;
+    cx.fillText("DAEMON  ·  EARTH", pc[0], pc[1] + Math.min(glow*.5, 120) + 56);
+    cx.globalCompositeOperation = op; }
   // the four forces: one shared orbit; the flow of the cycle runs along it (wood → fire → metal → water → wood)
   if (cam.forces > .01){
     ring(P, ORBIT, `rgba(240,207,138,${.2*cam.forces*fade})`, 1.1);
@@ -356,35 +364,57 @@ function heart(now){ const ph = (now % HEART)/HEART; return Math.exp(-Math.pow((
 // The Mac mini, front three-quarter view, drawn so that its front LED sits exactly where the galaxy's core was.
 // cam.macS scales it around the LED (large = the LED fills the screen), cam.macY moves it down for the story.
 function drawMac(now){
-  const A = Math.min(1, cam.mac), s = cam.macS, w = Math.min(W*.6, 520) * s, h = w*.34, top = w*.17, back = .86;
-  const lx = W/2 + cam.macC*w*.33, ly = H*cam.macY, L = lx - w*.83, T = ly - h*.56, R = L + w, B = T + h, rr = h*.32;
+  // a Mac mini, seen from the front and a little above: one block of aluminium, square footprint,
+  // rounded corners in plan, a dark base set in underneath, ports front-left, the LED front-right
+  const A = Math.min(1, cam.mac), s = cam.macS, w = Math.min(W*.5, 440) * s, h = w*.36, d = w*.2, r = w*.17, k = .1;
+  const lx = W/2 + cam.macC*w*.33, ly = H*cam.macY, L = lx - w*.83, T = ly - h*.52, B = T + h, cxm = L + w/2;
+  const proj = (u, v) => [cxm + (u - w/2)*(1 - k*v/w), T - d*v/w];
+  // plan outline: a rounded square, sampled, then projected (v = 0 is the front edge)
+  const pts = [], arc = (ox, oy, a0) => { for (let i=0;i<=10;i++){ const a = a0 + i/10*1.5708; pts.push([ox + Math.cos(a)*r, oy + Math.sin(a)*r]); } };
+  arc(w - r, r, -1.5708); arc(w - r, w - r, 0); arc(r, w - r, 1.5708); arc(r, r, 3.1416);
+  // pts runs: front-right corner, back-right, back-left, front-left (v up = back)
+  const top = pts.map(([u, v]) => proj(u, v));
+  let iR = 0, iL = 0; top.forEach((p, i) => { if (p[0] > top[iR][0]) iR = i; if (p[0] < top[iL][0]) iL = i; });
   cx.save(); cx.globalAlpha = A;
-  // soft shadow on the desk
-  const sh = cx.createRadialGradient(lx - w*.33, B + h*.12, 0, lx - w*.33, B + h*.12, w*.62);
-  sh.addColorStop(0, "rgba(0,0,0,.65)"); sh.addColorStop(1, "rgba(0,0,0,0)");
-  cx.fillStyle = sh; cx.fillRect(L - w*.3, B - h*.2, w*1.6, h*1.1);
-  // top face: a foreshortened square, a little narrower at the back
-  const ins = w*(1-back)/2, c = h*.1;
-  const tg = cx.createLinearGradient(0, T - top, 0, T); tg.addColorStop(0, "#a9acb2"); tg.addColorStop(1, "#dfe0e4");
-  cx.fillStyle = tg; cx.beginPath();
-  cx.moveTo(L + c, T + 1); cx.lineTo(R - c, T + 1); cx.quadraticCurveTo(R, T, R - ins*.25 - c*.3, T - top*.2);
-  cx.lineTo(R - ins - c*.4, T - top + c*.15); cx.quadraticCurveTo(R - ins, T - top, R - ins - c*1.4, T - top);
-  cx.lineTo(L + ins + c*1.4, T - top); cx.quadraticCurveTo(L + ins, T - top, L + ins + c*.4, T - top + c*.15);
-  cx.lineTo(L + ins*.25 + c*.3, T - top*.2); cx.quadraticCurveTo(L, T, L + c, T + 1); cx.fill();
-  cx.fillStyle = "rgba(255,255,255,.22)"; cx.beginPath(); cx.ellipse(L + w/2, T - top*.5, w*.04, top*.11, 0, 0, 7); cx.fill();
-  // front face
-  const fg = cx.createLinearGradient(0, T, 0, B); fg.addColorStop(0, "#d3d5d9"); fg.addColorStop(.5, "#b4b6bb"); fg.addColorStop(1, "#7d8086");
-  cx.fillStyle = fg; cx.beginPath(); cx.roundRect ? cx.roundRect(L, T, w, h, [h*.1, h*.1, rr, rr]) : cx.rect(L, T, w, h); cx.fill();
-  // top edge highlight
-  cx.strokeStyle = "rgba(255,255,255,.75)"; cx.lineWidth = Math.max(1, w*.003); cx.beginPath(); cx.moveTo(L + rr*.5, T + .5); cx.lineTo(R - rr*.5, T + .5); cx.stroke();
-  // ports on the left: two USB-C and the headphone jack
-  cx.fillStyle = "#2b2d31";
-  for (let i=0;i<2;i++){ const px = L + w*(.08 + i*.055), py = ly - h*.06; cx.beginPath();
-    cx.roundRect ? cx.roundRect(px, py, w*.03, h*.11, h*.05) : cx.rect(px, py, w*.03, h*.11); cx.fill(); }
-  cx.beginPath(); cx.arc(L + w*.205, ly - h*.005, h*.045, 0, 7); cx.fill();
+  // shadow on the desk
+  const sh = cx.createRadialGradient(cxm, B + h*.06, 0, cxm, B + h*.06, w*.62);
+  sh.addColorStop(0, "rgba(0,0,0,.7)"); sh.addColorStop(1, "rgba(0,0,0,0)");
+  cx.fillStyle = sh; cx.save(); cx.translate(cxm, B + h*.06); cx.scale(1, .16); cx.translate(-cxm, -(B + h*.06));
+  cx.beginPath(); cx.arc(cxm, B + h*.06, w*.62, 0, 7); cx.fill(); cx.restore();
+  // the dark base, inset a little
+  const bi = w*.035; cx.fillStyle = "#16171a"; cx.beginPath();
+  cx.roundRect ? cx.roundRect(L + bi, B - h*.2, w - bi*2, h*.26, h*.1) : cx.rect(L + bi, B - h*.2, w - bi*2, h*.26); cx.fill();
+  // the body: silhouette of the extruded outline (front half of the outline, pushed down by the height)
+  const fh = []; for (let i = iL; ; i = (i + 1) % top.length){ fh.push(top[i]); if (i === iR) break; }
+  const body = new Path2D(); body.moveTo(...top[iR]);
+  for (let i = iR; i !== iL; i = (i + 1) % top.length) body.lineTo(...top[i]);   // across the back (hidden by the top)
+  body.lineTo(top[iL][0], top[iL][1] + h);
+  fh.forEach(([x, y]) => body.lineTo(x, y + h*.94));
+  body.lineTo(top[iR][0], top[iR][1] + h); body.closePath();
+  // aluminium: vertical light falloff, then the rounded edges darken left and right
+  const fg = cx.createLinearGradient(0, T, 0, B); fg.addColorStop(0, "#e2e3e6"); fg.addColorStop(.35, "#c4c6ca"); fg.addColorStop(1, "#8e9196");
+  cx.fillStyle = fg; cx.fill(body);
+  const eg = cx.createLinearGradient(L, 0, L + w, 0);
+  eg.addColorStop(0, "rgba(20,22,26,.55)"); eg.addColorStop(.09, "rgba(20,22,26,.12)"); eg.addColorStop(.2, "rgba(255,255,255,.06)");
+  eg.addColorStop(.8, "rgba(20,22,26,0)"); eg.addColorStop(.92, "rgba(20,22,26,.14)"); eg.addColorStop(1, "rgba(20,22,26,.6)");
+  cx.fillStyle = eg; cx.fill(body);
+  // the top face, same metal, brushed and a touch brighter
+  const tp = new Path2D(); top.forEach(([x, y], i) => i ? tp.lineTo(x, y) : tp.moveTo(x, y)); tp.closePath();
+  const tg = cx.createLinearGradient(0, T - d, 0, T); tg.addColorStop(0, "#b9bcc1"); tg.addColorStop(1, "#eceef0");
+  cx.fillStyle = tg; cx.fill(tp);
+  const tl = cx.createLinearGradient(L, 0, L + w, 0); tl.addColorStop(0, "rgba(0,0,0,.18)"); tl.addColorStop(.5, "rgba(255,255,255,.08)"); tl.addColorStop(1, "rgba(0,0,0,.2)");
+  cx.fillStyle = tl; cx.fill(tp);
+  // the rounded edge where top meets front: a thin bright line along the front half
+  cx.strokeStyle = "rgba(255,255,255,.8)"; cx.lineWidth = Math.max(1, w*.004); cx.beginPath();
+  fh.forEach(([x, y], i) => i ? cx.lineTo(x, y + 1) : cx.moveTo(x, y + 1)); cx.stroke();
+  // ports on the front, left: two USB-C and the headphone jack
+  cx.fillStyle = "#1e2024"; const py = T + h*.47;
+  for (let i=0;i<2;i++){ const px = L + w*(.1 + i*.065); cx.beginPath();
+    cx.roundRect ? cx.roundRect(px, py, w*.036, h*.085, h*.042) : cx.rect(px, py, w*.036, h*.085); cx.fill(); }
+  cx.beginPath(); cx.arc(L + w*.25, py + h*.042, h*.04, 0, 7); cx.fill();
   // the LED: the light that was the centre of the galaxy
   cx.globalCompositeOperation = "lighter";
-  const on = .75 + .25*Math.sin(now/900) + cam.led*.6*heart(now), lr = Math.max(2, w*.006);
+  const on = .75 + .25*Math.sin(now/900) + cam.led*.6*heart(now), lr = Math.max(1.6, w*.0045);
   const lg = cx.createRadialGradient(lx, ly, 0, lx, ly, lr*14*on);
   lg.addColorStop(0, `rgba(255,250,235,${.95*on})`); lg.addColorStop(.12, `rgba(255,236,190,${.7*on})`); lg.addColorStop(1, "rgba(240,207,138,0)");
   cx.fillStyle = lg; cx.beginPath(); cx.arc(lx, ly, lr*14*on, 0, 7); cx.fill();
@@ -524,14 +554,14 @@ async function film(){
   move({dist: 300, tilt: .55}, 9000);
   await say("n12", "By day, it listens. At night, like sleep, it chooses what to keep.", 1100);
   await say("n13", "Nothing is ever lost.", 1500);
-  await say("n34", "But a mind that only remembers is a library. Yours can also move.", 1200);
+  await say("n34", "But a mind that only remembers is a library. Yours can also act.", 1200);
   // beat 5 · the four forces, orbiting at their own rhythm; the camera visits each one
   beat("forces");
   move({memory: 0}, 3000);
   await move({dist: 1500, tilt: 1.0, forces: 1}, 4500);
   await say("n14", "Around the core, four forces. Not four tools: four parts of one mind, turning like seasons.", 1200);
   move({labels: 1}, 1500);
-  const lines = [["n15","Wood. The Architect. It notices what you need, sometimes before you do. It draws the plan, and builds the tool."],["n16","Fire. The Operator. It carries the plan into your day. Mail answered. Calendar kept. The task you handed it, done."],["n17","Metal. The Reviewer. It weighs every piece of work. What isn't right goes back. Only what's ready reaches you."],["n18","Water. The Guardian. It watches over everything. Your secrets stay inside. Nothing goes out without your yes."]];
+  const lines = [["n15","The Architect. Wood. It notices what you need, sometimes before you do. It draws the plan, and builds the tool."],["n16","The Operator. Fire. It carries the plan into your day. Your inbox, cleared before you wake. A trip, booked. A website, live by morning."],["n17","The Reviewer. Metal. It weighs every piece of work. What isn't right goes back. Only what's ready reaches you."],["n18","The Guardian. Water. It watches over everything. Your secrets stay inside. Nothing goes out without your yes."]];
   for (let i=0;i<4;i++){
     if (skipping) break;
     beat("force-" + FORCES[i].el.toLowerCase());
@@ -545,7 +575,9 @@ async function film(){
   move({dist: 1500, tilt: 1.0, flow: 1}, 3500);
   await say("n35", "And water feeds the wood. What one learns, the next builds on. The circle turns again, and each turn, it knows you a little better.", 1200);
   move({dist: 700, tilt: .8, core: 1, flow: 0}, 3000);
-  await say("n36", "And at the centre, the fifth: the one you named.", 1400);
+  move({cname: 1}, 2200);
+  await say("n36", "And at the centre, the fifth: your Daemon.", 1600);
+  move({cname: 0}, 2500);
   beat("rhythm");
   await move({dist: 1900, tilt: 1.12, flow: .6}, 4000);
   await say("n19", "Four forces, one orbit. They turn together, as one.", 1400);
@@ -553,9 +585,11 @@ async function film(){
   beat("pulse");
   move({labels: 0, flow: 0, dist: 1300, tilt: .9, pulse: 1}, 4000);
   await wait(1500);
-  await say("n20", "And your universe has a pulse. Like a heart: a beat to act, a beat to rest.", 1000);
+  await say("n48", "For billions of years, the universe has held together the same way: in cycles. Stars are born, burn, and return as dust that makes new stars. Without its cycles, it would fly apart.", 1000);
+  await say("n20", "Your universe has a pulse too. Like a heart: a beat to act, a beat to rest.", 1000);
   move({season: 3}, 13000, t => t);
   await say("n21", "Like the seasons. Spring, to build. Summer, to launch. Autumn, to repair. Winter, to protect what matters.", 800);
+  await say("n49", "That rhythm is what keeps it steady. Never frozen, never out of control. Each cycle, it grows a little, and stays at its best, with you.", 1000);
   await say("n39", "You choose the season. It keeps the rhythm.", 1600);
   // beat 7 · we leave the universe: the galaxy contracts into one light, the LED of a Mac mini
   beat("home");
@@ -578,9 +612,9 @@ async function film(){
   // beat 10 · the setup: choices, one screen
   await questions();
   // end
+  // right after the choices: the install command first, then what it will do, told as a story
   beat("end");
   move({dist: 1100, tilt: .85, core: 1, forces: 1, pulse: .6, mac: 0}, 6000);
-  await say("n30", "Now... it wakes.", 600, true);
   await handoff();
 }
 
@@ -658,11 +692,11 @@ async function handoff(){
     $("cmdBox").hidden = false; $("cmdNote").hidden = false;
   }
   show("handoff"); beat("handoff");
-  if (!APP){ light(1); await say("n31", "Paste that command in Terminal on your Mac.", 500, true); }
+  if (!APP){ light(1); await say("n31", "One last step: bring me home. Paste this command in Terminal, on your Mac.", 500, true); }
   light(2); move({dist: 1600, tilt: 1.0, pulse: .8}, 6000);
-  await say("n32", "Your Mac builds your universe while you watch.", 500, true);
+  await say("n32", "In a few minutes, your Mac builds your universe. Your memory. The four forces. The Guardian, locking your secrets inside. Nothing leaves your Mac.", 500, true);
   light(3); move({dist: 1000, core: 1}, 5000);
-  await say("n33", "Then I'll say hello. On Telegram, or right on your Mac.", 300, true);
+  await say("n33", "Then I wake up, and say hello. On Telegram, or right on your Mac. The rest, we set up together.", 300, true);
   if (!APP) light(1);
   $("acts").hidden = false; beat("next");
 }
@@ -670,7 +704,7 @@ function zoomOut(){ document.body.classList.add("zoomed"); $("back").hidden = fa
   tween(cam, {dist: 3600, tilt: 1.2, forces: 1, labels: 0}, 7000); }
 function zoomBack(){ document.body.classList.remove("zoomed"); $("back").hidden = true; tween(cam, {dist: 1000, tilt: .9}, 3000); }
 function replay(){ skipping = false; skipped = new Promise(r => onSkip = r);
-  Object.assign(cam, {dist: 2600, tilt: 1.05, core: 0, observer: 0, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, flow: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0});
+  Object.assign(cam, {dist: 2600, tilt: 1.05, core: 0, observer: 0, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, flow: 0, cname: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0});
   hideStory();
   show(null); film(); }
 
