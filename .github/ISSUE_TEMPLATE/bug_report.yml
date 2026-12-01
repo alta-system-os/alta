@@ -1,0 +1,41 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security issue? Do not file it here: see SECURITY.md.
+        Remove personal data (names, emails, tokens, home paths) from logs before pasting.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: input
+    id: version
+    attributes:
+      label: Alta System OS version or commit
+      description: "git -C ~/alta_system/alta-system/engine rev-parse --short HEAD"
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS version
+      placeholder: "MacBook Air M2, macOS 27.2"
+  - type: input
+    id: openclaw
+    attributes:
+      label: OpenClaw version
+      description: "openclaw --version"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: "Installer log: ~/Library/Logs/alta-system-install-<timestamp>.log (redacted)"
+      render: text
