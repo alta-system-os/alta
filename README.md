@@ -45,6 +45,7 @@ Your Daemon thinks with one model. The install asks which one (in the Alta windo
 | `local` | An open model running on your Mac with [Ollama](https://ollama.com) (sized to your memory: Qwen3 4B, 8B or 14B; override with `ALTA_LOCAL_MODEL`). Free, slower, fully private. | Nowhere. Everything stays on your Mac. |
 | `claude` | Your Claude Pro or Max subscription, through Claude Code (installed and signed in by the script). | Sent to Anthropic. |
 | `codex` | Your ChatGPT subscription (Codex sign-in, in your browser). | Sent to OpenAI. |
+| Your own GPU machine | A DGX Spark or a PC with a GPU on your network, running Ollama, vLLM or any OpenAI-compatible server. Pick `local` at install, then run `openclaw configure` and point it at that machine (supported by OpenClaw; not yet tested by us). | Only to your machine. Nothing leaves your network. |
 | Soon | Large models in sealed, encrypted hardware (TEE): cloud power, and nobody, us included, can read your data. | Encrypted end to end. |
 
 Whatever you choose, your memory, your files, your repos and your secrets stay on your Mac; with Claude or Codex, what
