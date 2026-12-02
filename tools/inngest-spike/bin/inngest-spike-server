@@ -24,6 +24,10 @@ cd $DATA
 # The connect gateway (8289) and gRPC servers (50052/50053) bind the wildcard address whatever --host says:
 # the shim rewrites those binds to 127.0.0.1 (shim/loopback-bind.c).
 export DYLD_INSERT_LIBRARIES=$SHIM
+# No telemetry: the CLI otherwise sends usage events to inn.gs (Inngest cloud Event API, pkg/api/tel) and checks
+# for updates. DO_NOT_TRACK is the CLI's own switch for both (tel.Disabled, update.disabled). check.sh FAILs on any
+# non-loopback socket of the spike processes.
+export DO_NOT_TRACK=1
 exec $BIN start \
   --host 127.0.0.1 --port 8288 \
   --connect-gateway-port 8289 \

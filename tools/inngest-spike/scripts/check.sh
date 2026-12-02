@@ -3,7 +3,8 @@
 # Read-only, offline. OK / WARN / FAIL lines, then END. Exit 0 = no FAIL.
 #   always:         module.toml, scripts executable and syntax clean, worker lock file present
 #   unless --install-only: CLI binary at the pinned version, Keychain items present (values never read),
-#                   links in ~/.local/bin, LaunchAgents loaded, listening sockets on 127.0.0.1 only
+#                   links in ~/.local/bin, LaunchAgents loaded, listening sockets on 127.0.0.1 only,
+#                   no socket of the server or worker to a non-loopback peer (no telemetry, no update check)
 #   --live:         also GET http://127.0.0.1:8288/health (loopback only)
 set -uo pipefail
 ROOT=${0:A:h:h}
@@ -50,6 +51,10 @@ if (( ! INSTALL_ONLY )); then
     open=$(lsof -nP -a -iTCP -sTCP:LISTEN -p ${(j:,:)pids} 2>/dev/null | awk 'NR>1 {print $9}' | sort -u)
     bad=$(print -r -- $open | grep -vE '^(127\.0\.0\.1|\[::1\]|localhost):' || true)
     [[ -z $bad ]] && ok "listening on loopback only: ${(f)open//$'\n'/ }" || fail "listening beyond loopback: ${bad//$'\n'/ }"
+    # Every socket, not only listeners: an outbound connection (telemetry, update check) is a FAIL too.
+    peers=$(lsof -nP -a -i -p ${(j:,:)pids} 2>/dev/null | awk 'NR>1 {print $9}' | sort -u)
+    out=$(print -r -- $peers | grep -vE '^(127\.0\.0\.1|\[::1\]|localhost):[0-9]+(->(127\.0\.0\.1|\[::1\]|localhost):[0-9]+)?$' || true)
+    [[ -z $out ]] && ok "no non-loopback socket (server, worker)" || fail "non-loopback socket: ${out//$'\n'/ }"
   else
     warn "inngest server / worker not running"
   fi

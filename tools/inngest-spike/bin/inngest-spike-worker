@@ -11,6 +11,7 @@ source ${0:A:h}/inngest-spike-keys.zsh
 INNGEST_SIGNING_KEY=$(spike_key signing-key) || { print -u2 "FAIL no signing-key in the $(spike_keystore) store"; exit 1; }
 export INNGEST_SIGNING_KEY
 export INNGEST_DEV=0
+export DO_NOT_TRACK=1   # same switch as the server; the SDK only talks to INNGEST_BASE_URL (loopback)
 export INNGEST_BASE_URL=http://127.0.0.1:8288
 export INNGEST_CONNECT_GATEWAY_URL=ws://127.0.0.1:8289/v0/connect
 export INNGEST_SPIKE_STATE=$STATE

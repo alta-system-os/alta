@@ -59,7 +59,8 @@ From the main Mac: `scripts/deploy-mini.sh --uninstall --purge --apply`.
 - Queue state lives in the embedded Redis (snapshots to SQLite): a run queued just before a restart can be lost.
 - `--host` does not cover the connect gateway and gRPC servers (wildcard binds): fixed by the loopback shim; every
   listener checked on 127.0.0.1 only (8288, 8289, 50052, 50053, embedded Redis).
-- The server opens outbound HTTPS connections to an AWS host (probably telemetry or an update check, not verified); to look at before
-  any real use (`DO_NOT_TRACK`, egress rule).
+- **No telemetry:** the CLI sent usage events to `inn.gs` (Inngest cloud Event API on AWS, `pkg/api/tel`) and
+  checks for updates. Both are off through the CLI's own switch `DO_NOT_TRACK=1`, set in both wrappers.
+  `check.sh` FAILs on any socket of the server or worker whose peer is not loopback.
 - RAM, first samples (idle, light load): server ~100 to 121 MB RSS, worker ~101 to 110 MB RSS; the probe keeps
   sampling every 15 min (`inngest-ram.sh summary --days 7`).
