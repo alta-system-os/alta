@@ -383,6 +383,40 @@ rhythm_on() {
   mkdir -p "$(dirname "$mark")" && : >"$mark"
   ok "\"Daemon · rhythm\" is on: your Daemon runs the checkpoints of the cycle (planning, check-in, scorecard, cleanup)"
 }
+# Your Daemon's memory, in the Gateway: alta-bootstrap loads the one shared `gbrain serve --http` (127.0.0.1:3131) but never
+# mints or stores a token, so a fresh install had a brain no agent could reach ("gbrain not connected", clean run on a
+# Mac mini, 2026-12-02). Same design as the owner's Mac (2026-11-24): a token scoped read,write, kept only in
+# ~/.openclaw/.env (0600) as GBRAIN_MCP_BEARER; openclaw.json holds the ${} reference only; the Gateway reads .env when
+# it starts, so it is restarted once. The token goes through a pipe only: never in argv, a log or the output.
+GBRAIN_ENV_PYCODE='
+import os, re, sys
+env, tok = sys.argv[1], sys.stdin.read().strip()
+if not re.fullmatch(r"gbrain_[A-Za-z0-9_-]{16,}", tok): sys.exit(3)
+old = open(env, encoding="utf-8").read().splitlines() if os.path.exists(env) else []
+new = [l for l in old if not l.startswith("GBRAIN_MCP_BEARER=")] + ["GBRAIN_MCP_BEARER=" + tok]
+os.makedirs(os.path.dirname(env), exist_ok=True)
+tmp = env + ".alta-tmp"
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as f: f.write("\n".join(new) + "\n")
+os.chmod(tmp, 0o600); os.replace(tmp, env)
+'
+GBRAIN_MCP_ENTRY='{"url":"http://127.0.0.1:3131/mcp","transport":"streamable-http","headers":{"Authorization":"Bearer ${GBRAIN_MCP_BEARER}"}}'
+gbrain_into_gateway() {
+  local envf="$HOME/.openclaw/.env" gb
+  command -v openclaw >/dev/null 2>&1 && gb="$(command -v gbrain)" || return 0
+  if openclaw config get mcp.servers.gbrain >/dev/null 2>&1; then return 0; fi   # connected already, any form: kept
+  launchctl print "gui/$(id -u)/ai.altasystem.gbrain-mcp" >/dev/null 2>&1 \
+    || { warn "your memory's server is not running yet: run this command again"; return 0; }
+  if ! grep -q '^GBRAIN_MCP_BEARER=gbrain_' "$envf" 2>/dev/null; then
+    "$gb" auth create openclaw-gateway --scopes read,write 2>/dev/null | sed -n 's/^ *\(gbrain_[A-Za-z0-9_-]*\) *$/\1/p' | head -n 1 \
+      | "$(answers_python)" -I -c "$GBRAIN_ENV_PYCODE" "$envf" 2>/dev/null \
+      || { warn "could not give your agents access to your memory: ask your Daemon (gbrain-local, shared serve)"; return 0; }
+  fi
+  openclaw config set mcp.servers.gbrain "$GBRAIN_MCP_ENTRY" --strict-json >/dev/null 2>&1 \
+    || { warn "could not connect your memory to OpenClaw: ask your Daemon (gbrain-local, shared serve)"; return 0; }
+  openclaw gateway restart >/dev/null 2>&1 || true
+  ok "your agents reach your memory (gbrain, on this Mac only)"
+}
 # Snapshot once before plan, so apply/check cannot silently change the reviewed workflow selection.
 welcome_selection() {
   local selected="" id
@@ -1356,6 +1390,7 @@ else
       else bootstrap_run apply --yes ${BOOT_ARGS[@]+"${BOOT_ARGS[@]}"} </dev/tty; fi
       BOOT_RC=$?
       [ "$BOOT_RC" = 0 ] || warn "alta-bootstrap apply stopped (exit $BOOT_RC): read its FAIL line above, fix it, run this command again"
+      [ "$BOOT_RC" != 0 ] || gbrain_into_gateway
       [ "$BOOT_RC" != 0 ] || case ",$WORKFLOW_SELECTION," in *,rhythms,*) rhythm_on ;; esac ;;
   esac
   if [ -n "$EMB_KEY" ]; then
