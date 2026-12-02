@@ -7,6 +7,7 @@
 // Usage: node install/tests/app-browser.cjs   (from the repo root; needs Google Chrome)
 'use strict';
 const {spawn} = require('child_process');
+const http = require('http');
 const fs = require('fs'), os = require('os'), path = require('path');
 const {chrome, sleep, ROOT} = require('./cdp.cjs');
 const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
@@ -16,10 +17,27 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alta-app-'));
   const F = n => path.join(tmp, n), read = n => JSON.parse(fs.readFileSync(F(n), 'utf8'));
   let server;
+  // a stand-in for the Telegram Bot API: one good token, a forum group seen on the second getUpdates
+  const GOOD = '123456:' + 'A'.repeat(35), calls = [];
+  let updates = 0;
+  const tg = http.createServer((req, res) => { let body = ''; req.on('data', d => body += d); req.on('end', () => {
+    const m = req.url.match(/^\/bot([^/]+)\/(\w+)$/) || [], [, tok, method] = m; calls.push(method);
+    const send = (code, o) => { res.writeHead(code, {'Content-Type': 'application/json'}); res.end(JSON.stringify(o)); };
+    if (tok !== GOOD) return send(401, {ok: false, description: 'Unauthorized'});
+    if (method === 'getMe') return send(200, {ok: true, result: {id: 42, is_bot: true, username: 'nova_home_bot'}});
+    if (method === 'getUpdates') return send(200, {ok: true, result: ++updates < 2 ? [] : [
+      {my_chat_member: {chat: {id: -1001234, type: 'supergroup', title: 'Nova HQ'}}},
+      {message: {chat: {id: -1001234, type: 'supergroup'}, from: {id: 777, is_bot: false, first_name: 'Maya', username: 'maya_l'}, text: 'hello'}}]});
+    if (method === 'getChat') return send(200, {ok: true, result: {id: -1001234, title: 'Nova HQ', is_forum: true}});
+    if (method === 'getChatMember') return send(200, {ok: true, result: {status: 'administrator', can_manage_topics: true}});
+    send(404, {ok: false}); }); });
+  await new Promise(r => tg.listen(0, '127.0.0.1', r));
+  const TG_API = 'http://127.0.0.1:' + tg.address().port;
   const start = async () => { const ready = F('ready' + Date.now());
     server = spawn('python3', [path.join(ROOT, 'install/onboarding/server.py'), '--page', PAGE, '--ready', ready,
-      '--answers', F('onboarding.json'), '--state', F('app.json'), '--chats', F('chats.json'), '--chat', 'demo', '--idle-timeout', '300'],
-      {stdio: 'ignore', env: {...process.env, ALTA_BOOTSTRAP_FULLNAME: 'Maya Lopez', ALTA_BOOTSTRAP_LOCALE: 'fr_FR', ALTA_BOOTSTRAP_TZ: 'Europe/Paris'}});
+      '--answers', F('onboarding.json'), '--state', F('app.json'), '--chats', F('chats.json'), '--chat', 'demo', '--idle-timeout', '300',
+      '--telegram-handoff', F('telegram.json')],
+      {stdio: 'ignore', env: {...process.env, ALTA_TELEGRAM_API: TG_API, ALTA_BOOTSTRAP_FULLNAME: 'Maya Lopez', ALTA_BOOTSTRAP_LOCALE: 'fr_FR', ALTA_BOOTSTRAP_TZ: 'Europe/Paris'}});
     for (let i = 0; i < 100 && !fs.existsSync(ready); i++) await sleep(50);
     await sleep(50); return JSON.parse(fs.readFileSync(ready)).url; };
   try {
@@ -54,6 +72,16 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
       [/build those maps/, async () => { shots.push(await p.shot('meet-setup-memory')); await opt(1); }],
       [/1Password/, () => opt(1)],
       [/Where do you want to talk/, () => opt(1)],
+      // Telegram, right here: a refused token, then the real one; the group check before and after the hello
+      [/three steps with @BotFather/, async () => { shots.push(await p.shot('meet-telegram-token'));
+        if (await p.ev('document.querySelector("#ask input").type') !== 'password') throw Error('token field not hidden');
+        await p.click('#ask input'); await p.type('123456:' + 'B'.repeat(35)); await p.click('#ask .go');
+        await p.until('[...document.querySelectorAll("#stream .note")].some(n => /refused that token/.test(n.textContent))', 8000, 'refused token');
+        await ready(); await p.click('#ask input'); await p.type(GOOD); await p.click('#ask .go'); }],
+      [/^In Telegram:$/, async () => { await p.click('#ask .go');
+        await p.until('[...document.querySelectorAll("#stream .note")].some(n => /No group seen yet/.test(n.textContent))', 8000, 'no group yet');
+        await ready(); shots.push(await p.shot('meet-telegram-group')); await p.click('#ask .go'); }],
+      [/Nova HQ.*Maya \(@maya_l\).*Is this you/, () => opt(1)],
       [/past ChatGPT/, () => p.click('#ask .later')],
       [/set up first/, async () => { shots.push(await p.shot('meet-architect')); await p.click('#ask input'); await p.type('Chasing unpaid invoices');
         await p.click('#ask .go'); }],
@@ -74,6 +102,12 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     const want = {daemon_name: 'Nova', owner_name: 'Maya Lopez', language: 'French', timezone: 'Europe/Paris', embeddings: 'local',
       onepassword: 'yes', setup: 'done', model: 'claude', telegram: 'yes', first_priority: 'Chasing unpaid invoices', briefing: 'yes',
       briefing_time: '07:30', briefing_topics: "Today's meetings, Mail that needs me, Tasks due", tablet: 'ipad', updates: 'ask', backup: 'drive'};
+    const hand = read('telegram.json');
+    if (hand.token !== GOOD || hand.group !== '-1001234' || hand.owner_id !== '777') throw Error('telegram handoff: ' + Object.keys(hand));
+    if ((fs.statSync(F('telegram.json')).mode & 0o777) !== 0o600) throw Error('telegram handoff not 0600');
+    if (fs.readFileSync(F('onboarding.json'), 'utf8').includes(GOOD)) throw Error('token in the answers file');
+    if (calls.filter(c => c === 'getMe').length !== 2) throw Error('getMe calls: ' + calls);
+    console.log('PASS telegram: token hidden and checked (a refused one first), group seen after the hello, owner confirmed, handed over 0600, never in the answers');
     const saved = read('onboarding.json');
     if (JSON.stringify(Object.keys(saved).sort()) !== JSON.stringify(Object.keys(want).sort())) throw Error('saved keys: ' + Object.keys(saved));
     for (const k in want) if (saved[k] !== want[k]) throw Error(`saved ${k}: ${saved[k]}`);
@@ -127,7 +161,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     if (c.errors.length) throw Error('page errors:\n' + c.errors.join('\n'));
     console.log('PASS no JS errors. Screenshots:\n  ' + shots.join('\n  '));
   } finally {
-    if (server) server.kill();
+    if (server) server.kill(); tg.close();
     await c.close(); fs.rmSync(tmp, {recursive: true, force: true});
   }
 })().catch(e => { console.error('FAIL', e.message || e); process.exitCode = 1; });

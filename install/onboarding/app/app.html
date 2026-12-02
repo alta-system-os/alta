@@ -72,6 +72,7 @@ body.app .brand{left:92px}
 input[type=time].field{flex:none;width:130px;color-scheme:dark}
 .go{all:unset;cursor:pointer;padding:10px 17px;border-radius:999px;background:var(--ink);color:#000;font-weight:500;font-size:14px}
 .go:disabled{opacity:.35;cursor:default}
+#ask ol{margin:-2px 0 12px;padding-left:20px;font-size:14.5px;line-height:1.55}#ask ol li{margin-bottom:4px}#ask ol li::marker{color:rgb(var(--c))}
 .later{all:unset;cursor:pointer;margin-top:11px;font-size:13px;color:var(--dim);border-bottom:1px solid #ffffff22}
 .finale{text-align:left}.finale h3{font-weight:300;font-size:30px;letter-spacing:-.02em;line-height:1.15;margin-bottom:8px}
 .finale h3 em{font-style:normal;color:var(--gold)}.finale p{color:var(--soft);margin-bottom:18px}
@@ -323,7 +324,7 @@ const SCRIPTS = {
      after: v => v === "local" ? [["Then I'll think right here. Your memory and your questions never leave.", "t06"]] :
        [[`Then I'll think with ${v === "claude" ? "Claude" : "Codex"}. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time.`, v === "claude" ? "t07" : "t08"],
         ...(SYS.installing ? [v === "claude" ? ["When the install gets there, a Terminal window opens with Claude. Sign in there, once.", "t09"] :
-          ["When the install gets there, the Terminal window asks you to sign in to ChatGPT, once.", "t10"]] : [])]},
+          ["When the install gets there, your browser opens to sign in to ChatGPT, once. I'll show you the steps here.", "t10"]] : [])]},
     {say: "Now my memory. Everything you tell me is kept in plain files, here on this Mac. To find things again by what they mean, not just by their words, I turn each note into a map of meaning.", sv: "t38"},
     {ask: "embeddings", type: "options", noLater: true, q: "Where should I build those maps?", qv: "t39", opts: [
       {v: "local", t: "On this Mac", d: "Nothing leaves. A few GB to download once, while the rest installs.", tag: "Private"},
@@ -334,8 +335,10 @@ const SCRIPTS = {
       {v: "yes", t: "Yes, install 1Password", d: "You sign in yourself. Nothing is read without your yes."},
       {v: "no", t: "Not now", d: "Your secrets stay in the macOS Keychain. You can add it later."}]},
     {ask: "telegram", type: "options", q: "Where do you want to talk to me?", qv: "t11", opts: [
-      {v: "yes", t: "Here, and on my phone", d: "I'll be on Telegram too. You'll scan a code at the end."},
+      {v: "yes", t: "Here, and on my phone", d: "I'll be on Telegram too. We set it up together, in two minutes."},
       {v: "later", t: "Here in Alta for now", d: "You can add your phone later."}]},
+    // Telegram set up right here while the installer runs (bot, group, you); the installer stores the token
+    {when: () => APP && A.telegram === "yes" && SYS.telegram_setup, run: () => telegramSetup()},
     {ask: "import_ai", type: "options", q: "Should I read your past ChatGPT or Claude conversations, so I don't start from zero?", qv: "t12", opts: [
       {v: "yes", t: "Yes, bring my history", d: "You export it, I read it here on your Mac and keep what matters."},
       {v: "no", t: "Start fresh", d: "I'll learn as we go."}]},
@@ -408,6 +411,8 @@ function el(tag, cls, text){ const e = document.createElement(tag); if (cls) e.c
 // Each question resolves to a value, or null for "Later".
 function ask(step){ return new Promise(done => {
   const box = $("ask"); box.replaceChildren(); box.appendChild(el("p", "q fade", step.q));
+  requestAnimationFrame(() => { $("stream").scrollTop = 1e9; });   // the question grew: keep the last line in view
+  if (step.list){ const ol = el("ol", "fade"); for (const li of vid(step.list)) ol.appendChild(el("li", "", li)); box.appendChild(ol); }
   if (step.qv) speak(step.qv);   // asked aloud; answering cuts it short
   const finish = v => { stopVoice(); box.replaceChildren(); done(v); };
   if (step.type === "options"){ const o = el("div", "opts fade");
@@ -415,22 +420,23 @@ function ask(step){ return new Promise(done => {
       b.appendChild(t); if (op.d) b.appendChild(el("small", "", op.d));
       if (op.off){ b.setAttribute("aria-disabled", "true"); b.disabled = true; } else b.onclick = () => finish(op.v);
       o.appendChild(b); } box.appendChild(o); }
-  if (step.type === "text" || step.type === "chips" || step.type === "time"){
+  if (step.type === "button"){ const b = el("button", "go fade", step.go); b.onclick = () => finish(true); const r = el("div", "row fade"); r.appendChild(b); box.appendChild(r); }
+  if (step.type === "text" || step.type === "chips" || step.type === "time" || step.type === "secret"){
     if (step.chips){ const c = el("div", "chips fade"); for (const v of vid(step.chips)){ const b = el("button", "chip", v); b.onclick = () => finish(v); c.appendChild(b); } box.appendChild(c); }
     const f = el("form", "row fade"), i = el("input", "field"), go = el("button", "go", "OK");
     if (step.type === "time"){ i.type = "time"; i.value = "07:15"; f.prepend(el("span", "q", "Or at")); }
-    else { i.maxLength = step.max; i.placeholder = step.placeholder || ""; i.autocomplete = "off"; if (step.value) i.value = vid(step.value) || ""; }
+    else { if (step.type === "secret"){ i.type = "password"; i.spellcheck = false; } i.maxLength = step.max; i.placeholder = step.placeholder || ""; i.autocomplete = "off"; if (step.value) i.value = vid(step.value) || ""; }
     go.disabled = step.type !== "time" && !i.value.trim(); i.oninput = () => go.disabled = !i.value.trim();
     f.onsubmit = e => { e.preventDefault(); const v = i.value.trim(); if (!v) return;
       if (step.valid && !step.valid(v)){ i.value = ""; i.placeholder = step.invalid || ""; go.disabled = true; return; } finish(v); };
-    f.append(i, go); box.appendChild(f); if (step.type === "text") setTimeout(() => i.focus(), 50); }
+    f.append(i, go); box.appendChild(f); if (step.type === "text" || step.type === "secret") setTimeout(() => i.focus(), 50); }
   if (step.type === "multi"){ const c = el("div", "chips fade"), sel = new Set(step.chips.slice(0, step.pre || 0));
     for (const v of step.chips){ const b = el("button", "chip", v); b.setAttribute("aria-pressed", String(sel.has(v)));
       b.onclick = () => { sel.has(v) ? sel.delete(v) : sel.add(v); b.setAttribute("aria-pressed", String(sel.has(v))); go.disabled = !sel.size; }; c.appendChild(b); }
     const go = el("button", "go", "That's it"); go.onclick = () => finish(step.chips.filter(v => sel.has(v)).join(", "));
     const r = el("div", "row fade"); r.appendChild(go); box.append(c, r); }
   if (step.ack){ const b = el("button", "go fade", "Understood"); b.onclick = () => finish(true); box.appendChild(b); return; }
-  if (!step.noLater){ const l = el("button", "later fade", "Later"); l.onclick = () => finish(null); box.appendChild(l); } }); }
+  if (!step.noLater){ const l = el("button", "later fade", step.later || "Later"); l.onclick = () => finish(null); box.appendChild(l); } }); }
 
 function showWho(t){ tint(document.documentElement, t); $("whoName").textContent = label(t); $("whoEl").textContent = t.id === "daemon" ? "Daemon · Earth" : t.el + " · " + t.name;
   $("steps").querySelectorAll("b").forEach((b, i) => { b.className = ORDER[i] === t.id ? "now" : S.met.includes(ORDER[i]) ? "done" : ""; }); focusOn(t.id); }
@@ -444,6 +450,7 @@ async function runAgent(id, again){ const t = byId(id); showWho(t); $("stream").
     if (step.ask && A[step.ask] !== undefined && !again) continue;
     if (step.intro) await say(step.intro, step.iv);
     if (step.say) await say(typeof step.say === "function" ? step.say() : step.say, vid(step.sv));
+    if (step.run){ await step.run(); continue; }
     if (step.mark && A[step.mark] !== "done") await saveAnswer({[step.mark]: "done"});
     if (step.ack){ await ask(step); bubble(typeof step.ack === "function" ? step.ack() : step.ack, "you"); continue; }
     if (!step.ask) continue;
@@ -454,6 +461,38 @@ async function runAgent(id, again){ const t = byId(id); showWho(t); $("stream").
     if (step.ask === "daemon_name"){ $("brandName").textContent = "· " + v; $("whoName").textContent = v; }
     if (step.after) for (const [text, id] of step.after(v)) await say(text, id); }
   await sleep(700); }
+
+// Telegram with the Daemon: the bot token (checked by the local server, handed to the installer, never saved with the
+// answers), the group with Topics, and who you are in it. "Set it up later" keeps Telegram for after the install.
+async function tgPost(body){ try { return await post("/api/telegram", body); } catch (e){ return {error: e.message}; } }
+async function tgLater(){ await tgPost({step: "cancel"}); bubble("Later", "you"); await saveAnswer({telegram: "later"});
+  await say("No problem. Ask me any time, and we'll set it up together.", "t52"); }
+async function telegramSetup(){
+  await say("Then let's do it now. On Telegram, I'm a bot of your own: you create it, and only you can talk to me there.", "t47");
+  let bot = null;
+  while (!bot){
+    const v = await ask({type: "secret", max: 100, q: "In Telegram, three steps with @BotFather:", qv: "t48", later: "Set it up later",
+      list: ["Open @BotFather and send /newbot.", "Pick a name for me, then a username ending in bot.", "BotFather replies with a token: copy it and paste it here."],
+      placeholder: "Bot token, such as 123456:ABC..."});
+    if (v === null) return tgLater();
+    bubble("Token pasted", "you");
+    const r = await tgPost({step: "token", token: v});
+    if (r.bot) bot = r.bot; else note(r.error || "Telegram didn't answer. Try again."); }
+  await say(`Got it: @${bot} is me. Now a group for us, with one topic for each of the team.`, "t49");
+  for (;;){
+    const v = await ask({type: "button", go: "Done, check", q: "In Telegram:", qv: "t50", later: "Set it up later",
+      list: ["Create a new group, and turn on Topics in its settings.", `Add @${bot} to the group, and make it an admin with Manage topics.`, "Send any message in the group, such as hello."]});
+    if (v === null) return tgLater();
+    const r = await tgPost({step: "group"});
+    if (r.error){ note(r.error); continue; }
+    if (!r.sender){ note(`I see "${r.title}", but no message from you yet. Send one there, then check again.`); continue; }
+    const who = r.sender.name + (r.sender.username ? ` (@${r.sender.username})` : "");
+    const yes = await ask({type: "options", noLater: true, q: `I see "${r.title}". The last message there is from ${who}. Is this you?`, opts: [
+      {v: "yes", t: "Yes, that's me", d: "Only you can talk to your agents in this group."}, {v: "no", t: "No", d: "Send a message there yourself, then check again."}]});
+    bubble(yes === "yes" ? "Yes, that's me" : "No", "you");
+    const o = await tgPost({step: "owner", yes: yes === "yes"});
+    if (o.done){ await say("That's it. Once the install has set me up there, scan the code at the end and I'm on your phone.", "t51"); return; }
+    if (o.error){ note(o.error); return tgLater(); } } }
 
 async function meet(only){ $("home").hidden = true; $("gear").hidden = true; $("meet").hidden = false; tween({cxf: innerWidth < 860 ? .5 : .3, dist: 1500, show: innerWidth < 860 ? .35 : 1, beam: innerWidth < 860 ? 0 : 1, flow: 0}, 1400);
   $("steps").replaceChildren(...ORDER.map(() => el("b")));
@@ -516,7 +555,7 @@ function renderNext(){ const n = dname(), items = [];
     `Set up my morning briefing at ${A.briefing_time || "07:00"}${A.briefing_topics ? ", covering " + A.briefing_topics.toLowerCase() : ""}.`]);
   if (A.model === "claude") items.push(["Connect Claude", "Sign in once, in Terminal. Claude Code keeps its key in the Keychain.", null, "Open Claude in Terminal",
     async b => { try { const r = await fetch("/api/open", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to: "claude"})});
-      b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; if (r.ok) claudeGuide(true, true); } catch { b.textContent = "Run 'claude' in Terminal"; } }]);
+      b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; if (r.ok){ guideFor("claude"); claudeGuide(true, true); } } catch { b.textContent = "Run 'claude' in Terminal"; } }]);
   else if (A.model === "codex") items.push(["Connect Codex", "Sign in once; the key stays in the Keychain.", "Help me connect Codex."]);
   if (A.embeddings === "cloud") items.push(["Memory key", "Add your OpenAI or Voyage key, so I can map your notes.", "Help me add my key for memory embeddings."]);
   if (A.onepassword === "yes") items.push(["1Password", "Sign in, then turn on its CLI integration (Settings, Developer).", "Help me connect 1Password."]);
@@ -590,9 +629,19 @@ function claudeGuide(on, fromButton){ const g = document.getElementById("claudeG
   g.hidden = !on || guideShut; }
 document.getElementById("cgClose").onclick = () => { guideShut = true; claudeGuide(false); };
 const claudeSigningIn = d => !!(d && d.installing && !d.done && /^Claude Code sign-in/.test((d.status || "").trim()));
+const codexSigningIn = d => !!(d && d.installing && !d.done && A.model === "codex" && /^OpenClaw model provider/.test((d.status || "").trim()));
+// one card, two sign-ins: Claude in a Terminal window, ChatGPT (Codex) in the browser
+const GUIDE = {claude: null, codex: ["Connect ChatGPT in your browser", "OpenAI's sign-in page opens in your browser. About a minute:",
+  ["Sign in with your ChatGPT account (Plus or Pro).", "Click Continue to let OpenClaw use it.", "When the page says you're signed in, close the tab and come back here."],
+  "No page opened? The Terminal window shows the link: open it. If it asks anything, answer there. The install moves on by itself."]};
+function guideFor(kind){ const g = $("claudeGuide"); if (!GUIDE.claude) GUIDE.claude = [$("cgTitle").textContent, $("cgSub").textContent,
+    [...g.querySelectorAll("ol li")].map(li => li.textContent), $("cgDone").textContent];
+  if (g.dataset.kind === kind) return; g.dataset.kind = kind; guideShut = false; const [h, sub, steps, done] = GUIDE[kind];
+  $("cgTitle").textContent = h; $("cgSub").textContent = sub; g.querySelector("ol").replaceChildren(...steps.map(t => el("li", "", t))); $("cgDone").textContent = done; }
 async function installBar(){
   let d; try { d = await get("/api/status"); } catch { return; }
-  claudeGuide(claudeSigningIn(d));
+  const kind = claudeSigningIn(d) ? "claude" : codexSigningIn(d) ? "codex" : null;
+  if (kind) guideFor(kind); claudeGuide(!!kind);
   if (!d.installing){ $("inst").hidden = true; return; }
   $("inst").hidden = false;
   if (d.done){ $("instStep").textContent = d.done.ok ? "Your Mac is ready" : "Install finished: see Terminal"; $("instBar").style.width = "100%"; $("instN").textContent = "";

@@ -55,6 +55,9 @@ with tempfile.TemporaryDirectory() as tmp:
   assert m.workflows({'tablet':'remarkable'})=='remarkable'
   assert req('/../../etc/passwd')[0]==404
   assert req('/api/status')[0]==200
+  st,body,_=req('/api/telegram',{'step':'token','token':'123456:'+'A'*35});assert st==409 and b'123456' not in body, 'no handoff: Telegram is for later'
+  st,body,_=req('/api/telegram',{'step':'group'});assert st==409
+  assert not (answers.parent/'telegram.json').exists()
   print('PASS loopback / one-use URL / auth / origin / host / validation / atomic merge / 0600 / workflow mapping / traversal')
   # Status polling is not user activity: it cannot keep the server alive forever.
   proc.wait(timeout=6);assert proc.returncode==0

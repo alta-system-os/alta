@@ -21,6 +21,8 @@ slice() { awk -v a="$1" -v b="$2" 'index($0,a)==1{f=1} index($0,b)==1{f=0} f' "$
   slice "c_blue=" '# Idempotent block'
   # the saved answers (Alta window) and a cask stub that only logs: the 1Password and setup-answers cases
   slice 'ANSWERS_FILE=' '# ---------- 0. Preflight'
+  # setup_wait: defined before step 12 (the Telegram step waits for the window's answers too)
+  slice '# setup_wait: 0 once' '# Into OpenClaw: the token through stdin'
   echo 'ANSWERS_B64=""; install_cask() { echo "cask $1" >> "$FAKE_BOOT_LOG"; }; TTY_OK=1; WELCOME_STARTED=${FAKE_WELCOME:-0}'
 } > "$TMP/prelude.sh"
 slice '# ---------- 0b.' '# ---------- 1.' > "$TMP/owner.sh"

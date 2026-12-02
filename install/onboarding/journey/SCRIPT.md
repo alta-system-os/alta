@@ -83,7 +83,7 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t07 | Then I'll think with Claude. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time. |
 | t08 | Then I'll think with Codex. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time. |
 | t09 | When the install gets there, a Terminal window opens with Claude. Sign in there, once. |
-| t10 | When the install gets there, the Terminal window asks you to sign in to ChatGPT, once. |
+| t10 | When the install gets there, your browser opens to sign in to ChatGPT, once. I'll show you the steps here. |
 | t11 | Where do you want to talk to me? |
 | t12 | Should I read your past ChatGPT or Claude conversations, so I don't start from zero? |
 | t13 | Now meet the four who work with me. They turn around me like the seasons: each one feeds the next. |
@@ -120,6 +120,12 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t44 | That's the ground set: your memory and your agents are built on it. |
 | t45 | You chose 1Password: once you sign in to it, I reach only the secrets you allow, and only with your yes. |
 | t46 | Your work stays on this Mac. Later, I'll offer to keep a private copy of it online. Nothing goes up until you say yes. |
+| t47 | Then let's do it now. On Telegram, I'm a bot of your own: you create it, and only you can talk to me there. |
+| t48 | In Telegram, three steps with BotFather: send it slash newbot, pick a name for me and a username ending in bot, then paste the token it sends you here. |
+| t49 | Got it, that's me. Now a group for us, with one topic for each of the team. |
+| t50 | In Telegram, create a group and turn on Topics. Add me as an admin who can manage topics, send a hello there, then tell me to check. |
+| t51 | That's it. Once the install has set me up there, scan the code at the end and I'm on your phone. |
+| t52 | No problem. Ask me any time, and we'll set it up together. |
 
 ## Beats
 

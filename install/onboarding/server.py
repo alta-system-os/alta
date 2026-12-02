@@ -17,7 +17,9 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, parse_qs
+from urllib.error import HTTPError
+from urllib.parse import urlencode, urlsplit, parse_qs
+from urllib.request import Request, urlopen
 
 CHOICES = {'telegram': ('yes', 'later'), 'briefing': ('yes', 'no'),
            'tablet': ('remarkable', 'ipad', 'none'), 'import_ai': ('yes', 'no'),
@@ -273,6 +275,104 @@ class Chats:
                 pass
 
 
+class Telegram:
+    """The owner's bot, set up in the Alta window while the installer runs (install.sh step 12 takes over from here).
+    The token arrives in one POST, is checked with getMe in this process (never in a process list, a log or the answers
+    file), held in memory, and written once to the installer's private handoff file (0600, in its 0700 temp folder) with
+    the group and the owner's Telegram id. install.sh reads that file, deletes it, and stores the token in OpenClaw."""
+    TOKEN = re.compile(r'[0-9]{5,15}:[A-Za-z0-9_-]{30,64}')
+
+    def __init__(self, handoff):
+        self.path = Path(handoff) if handoff else None
+        self.lock = threading.Lock()
+        self.reset()
+
+    def reset(self):
+        self.token = self.bot = self.bot_id = self.group = self.title = self.sender = None
+
+    def call(self, method, **params):
+        api = os.environ.get('ALTA_TELEGRAM_API', 'https://api.telegram.org')
+        req = Request(api + '/bot' + self.token + '/' + method, data=urlencode(params).encode() if params else None)
+        try:
+            with urlopen(req, timeout=20) as r:
+                return json.loads(r.read(1 << 20))
+        except HTTPError as e:   # Telegram answers errors as JSON too; the URL (with the token) is never shown
+            try:
+                return json.loads(e.read(1 << 16))
+            except ValueError:
+                return {}
+        except (OSError, ValueError):
+            return {}
+
+    def step(self, body):
+        """-> (http code, reply). Steps: token, group, owner (yes/no), cancel."""
+        if not self.path:
+            return 409, {'error': 'Telegram is set up with your Daemon after the install.'}
+        st = body.get('step')
+        with self.lock:
+            if st == 'cancel':
+                self.reset()
+                return 200, {'cancelled': True}
+            if st == 'token':
+                tok = body.get('token')
+                if not isinstance(tok, str) or not self.TOKEN.fullmatch(tok.strip()):
+                    return 422, {'error': "That doesn't look like a bot token. Copy the whole line BotFather sent, such as 123456:ABC..."}
+                self.reset()
+                self.token = tok.strip()
+                me = self.call('getMe')
+                if not me.get('ok') or not BOT.fullmatch(str((me.get('result') or {}).get('username', ''))):
+                    self.reset()
+                    return 422, {'error': 'Telegram refused that token. Copy it again from BotFather.'}
+                self.bot, self.bot_id = me['result']['username'], me['result'].get('id')
+                return 200, {'bot': self.bot}
+            if not self.token:
+                return 409, {'error': 'Paste your bot token first.'}
+            if st == 'group':
+                upd = self.call('getUpdates', allowed_updates='["message","my_chat_member"]')
+                if not upd.get('ok'):
+                    return 422, {'error': "Telegram didn't answer. Check your connection, then try again."}
+                seen = []
+                for u in upd.get('result') or []:
+                    c = (u.get('message') or {}).get('chat') or (u.get('my_chat_member') or {}).get('chat') or {}
+                    if c.get('type') == 'supergroup' and c.get('id') not in seen:
+                        seen.append(c.get('id'))
+                if not seen:
+                    return 422, {'error': f'No group seen yet. Add @{self.bot} to your group, then send a message there.'}
+                gid = seen[-1]   # the latest one the bot saw
+                chat = self.call('getChat', chat_id=gid).get('result') or {}
+                if not chat.get('is_forum'):
+                    return 422, {'error': "Topics are off in that group. Turn them on in the group's settings, then check again."}
+                mem = self.call('getChatMember', chat_id=gid, user_id=self.bot_id).get('result') or {}
+                if not (mem.get('status') == 'creator' or (mem.get('status') == 'administrator' and mem.get('can_manage_topics'))):
+                    return 422, {'error': f"@{self.bot} isn't an admin with Manage topics yet. Fix it in the group, then check again."}
+                self.group, self.title = gid, re.sub(r'[\x00-\x1f\x7f]', '', str(chat.get('title') or ''))[:80]
+                self.sender = None
+                for u in upd.get('result') or []:
+                    m = u.get('message') or {}
+                    f = m.get('from') or {}
+                    if (m.get('chat') or {}).get('id') == gid and not f.get('is_bot') and isinstance(f.get('id'), int):
+                        self.sender = f
+                if not self.sender:
+                    return 200, {'title': self.title, 'sender': None}
+                name = ' '.join(x for x in (self.sender.get('first_name'), self.sender.get('last_name')) if x)
+                return 200, {'title': self.title, 'sender': {'name': re.sub(r'[\x00-\x1f\x7f]', '', name)[:80],
+                                                             'username': str(self.sender.get('username') or '')[:32]}}
+            if st == 'owner':
+                if not self.group or not self.sender:
+                    return 409, {'error': 'Check the group first.'}
+                if body.get('yes') is not True:
+                    self.sender = None
+                    return 200, {'again': True}
+                try:
+                    atomic_json(self.path, {'token': self.token, 'group': str(self.group), 'owner_id': str(self.sender['id'])})
+                except OSError:
+                    return 500, {'error': 'Could not hand it to the installer. Your Daemon sets Telegram up with you later.'}
+                bot = self.bot
+                self.reset()
+                return 200, {'done': True, 'bot': bot}
+        return 400, {'error': 'Unknown step.'}
+
+
 def probe_system(info, demo):
     """Read-only, once, in the background: which core agents exist, the Telegram bot's public username."""
     if demo:
@@ -317,6 +417,8 @@ def serve(args):
     voice_dir = Path(args.page).resolve().parent / 'voice'
     chat_mode = args.chat or ('openclaw' if openclaw() else 'off')
     chats = Chats(args.chats, chat_mode)
+    # the handoff file sits next to the installer's status file (its private temp folder); none once the app runs alone
+    telegram = Telegram(args.telegram_handoff or (Path(args.status).with_name('telegram.json') if args.status else None))
     info = {'agents': {}, 'telegram': None, 'probed': False}
     threading.Thread(target=probe_system, args=(info, chat_mode == 'demo'), daemon=True).start()
 
@@ -389,7 +491,8 @@ def serve(args):
                 # What the dashboard shows about this Mac: which agents exist, how chat replies are made, Telegram.
                 self.reply(200, json.dumps({'agents': info['agents'], 'probed': info['probed'], 'chat': chat_mode,
                                             'telegram': info.get('telegram'), 'installing': bool(args.status),
-                                            'mac': mac_defaults()}).encode())
+                                            'mac': mac_defaults(),
+                                            'telegram_setup': bool(telegram.path) and not (args.done and read_done(args.done))}).encode())
             elif url.path == '/api/chats':
                 self.reply(200, json.dumps(chats.snapshot()).encode())
             elif VOICE.fullmatch(url.path):
@@ -432,7 +535,7 @@ def serve(args):
             if not self.authorized() or self.headers.get('Origin') != 'http://' + host:
                 self.reply(403)
                 return
-            if self.path not in ('/api/answers', '/api/open', '/api/state', '/api/chat'):
+            if self.path not in ('/api/answers', '/api/open', '/api/state', '/api/chat', '/api/telegram'):
                 self.reply(404)
                 return
             try:
@@ -447,6 +550,10 @@ def serve(args):
                     target = body.get('to') if isinstance(body, dict) else None
                     ok = open_for_user(target, done)
                     self.reply(200 if ok else 409, json.dumps({'opened': ok}).encode())
+                    return
+                if self.path == '/api/telegram':
+                    code, out = telegram.step(body if isinstance(body, dict) else {})
+                    self.reply(code, json.dumps(out).encode())
                     return
                 if self.path == '/api/state':
                     st = read_state(state_path)
@@ -513,6 +620,7 @@ if __name__ == '__main__':
     parser.add_argument('--app-page', help='the team onboarding and dashboard (default: app/app.html next to this file)')
     parser.add_argument('--ready')
     parser.add_argument('--status')
+    parser.add_argument('--telegram-handoff', help="where the Telegram setup from the window goes (default: next to --status)")
     parser.add_argument('--done', help="the installer's result file, written at the end (install.sh)")
     parser.add_argument('--answers', default='~/.config/alta/onboarding.json')
     parser.add_argument('--state', default='~/.config/alta/app.json', help="the app's progress: film seen, agents met")
