@@ -60,6 +60,10 @@ def claude_cli():
     return shutil.which('claude')
 
 
+# shown at the top of the Claude window (same steps as install.sh and the card in Alta.app)
+CLAUDE_STEPS = '  Connect Claude: 5 steps, about 2 minutes\n\n  1. Pick a look for Claude Code (any theme) and press Enter.\n  2. Choose "Claude account with subscription" (Pro or Max).\n  3. Your browser opens: sign in to Claude, then click Authorize.\n  4. Back here: press Enter through the notes, and answer Yes to trust the folder.\n  5. When the > prompt appears, you\'re signed in: type /exit, then close this window.\n\n  Then go back to Alta: your Daemon thinks with Claude from now on.\n'
+
+
 def open_for_user(target, done):
     """Fixed commands only: Telegram's public bot page, or the OpenClaw Control UI (its token never reaches the page)."""
     if target == 'telegram' and done['telegram']:
@@ -70,7 +74,8 @@ def open_for_user(target, done):
         # Claude Code's own sign-in, in a new Terminal window: a .command file needs no automation permission.
         f = Path.home() / '.config' / 'alta' / 'claude-signin.command'
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text('#!/bin/bash\ncd "$HOME/alta_system" 2>/dev/null || cd "$HOME"\nexec ' + shlex.quote(claude_cli()) + '\n')
+        f.write_text('#!/bin/bash\ncd "$HOME/alta_system" 2>/dev/null || cd "$HOME"\nclear\ncat <<\'STEPS\'\n' + CLAUDE_STEPS + 'STEPS\nexec '
+                     + shlex.quote(claude_cli()) + '\n')
         f.chmod(0o700)
         cmd = ['/usr/bin/open', '-a', 'Terminal', str(f)]
     else:

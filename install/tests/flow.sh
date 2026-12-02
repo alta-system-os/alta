@@ -228,7 +228,7 @@ has cfresh 'open a SECOND Terminal window' && has cfresh 'cd ~/alta_system && cl
 
 claude_home copen
 CASE_HOLD=8 CASE_ENV="$RPATH ALTA_CLAUDE_POLL=1 ALTA_OPEN_CMD=/usr/bin/true FAKE_SIGNIN_AFTER=3" run_case copen '' claude
-has copen 'SECOND Terminal window just opened' && [ -x "$TMP/home-copen/.config/alta/claude-signin.command" ] && never_opened copen \
+has copen 'SECOND Terminal window just opened' && [ -x "$TMP/home-copen/.config/alta/claude-signin.command" ] && grep -q 'type /exit' "$TMP/home-copen/.config/alta/claude-signin.command" && bash -n "$TMP/home-copen/.config/alta/claude-signin.command" && never_opened copen \
   && ok "Claude fresh, Terminal opens: the installer opens Claude Code in a second window itself (a .command file), then continues" \
   || { bad "Claude opens Terminal"; show copen; }
 

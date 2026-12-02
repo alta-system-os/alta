@@ -167,6 +167,11 @@ body[data-beat=pulse] #seasons{opacity:1}
 @media(max-width:600px){#inst{left:16px;bottom:72px;width:180px}#ctl{bottom:14px}.brand{left:20px;top:22px}.top-r{right:16px;top:16px}#sub{bottom:5vh}.choice{min-width:96px;padding:13px 20px}}
 @media(prefers-reduced-motion:reduce){.layer{transition:none}}
 body.fast .layer,body.fast #sub{transition-duration:.15s}
+#claudeGuide{position:fixed;right:20px;top:64px;z-index:6;width:min(360px,calc(100vw - 40px));padding:18px 20px 16px;border-radius:16px;
+  background:rgba(14,14,18,.94);border:1px solid rgba(232,194,122,.35);box-shadow:0 20px 60px rgba(0,0,0,.6);color:#fff;font-size:13.5px;line-height:1.45;-webkit-app-region:no-drag}
+#claudeGuide h3{margin:0 0 4px;font-size:15px;font-weight:600}#claudeGuide p{margin:0 0 10px;color:rgba(255,255,255,.62)}
+#claudeGuide ol{margin:0 0 12px;padding-left:20px}#claudeGuide li{margin:0 0 6px}#claudeGuide li::marker{color:#e8c27a}
+#claudeGuide .done{color:#e8c27a;margin:0 0 12px}#claudeGuide button{background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer}
 </style>
 </head>
 <body>
@@ -282,6 +287,9 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
 <button class="ghost" id="mute" hidden aria-pressed="false">Sound on</button>
 <button class="ghost" id="back" hidden>Back</button>
 
+<div id="claudeGuide" hidden role="dialog" aria-labelledby="cgTitle"><h3 id="cgTitle">Connect Claude in the Terminal window</h3>
+  <p id="cgSub">A Terminal window just opened with Claude Code. About two minutes:</p><ol><li>Pick a look for Claude Code (any theme) and press Enter.</li><li>Choose "Claude account with subscription" (Pro or Max).</li><li>Your browser opens: sign in to Claude, then click Authorize.</li><li>In the Terminal window: press Enter through the notes, and answer Yes to trust the folder.</li><li>When the &gt; prompt appears, you're signed in: type /exit, then close that window.</li></ol>
+  <p class="done" id="cgDone">You'll know it worked: the install moves on by itself and this card goes away.</p><button id="cgClose" type="button">Got it</button></div>
 <script>
 "use strict";
 /* ---------- mode: the same page runs in Alta.app (local server sets alta-mode=app) and on the website ---------- */
@@ -1094,10 +1102,18 @@ addEventListener("keydown", e => { if ($("ctl").hidden || e.target.closest?.("in
 
 /* ---------- the install behind the film (Alta.app opened by the installer): a small progress overlay ---------- */
 let INSTALL_STATE = null;   // {installing, step, total, done}
+// Claude's sign-in, step by step, while the Terminal window it opened is waiting (install) or after "Open Claude in Terminal"
+let guideShut = false;
+function claudeGuide(on, fromButton){ const g = document.getElementById("claudeGuide"); if (!g) return;
+  if (fromButton){ guideShut = false; document.getElementById("cgDone").textContent = "You'll know it worked: Claude shows its > prompt. Type /exit there, then come back here."; }
+  g.hidden = !on || guideShut; }
+document.getElementById("cgClose").onclick = () => { guideShut = true; claudeGuide(false); };
+const claudeSigningIn = d => !!(d && d.installing && !d.done && /^Claude Code sign-in/.test((d.status || "").trim()));
 async function installPoll(){
   if (!APP) return;
   let d; try { const r = await fetch("/api/status"); if (!r.ok) return; d = await r.json(); } catch { return; }
   INSTALL_STATE = d;
+  claudeGuide(claudeSigningIn(d));
   if (!d.installing){ $("inst").hidden = true; return; }
   $("inst").hidden = false;
   if (d.done){ $("instTitle").textContent = d.done.ok ? "Your Mac is ready" : "Install finished";

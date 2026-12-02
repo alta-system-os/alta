@@ -120,6 +120,11 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
 .sheet-foot{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 @media (max-width:860px){#meet{width:100%;background:#000000cc}#side{display:none}#chat{left:12px;right:12px;width:auto}.hello{display:none}}
 @media (max-width:560px){#brandName{display:none}}
+#claudeGuide{position:fixed;right:20px;top:64px;z-index:6;width:min(360px,calc(100vw - 40px));padding:18px 20px 16px;border-radius:16px;
+  background:rgba(14,14,18,.94);border:1px solid rgba(232,194,122,.35);box-shadow:0 20px 60px rgba(0,0,0,.6);color:#fff;font-size:13.5px;line-height:1.45;-webkit-app-region:no-drag}
+#claudeGuide h3{margin:0 0 4px;font-size:15px;font-weight:600}#claudeGuide p{margin:0 0 10px;color:rgba(255,255,255,.62)}
+#claudeGuide ol{margin:0 0 12px;padding-left:20px}#claudeGuide li{margin:0 0 6px}#claudeGuide li::marker{color:#e8c27a}
+#claudeGuide .done{color:#e8c27a;margin:0 0 12px}#claudeGuide button{background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer}
 </style>
 </head>
 <body>
@@ -157,6 +162,9 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
   <div class="sheet-foot"><button class="ghost" id="again">Meet the team again</button><button class="primary" id="close">Done</button></div>
 </div></div>
 
+<div id="claudeGuide" hidden role="dialog" aria-labelledby="cgTitle"><h3 id="cgTitle">Connect Claude in the Terminal window</h3>
+  <p id="cgSub">A Terminal window just opened with Claude Code. About two minutes:</p><ol><li>Pick a look for Claude Code (any theme) and press Enter.</li><li>Choose "Claude account with subscription" (Pro or Max).</li><li>Your browser opens: sign in to Claude, then click Authorize.</li><li>In the Terminal window: press Enter through the notes, and answer Yes to trust the folder.</li><li>When the &gt; prompt appears, you're signed in: type /exit, then close that window.</li></ol>
+  <p class="done" id="cgDone">You'll know it worked: the install moves on by itself and this card goes away.</p><button id="cgClose" type="button">Got it</button></div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -482,7 +490,7 @@ function renderNext(){ const n = dname(), items = [];
     `Set up my morning briefing at ${A.briefing_time || "07:00"}${A.briefing_topics ? ", covering " + A.briefing_topics.toLowerCase() : ""}.`]);
   if (A.model === "claude") items.push(["Connect Claude", "Sign in once, in Terminal. Claude Code keeps its key in the Keychain.", null, "Open Claude in Terminal",
     async b => { try { const r = await fetch("/api/open", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to: "claude"})});
-      b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; } catch { b.textContent = "Run 'claude' in Terminal"; } }]);
+      b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; if (r.ok) claudeGuide(true, true); } catch { b.textContent = "Run 'claude' in Terminal"; } }]);
   else if (A.model === "codex") items.push(["Connect Codex", "Sign in once; the key stays in the Keychain.", "Help me connect Codex."]);
   if (A.import_ai === "yes") items.push(["Bring your history", "Export from ChatGPT or Claude, then hand me the file.", "Help me import my past ChatGPT and Claude conversations."]);
   if (A.tablet === "remarkable" || A.tablet === "ipad") items.push([A.tablet === "ipad" ? "iPad notes" : "reMarkable notes", "Your handwriting, turned into tasks.", `Connect my ${A.tablet === "ipad" ? "iPad" : "reMarkable"} notes.`]);
@@ -547,8 +555,16 @@ async function probe(){ try { SYS = await get("/api/system"); } catch {} if (!$(
 function voiceLabel(){ $("voiceBtn").textContent = voiceOn ? "Voice on" : "Voice off"; $("voiceBtn").setAttribute("aria-pressed", String(voiceOn)); }
 $("voiceBtn").onclick = () => { voiceOn = !voiceOn; if (!voiceOn) stopVoice(); try { localStorage.setItem("alta-voice", voiceOn ? "on" : "off"); } catch {} voiceLabel(); };
 voiceLabel();
+// Claude's sign-in, step by step, while the Terminal window it opened is waiting (install) or after "Open Claude in Terminal"
+let guideShut = false;
+function claudeGuide(on, fromButton){ const g = document.getElementById("claudeGuide"); if (!g) return;
+  if (fromButton){ guideShut = false; document.getElementById("cgDone").textContent = "You'll know it worked: Claude shows its > prompt. Type /exit there, then come back here."; }
+  g.hidden = !on || guideShut; }
+document.getElementById("cgClose").onclick = () => { guideShut = true; claudeGuide(false); };
+const claudeSigningIn = d => !!(d && d.installing && !d.done && /^Claude Code sign-in/.test((d.status || "").trim()));
 async function installBar(){
   let d; try { d = await get("/api/status"); } catch { return; }
+  claudeGuide(claudeSigningIn(d));
   if (!d.installing){ $("inst").hidden = true; return; }
   $("inst").hidden = false;
   if (d.done){ $("instStep").textContent = d.done.ok ? "Your Mac is ready" : "Install finished: see Terminal"; $("instBar").style.width = "100%"; $("instN").textContent = "";
