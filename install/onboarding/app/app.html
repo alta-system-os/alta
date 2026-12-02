@@ -389,10 +389,8 @@ const SCRIPTS = {
       {v: "no", t: "Not for now", d: "I'll just tell you when something needs you."}]},
     {ask: "briefing_time", type: "time", when: () => A.briefing === "yes", q: "When should it arrive?", qv: "t19", chips: ["06:30", "07:00", "07:30", "08:00"]},
     {ask: "briefing_topics", type: "multi", when: () => A.briefing === "yes", q: "What should it cover?", qv: "t20", chips: TOPICS, pre: 3},
-    // mail and calendar reach the briefing through the owner's Claude connectors (Gmail, Google Calendar)
-    {when: () => A.briefing === "yes" && A.model === "claude", run: () => googleSetup()},
-    {when: () => A.briefing === "yes" && A.model && A.model !== "claude",
-     say: "One thing: for now, I read mail and calendar through Claude. Your briefing starts with your tasks and notes; mail and calendar join the day you add Claude.", sv: "t60"},
+    // mail and calendar: native (alta-google), signed in to Google here, whatever the model
+    {run: () => googleSetup()},
     {ask: "tablet", type: "options", q: "Do you write by hand on a tablet? I can read your notes and turn them into tasks.", qv: "t21", opts: [
       {v: "remarkable", t: "reMarkable"}, {v: "ipad", t: "iPad"}, {v: "none", t: "Neither"}]}],
   reviewer: [
@@ -573,15 +571,30 @@ async function memoryKeySetup(){
       return say("Got it. The install hands it to your memory, here on this Mac. It never goes in your answers.", "t57"); }
     note(r.error || "That key didn't go through. Try again."); } }
 
-// Mail and calendar: the briefing reads them through the owner's Claude connectors (Gmail, Google Calendar).
+// Mail and calendar: native, for every model. The owner signs in to Google in their browser; alta-google keeps the key in
+// the Keychain. Nothing here sees a token: the page only starts the sign-in and watches its status.
+async function googleConnect(b){
+  let r; try { r = await post("/api/google/connect", {}); } catch (e){ r = {error: e.message}; }
+  if (!r.started){ if (b) b.textContent = "Not installed yet"; return {error: r.error || "Mail and calendar tools are not installed on this Mac yet."}; }
+  if (b) b.textContent = "Waiting for Google in your browser";
+  for (let i = 0; i < 450; i++){ await sleep(2000);
+    let g; try { g = await get("/api/google"); } catch { continue; }
+    if (g.connected){ SYS.connected = {...(SYS.connected || {}), gmail: !!(g.services || {}).gmail || !!(SYS.connected || {}).gmail,
+      calendar: !!(g.services || {}).calendar || !!(SYS.connected || {}).calendar, google: g}; if (b) b.textContent = "Connected: " + (g.email || "Google"); return g; }
+    if (!g.connecting) return {error: g.error || "Google sign-in did not finish."}; }
+  return {error: "Google sign-in timed out."}; }
 async function googleSetup(){
-  const v = await ask({type: "button", go: "Done", q: "For your mail and meetings, connect them to Claude, once:", qv: "t58", later: "Later",
-    extra: opener("Open Claude connectors", "connectors", "Opened in your browser", "Opens claude.ai in your browser."),
-    list: ["Sign in to claude.ai with the account you use for Alta.", "In Settings, open Connectors.", "Connect Gmail, then Google Calendar, and allow access.",
-      "I read them for your briefing only. Nothing is sent without your yes."]});
-  if (v === null){ bubble("Later", "you"); return; }
-  bubble("Done", "you");
-  await say("Perfect. Your briefing will bring your mail and meetings too.", "t59"); }
+  let g = {}; try { g = await get("/api/google"); } catch {}
+  if (g.connected) return;
+  for (;;){
+    const v = await ask({type: "button", go: "Connect Google", q: "For your mail and meetings, connect your Google account:", qv: "t58", later: "Later",
+      list: ["Google opens in your browser: choose your account, then allow.", "I read your mail and calendar here, on this Mac. The key stays in the Keychain.",
+        "I can draft, never send. Nothing leaves without your yes."]});
+    if (v === null){ bubble("Later", "you"); return say("No problem. Connect Google from your dashboard whenever you like.", "t60"); }
+    bubble("Connect Google", "you"); note("Google is open in your browser. Choose your account, then allow.");
+    const r = await googleConnect(null);
+    if (r.connected) return say("Perfect. I can read your mail and meetings now, here on this Mac.", "t59");
+    note(r.error); if (/not installed/i.test(r.error || "")) return; } }
 
 // Past conversations: how to export them; the file stays on this Mac and the Daemon reads it once it is here.
 async function importGuide(){
@@ -722,8 +735,11 @@ function renderNext(){ const n = dname(), items = [], C = SYS.connected || {}, D
     async b => { try { const r = await fetch("/api/open", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to: "claude"})});
       b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; if (r.ok){ guideFor("claude"); claudeGuide(true, true); } } catch { b.textContent = "Run 'claude' in Terminal"; } }, C.claude]);
   else if (A.model === "codex") items.push(["codex", "Connect Codex", "Sign in once; the key stays in the Keychain.", "Help me connect Codex.", null, null, C.codex]);
-  if (A.briefing === "yes" && A.model === "claude") items.push(["google", "Mail and calendar", "Connect Gmail and Google Calendar in Claude, once, for your briefing.", null, "Open Claude connectors",
-    async b => { try { await post("/api/open", {to: "connectors"}); b.textContent = "Opened in your browser"; } catch { b.textContent = "claude.ai, Settings, Connectors"; } }, C.gmail && C.calendar]);
+  const G = C.google || {};
+  items.push(["google", "Mail and calendar", G.connected ? `Connected as ${G.email || "you"}.` : G.state === "revoked" ? "Google access expired. Connect again, once."
+    : "Connect your Google account, once: mail and calendar, read here on this Mac.", null, "Connect Google",
+    async b => { const r = await googleConnect(b); if (!r.connected){ b.textContent = r.error && r.error.length < 60 ? r.error : "Try again"; } else renderNext(); },
+    C.gmail && C.calendar]);
   if (A.embeddings === "cloud") items.push(["memory_key", "Memory key", "Add your OpenAI or Voyage key, so I can map your notes.", "Help me add my key for memory embeddings.", null, null, !!SYS.embeddings_key]);
   if (A.onepassword === "yes") items.push(["onepassword", "1Password", "Sign in, then turn on its CLI integration (Settings, Developer).", "Help me connect 1Password."]);
   if (A.import_ai === "yes") items.push(["import", "Bring your history", "Export from ChatGPT or Claude (Settings, then Export data), then tell me it's in Downloads.", "Help me import my past ChatGPT and Claude conversations."]);

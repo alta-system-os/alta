@@ -434,6 +434,77 @@ class EmbeddingsKey:
         return 200, {'saved': True, 'provider': prov}
 
 
+class GoogleLink:
+    """Gmail and Google Calendar, native (packages/google: alta-google). The owner signs in to Google in their own
+    browser; the token goes to the Keychain through alta-google, never through here. This only starts that sign-in and
+    reads its status (email, state, which services): no token, no mail, no event ever passes through the server."""
+
+    def __init__(self, demo=False):
+        self.demo, self.lock, self.proc, self.url, self.error = demo, threading.Lock(), None, None, None
+        self.cache, self.at = None, 0.0
+
+    @staticmethod
+    def binary():
+        p = shutil.which('alta-google') or str(Path.home() / '.local/bin/alta-google')
+        return p if os.access(p, os.X_OK) else None
+
+    def status(self, live=False):
+        """{installed, connecting, connected, email, state, services}; live checks with Google (at most every 60 s)."""
+        b = self.binary()
+        base = {'installed': bool(b) and not self.demo, 'connecting': self.connecting(), 'url': self.url if self.connecting() else None,
+                'error': self.error}
+        if not base['installed']:
+            return {**base, 'connected': False, 'state': 'missing', 'services': {}}
+        if not (self.cache and (not live or time.monotonic() - self.at < 60)) or self.connecting():
+            try:
+                r = subprocess.run([b, 'status', '--json'] + (['--live'] if live else []), capture_output=True, text=True,
+                                   timeout=45, stdin=subprocess.DEVNULL)
+                d = json.loads(r.stdout or '{}')
+                keep = {k: d.get(k) for k in ('connected', 'email', 'state', 'services', 'service_errors')}
+                self.cache = keep
+                if live:
+                    self.at = time.monotonic()
+            except (OSError, subprocess.SubprocessError, ValueError):
+                self.cache = self.cache or {'connected': False, 'state': 'unknown', 'services': {}}
+        return {**base, **self.cache}
+
+    def connecting(self):
+        return bool(self.proc and self.proc.poll() is None)
+
+    def connect(self, write=False):
+        """Start `alta-google connect`: it opens Google's consent page in the owner's browser and waits for the answer
+        on 127.0.0.1. Returns at once with the page's URL (to open it again); the dashboard polls status()."""
+        b = self.binary()
+        if self.demo or not b:
+            return 409, {'error': 'Mail and calendar tools are not installed on this Mac yet.'}
+        with self.lock:
+            if self.connecting():
+                return 200, {'started': True, 'url': self.url}
+            self.url, self.error, self.cache = None, None, None
+            try:
+                self.proc = subprocess.Popen([b, 'connect', '--json', '--timeout', '900'] + (['--write'] if write else []),
+                                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
+            except OSError:
+                return 500, {'error': 'Could not start the Google sign-in.'}
+            line = self.proc.stdout.readline()   # {"event": "open", "url": ...} once the local callback listens
+            try:
+                ev = json.loads(line)
+                url = ev.get('url', '')
+                self.url = url if url.startswith('https://accounts.google.com/') else None
+            except ValueError:
+                pass
+            threading.Thread(target=self._wait, daemon=True).start()
+            return 200, {'started': True, 'url': self.url}
+
+    def _wait(self):
+        p = self.proc
+        out, err = p.communicate()
+        if p.returncode:
+            msg = (err or '').strip().splitlines()[-1:] or ['Google sign-in did not finish.']
+            self.error = msg[0][:200]
+        self.cache, self.at, self.url = None, 0.0, None
+
+
 def probe_system(info, demo):
     """Read-only, in the background: which core agents exist, the Telegram bot's public username. Runs at start and
     again while something is missing (see Recheck): the window opens before the installer has set OpenClaw up."""
@@ -463,7 +534,8 @@ def probe_system(info, demo):
 def probe_connected(info, demo):
     """Read-only: which next steps are already done on this Mac, so the dashboard checks them off by itself.
     Claude signed in (its Keychain item exists; the secret is never read), Codex signed in, and Gmail / Google Calendar
-    connected to Claude (its claude.ai connectors, as `claude mcp list` reports them). Nothing printed, nothing kept."""
+    connected natively (alta-google status) or to Claude (claude.ai connectors, as `claude mcp list` reports them).
+    Nothing printed, nothing kept."""
     if demo:
         info['connected'] = {}
         return
@@ -487,6 +559,13 @@ def probe_connected(info, demo):
             c['calendar'] = any('calendar' in ln for ln in ok)
         except (OSError, subprocess.SubprocessError):
             pass
+    g = GoogleLink().status()   # native: alta-google (Keychain token), the same for every model
+    sv = g.get('services') or {}
+    c['google'] = {'connected': bool(g.get('connected')), 'email': g.get('email'), 'state': g.get('state'),
+                   'installed': g.get('installed'), 'gmail': bool(g.get('connected') and sv.get('gmail')),
+                   'calendar': bool(g.get('connected') and sv.get('calendar'))}
+    c['gmail'] = bool(c.get('gmail')) or c['google']['gmail']
+    c['calendar'] = bool(c.get('calendar')) or c['google']['calendar']
     info['connected'] = c
 
 
@@ -512,12 +591,18 @@ def mac_context(info, answers):
               f"Memory embeddings: {a.get('embeddings') or 'not chosen'}.",
               f"Telegram: {'@' + info['telegram'] if info.get('telegram') else 'not connected yet (the owner said ' + (a.get('telegram') or 'nothing') + ')'}.",
               '', 'Gmail and Google Calendar:',
+              *(([f"- Connected natively for {(c.get('google') or {}).get('email') or 'the owner'}: "
+                  f"Gmail {yn((c.get('google') or {}).get('gmail'))}, Calendar {yn((c.get('google') or {}).get('calendar'))}.",
+                  '- Read them yourself with the alta-google MCP tools (gmail_search, gmail_read, calendar_events; gmail_draft',
+                  '  and calendar_create only with the write permission). Drafts only, never send; nothing leaves without a yes.']
+                 if (c.get('google') or {}).get('connected') else [])),
               *(["- Connected to the owner's Claude account (claude.ai connectors): "
                  f"Gmail {yn(c.get('gmail'))}, Calendar {yn(c.get('calendar'))}.",
                  '- Those connectors belong to that Claude account and work in Claude and Claude Code. They are not tools',
                  '  of this OpenClaw agent: when the owner says "I connected Gmail", that is true. Say so, and say that you',
-                 '  cannot read it yourself yet (a native Gmail and Calendar integration is coming). Never answer that it',
-                 '  is not connected.'] if c.get('gmail') or c.get('calendar') else ['- Not connected yet.']),
+                 '  cannot read it yourself yet (the owner can connect Google natively from the Alta app). Never answer that it',
+                 '  is not connected.'] if (c.get('gmail') or c.get('calendar')) and not (c.get('google') or {}).get('connected')
+                else [] if (c.get('google') or {}).get('connected') else ['- Not connected yet.']),
               '', 'Owner\'s answers in Alta (~/.config/alta/onboarding.json): ' +
               ', '.join(f'{k}={a[k]}' for k in ('first_priority', 'briefing', 'briefing_time', 'tablet', 'backup', 'updates',
                                                  'onepassword', 'import_ai') if a.get(k)) + '.',
@@ -613,6 +698,7 @@ def serve(args):
         threading.Thread(target=run, daemon=True).start()
     # the handoff file sits next to the installer's status file (its private temp folder); none once the app runs alone
     telegram = Telegram(args.telegram_handoff or (Path(args.status).with_name('telegram.json') if args.status else None))
+    google = GoogleLink(chat_mode == 'demo')
     embkey = EmbeddingsKey(args.embeddings_handoff or (Path(args.status).with_name('embeddings.json') if args.status else None))
     info = {'agents': {}, 'telegram': None, 'probed': False, 'connected': {}}
     threading.Thread(target=probe_system, args=(info, chat_mode == 'demo'), daemon=True).start()
@@ -693,6 +779,8 @@ def serve(args):
                                             'embeddings_setup': bool(embkey.path) and not (args.done and read_done(args.done)),
                                             'embeddings_key': embkey.given,
                                             'connected': info.get('connected') or {}}).encode())
+            elif url.path == '/api/google':
+                self.reply(200, json.dumps(google.status(live=parse_qs(url.query).get('live') == ['1'])).encode())
             elif url.path == '/api/chats':
                 self.reply(200, json.dumps(chats.snapshot()).encode())
             elif VOICE.fullmatch(url.path):
@@ -739,7 +827,7 @@ def serve(args):
             if not self.authorized() or self.headers.get('Origin') != 'http://' + host:
                 self.reply(403)
                 return
-            if self.path not in ('/api/answers', '/api/open', '/api/state', '/api/chat', '/api/telegram', '/api/embeddings-key'):
+            if self.path not in ('/api/answers', '/api/open', '/api/state', '/api/chat', '/api/telegram', '/api/embeddings-key', '/api/google/connect'):
                 self.reply(404)
                 return
             try:
@@ -757,6 +845,12 @@ def serve(args):
                     return
                 if self.path == '/api/telegram':
                     code, out = telegram.step(body if isinstance(body, dict) else {})
+                    self.reply(code, json.dumps(out).encode())
+                    return
+                if self.path == '/api/google/connect':
+                    code, out = google.connect(write=isinstance(body, dict) and body.get('write') is True)
+                    if code == 200:
+                        last_connected[0] = 0.0   # the next /api/system looks again
                     self.reply(code, json.dumps(out).encode())
                     return
                 if self.path == '/api/embeddings-key':

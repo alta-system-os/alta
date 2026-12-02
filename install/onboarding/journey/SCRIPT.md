@@ -131,9 +131,9 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t55 | Open the key page with the button, create a key named Alta, then copy it and paste it here. |
 | t56 | Fine. Once the install ends, ask me and we'll add it together. |
 | t57 | Got it. The install hands it to your memory, here on this Mac. It never goes in your answers. |
-| t58 | For your mail and meetings, connect them to Claude, once. Open Claude's connectors with the button, then connect Gmail and Google Calendar. |
-| t59 | Perfect. Your briefing will bring your mail and meetings too. |
-| t60 | One thing: for now, I read mail and calendar through Claude. Your briefing starts with your tasks and notes; mail and calendar join the day you add Claude. |
+| t58 | For your mail and meetings, connect your Google account. Google opens in your browser: choose your account, then allow. Everything stays on this Mac. |
+| t59 | Perfect. I can read your mail and meetings now, here on this Mac. |
+| t60 | No problem. Connect Google from your dashboard whenever you like. |
 | t61 | Here's how to export them. It takes a minute, then a link comes by email. |
 | t62 | The file stays on this Mac. I keep what matters, and you can see everything I kept. |
 | t63 | Right now I'm fetching the tools I'll work with, from trusted sources only. Nothing of yours leaves this Mac while I do it. |

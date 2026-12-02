@@ -111,8 +111,8 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
       ['reload'],
       [/When should it arrive/, () => p.click('#ask .chip:nth-child(3)')],
       [/What should it cover/, async () => { shots.push(await p.shot('meet-operator')); await p.click('#ask .go'); }],
-      [/connect them to Claude/, async () => { shots.push(await p.shot('meet-google'));
-        if (!/Google Calendar/.test(await p.ev('document.querySelector("#ask ol").textContent')) || !await p.ev('document.querySelector("#ask .tgopen .go")')) throw Error('connector steps');
+      [/connect your Google account/, async () => { shots.push(await p.shot('meet-google'));   // native, every model; demo: not installed
+        if (!/Keychain/.test(await p.ev('document.querySelector("#ask ol").textContent')) || await p.ev('document.querySelector("#ask .tgopen")')) throw Error('google steps');
         await p.click('#ask .row .go'); }],
       [/tablet/, () => opt(2)],
       [/updates/, async () => { shots.push(await p.shot('meet-reviewer')); await opt(1); }],

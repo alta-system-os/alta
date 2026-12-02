@@ -76,9 +76,9 @@ WORKFLOW_SELECTION=sunrise,ipad
 PILOT_ARGS=()
 warn(){ echo "$*"; }
 welcome_selection
-[ "$WORKFLOW_SELECTION" = sunrise,ipad,briefing ]
+[ "$WORKFLOW_SELECTION" = sunrise,ipad,google,briefing ]
 [ "${PILOT_ARGS[0]}" = --with ]
-[ "${PILOT_ARGS[1]}" = sunrise,ipad,briefing ]
+[ "${PILOT_ARGS[1]}" = sunrise,ipad,google,briefing ]
 WELCOME_STARTED=0; TTY_OK=0
 welcome_start
 [ "$WELCOME_STARTED" = 0 ]

@@ -82,7 +82,7 @@ echo "PASS 140-character priority accepted"
   printf '%s\n' '[ "$(answers_get telegram)" = later ] || { echo "telegram lookup"; exit 1; }'
   printf '%s\n' '[ -z "$(answers_get nothing)" ] || exit 1'
   printf '%s\n' 'WELCOME_STARTED=0; WORKFLOW_SELECTION=sunrise; PILOT_ARGS=(); ANSWERS_IMPORTED=1; ANSWERS_WORKFLOWS=briefing,ipad'
-  printf '%s\n' 'welcome_selection; [ "$WORKFLOW_SELECTION" = sunrise,briefing,ipad ] && [ "${PILOT_ARGS[1]}" = sunrise,briefing,ipad ] || exit 1'
+  printf '%s\n' 'welcome_selection; [ "$WORKFLOW_SELECTION" = sunrise,google,briefing,ipad ] && [ "${PILOT_ARGS[1]}" = sunrise,google,briefing,ipad ] || exit 1'
   printf '%s\n' 'WORKFLOW_SELECTION=""; PILOT_ARGS=(); ANSWERS_IMPORTED=0; welcome_selection; [ -z "$WORKFLOW_SELECTION" ] || exit 1'
 } > "$T/consumers.sh"
 bash "$T/consumers.sh" || fail "consumers"
