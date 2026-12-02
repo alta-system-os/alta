@@ -19,6 +19,9 @@ slice() { awk -v a="$1" -v b="$2" 'index($0,a)==1{f=1} index($0,b)==1{f=0} f' "$
   echo 'gateway_up() { openclaw gateway status --require-rpc >/dev/null 2>&1; }'
   slice 'ALTA_W=53' 'alta_banner() {'
   slice "c_blue=" '# Idempotent block'
+  # the saved answers (Alta window) and a cask stub that only logs: the 1Password and setup-answers cases
+  slice 'ANSWERS_FILE=' '# ---------- 0. Preflight'
+  echo 'ANSWERS_B64=""; install_cask() { echo "cask $1" >> "$FAKE_BOOT_LOG"; }; TTY_OK=1; WELCOME_STARTED=${FAKE_WELCOME:-0}'
 } > "$TMP/prelude.sh"
 slice '# ---------- 0b.' '# ---------- 1.' > "$TMP/owner.sh"
 slice '# ---------- 13.' '# ---------- 14.' > "$TMP/boot.sh"
@@ -58,7 +61,13 @@ with open(os.environ["FAKE_BOOT_LOG"], "a") as f:
             f"company={os.environ.get('ALTA_BOOTSTRAP_COMPANY','')} tg={os.environ.get('ALTA_TELEGRAM_GROUP','')}\n")
 if mode == "plan":
     slug, group = opt("--slug"), opt("--group")
-    tin, tout = open("/dev/tty"), open("/dev/tty", "w")   # separate handles: "r+" on a tty is not seekable
+    if opt("--answers"):   # the Alta window's setup: kept for the test to read; slug from it, group <slug>-os (hosting later)
+        import json, shutil
+        shutil.copy(opt("--answers"), os.path.join(os.environ["HOME"], "answers.json"))
+        a = json.load(open(opt("--answers"), encoding="utf-8"))
+        slug = slug or a.get("slug"); group = group or (f"{slug}-os" if a.get("hosting") == "later" else None)
+    if not (slug and group):
+        tin, tout = open("/dev/tty"), open("/dev/tty", "w")   # separate handles: "r+" on a tty is not seekable
     if not slug:
         tout.write("Owner slug: "); tout.flush(); slug = tin.readline().strip()
     if not group:
@@ -85,7 +94,7 @@ run_case() {
     echo 'echo "RESULT owner=${OWNER:-} group=${OWNER_GROUP:-} company=${ALTA_BOOTSTRAP_COMPANY:-}"'; } > "$TMP/$name.sh"
   # the pty drops what arrives before the child set it up: feed the answers after a short delay
   { sleep 0.6; printf '%b' "$input"; sleep "${CASE_HOLD:-0.3}"; } | env -i HOME="$h" PATH="$TMP/bin:/usr/bin:/bin" TERM=dumb \
-    USER="${USER:-x}" ENGINE_DIR="$TMP/engine" FAKE_BOOT_LOG="$h/boot.log" FAKE_RELEASE="$RELEASE" ${CASE_ENV:-} \
+    USER="${USER:-x}" SKIP_GUI_APPS="${CASE_GUI:-1}" ENGINE_DIR="$TMP/engine" FAKE_BOOT_LOG="$h/boot.log" FAKE_RELEASE="$RELEASE" ${CASE_ENV:-} \
     script -q /dev/null /bin/bash "$TMP/$name.sh" 2>&1 | tr -d '\r' > "$TMP/$name.out"
   [ -f "$h/boot.log" ] && cp "$h/boot.log" "$TMP/$name.boot" || : > "$TMP/$name.boot"
 }
@@ -113,7 +122,7 @@ boot asked '^apply args=--yes --slug bob --group bob-os token=set' \
 boot asked '^check args= token=unset' && ok "check runs after apply, without the token" || { bad "check"; show asked; }
 has asked 'alta-bootstrap check: 0 DIFF, 0 FAIL' && has asked 'Done in' && ok "verification all ok -> Done" \
   || { bad "verification ok"; show asked; }
-has asked '\[0[0-9]\] alta-bootstrap plan.*([0-9]m[0-9][0-9]s)' && ok "numbered step banner with elapsed time" || { bad "step banner"; show asked; }
+has asked '\[[0-9][0-9]\] Your setup: who you are.*([0-9]m[0-9][0-9]s)' && ok "numbered step banner with elapsed time" || { bad "step banner"; show asked; }
 has asked 'FAKE_TG_TOKEN' && bad "token printed" || ok "token never printed"
 
 # --- client pilot: preserve the reviewed module selection even when plan fills the owner arguments ---
@@ -162,6 +171,32 @@ CASE_ENV="ALTA_OWNER=bob ALTA_GROUP=bob-os" run_case decline 'n\n' owner boot ve
 ! boot decline '^apply' && has decline 'Not applied' && ok "answer n: not applied" || { bad "decline"; show decline; }
 CASE_ENV="ALTA_OWNER=bob ALTA_GROUP=bob-os" run_case eof '' owner boot
 ! boot eof '^apply' && ok "end of input at the apply prompt: not applied" || { bad "eof"; show eof; }
+
+# --- 1Password: optional; asked here only without the Alta window, installed only on a yes
+CASE_GUI=0 CASE_ENV="ALTA_OWNER=bob ALTA_GROUP=bob-os" run_case onepass 'y\n\n' owner boot
+boot onepass '^cask 1password$' && boot onepass '^cask 1password-cli$' && boot onepass '^apply ' && has onepass 'Do you use 1Password' \
+  && ok "1Password: asked in Terminal mode, both casks on a yes, then apply" || { bad "1password yes"; show onepass; }
+CASE_GUI=0 CASE_ENV="ALTA_OWNER=bob ALTA_GROUP=bob-os" run_case onepass_no '\n\n' owner boot
+! boot onepass_no '^cask' && boot onepass_no '^apply ' && ok "1Password: the default (Enter) installs nothing" || { bad "1password no"; show onepass_no; }
+
+# --- the setup answered in the Alta window: no Terminal question, an answers file (slug from YOUR name), no Y/n
+mkdir -p "$TMP/home-appsetup/.config/alta"
+printf '%s' '{"daemon_name":"Altaïs","owner_name":"Cédric Dupont","language":"French","timezone":"Europe/Paris","embeddings":"local","onepassword":"yes","setup":"done"}' \
+  > "$TMP/home-appsetup/.config/alta/onboarding.json"
+CASE_GUI=0 CASE_ENV="FAKE_WELCOME=1 ALTA_SETUP_POLL=1" run_case appsetup '' owner boot
+boot appsetup '^plan args=--non-interactive --answers ' && boot appsetup '^apply args=--yes --slug cedric --group cedric-os --answers ' \
+  && boot appsetup '^cask 1password$' && ! has appsetup 'Owner slug' && ! has appsetup 'Set up your system now' && ! has appsetup 'Do you use 1Password' \
+  && has appsetup 'Cédric Dupont, French, Europe/Paris, memory local' \
+  && ok "setup from the Alta window: answers file, slug cedric from the owner's name (not the Daemon's), 1Password, no prompts" \
+  || { bad "app setup"; show appsetup; }
+grep -q '"slug": "cedric"' "$TMP/home-appsetup/answers.json" && grep -q '"embeddings": "ollama"' "$TMP/home-appsetup/answers.json" \
+  && grep -q '"hosting": "later"' "$TMP/home-appsetup/answers.json" && grep -q '"display_name": "Cédric Dupont"' "$TMP/home-appsetup/answers.json" \
+  && ok "answers file: slug, display name, embeddings ollama, hosting later" || { bad "answers file"; cat "$TMP/home-appsetup/answers.json"; }
+[ -n "$(ls /tmp/alta-setup.* 2>/dev/null)" ] && bad "setup answers file left behind" || ok "setup answers file removed after apply"
+# the window is open but nothing answered yet: Enter answers in the Terminal instead
+CASE_GUI=0 CASE_ENV="FAKE_WELCOME=1 ALTA_SETUP_POLL=1 ALTA_OWNER=bob ALTA_GROUP=bob-os" CASE_HOLD=2 run_case appwait '\n\n\n' owner boot
+has appwait 'Answer there, or press Enter' && has appwait 'Do you use 1Password' && boot appwait '^apply args=--yes --slug bob' \
+  && ok "window open, setup not answered: Enter falls back to the Terminal questions" || { bad "app wait"; show appwait; }
 
 run_case die '' diepart
 has die 'FAIL.*boom' && has die 'run the same command again' && ok "die(): FAIL line + re-run hint + log path" || { bad "die"; show die; }

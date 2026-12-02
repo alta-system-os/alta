@@ -22,9 +22,13 @@ from urllib.parse import urlsplit, parse_qs
 CHOICES = {'telegram': ('yes', 'later'), 'briefing': ('yes', 'no'),
            'tablet': ('remarkable', 'ipad', 'none'), 'import_ai': ('yes', 'no'),
            # asked by the agents in the app (app.html, "meet your team"): the Daemon's mind, Reviewer's updates, Guardian's backup
-           'model': ('local', 'claude', 'codex'), 'updates': ('ask', 'auto'), 'backup': ('drive', 'cloud', 'later')}
+           'model': ('local', 'claude', 'codex'), 'updates': ('ask', 'auto'), 'backup': ('drive', 'cloud', 'later'),
+           # the setup the Daemon walks through first (install.sh hands it to alta-bootstrap): memory, 1Password, done
+           'embeddings': ('local', 'cloud'), 'onepassword': ('yes', 'no'), 'setup': ('done',)}
 # Same keys and limits as the journey page (install/onboarding/journey/index.html) and install.sh --answers.
-TEXT = {'daemon_name': 24, 'briefing_time': 5, 'briefing_topics': 1000, 'first_priority': 140}
+TEXT = {'daemon_name': 24, 'briefing_time': 5, 'briefing_topics': 1000, 'first_priority': 140,
+        'owner_name': 60, 'language': 40, 'timezone': 64}
+TZ = re.compile(r'UTC|[A-Za-z_]+(?:/[A-Za-z0-9_+\-]+)+')   # alta-bootstrap TZ_RE
 VOICE = re.compile(r'/voice/([nt]\d{2})\.mp3')
 BOT = re.compile(r'[A-Za-z0-9_]{5,32}')
 AFTER_DONE = 1800
@@ -84,6 +88,38 @@ def open_for_user(target, done):
     return True
 
 
+LANG_NAMES = {'en': 'English', 'fr': 'French', 'de': 'German', 'es': 'Spanish', 'it': 'Italian', 'pt': 'Portuguese',
+              'nl': 'Dutch', 'th': 'Thai', 'ja': 'Japanese', 'zh': 'Chinese', 'ko': 'Korean', 'ru': 'Russian',
+              'ar': 'Arabic', 'sv': 'Swedish', 'da': 'Danish', 'no': 'Norwegian', 'nb': 'Norwegian', 'fi': 'Finnish',
+              'pl': 'Polish', 'tr': 'Turkish', 'vi': 'Vietnamese', 'id': 'Indonesian', 'he': 'Hebrew', 'hi': 'Hindi'}
+_MAC = {}
+
+
+def mac_defaults():
+    """This Mac's own answers to the setup questions, as alta-bootstrap would default them: the account's full name,
+    the language and the time zone. Read once; ALTA_BOOTSTRAP_* override them (tests), like in alta-bootstrap."""
+    if _MAC:
+        return _MAC
+    def out(cmd):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return ''
+    name = os.environ.get('ALTA_BOOTSTRAP_FULLNAME')
+    name = out(['/usr/bin/id', '-F']) if name is None else name
+    loc = os.environ.get('ALTA_BOOTSTRAP_LOCALE')
+    loc = (out(['/usr/bin/defaults', 'read', '-g', 'AppleLocale']) or os.environ.get('LANG', '')) if loc is None else loc
+    tz = os.environ.get('ALTA_BOOTSTRAP_TZ')
+    if not tz:
+        try:
+            tz = os.readlink('/etc/localtime').split('zoneinfo/', 1)[1]
+        except (OSError, IndexError):
+            tz = 'UTC'
+    _MAC.update(name=name.strip()[:60], language=LANG_NAMES.get(re.split(r'[_\-.@]', loc or '')[0].lower(), 'English'),
+                timezone=tz if TZ.fullmatch(tz) else 'UTC')
+    return _MAC
+
+
 def validate(data):
     if not isinstance(data, dict) or set(data) - (set(CHOICES) | set(TEXT)):
         raise ValueError('Only onboarding fields are accepted; never send credentials.')
@@ -96,6 +132,8 @@ def validate(data):
             raise ValueError('That answer is too long.')
         if key == 'briefing_time' and not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', value):
             raise ValueError('Use a time such as 07:00.')
+        if key == 'timezone' and not TZ.fullmatch(value.strip()):
+            raise ValueError('Use a time zone such as Europe/Paris.')
     return {k: v.strip() for k, v in data.items()}
 
 
@@ -350,7 +388,8 @@ def serve(args):
             elif url.path == '/api/system':
                 # What the dashboard shows about this Mac: which agents exist, how chat replies are made, Telegram.
                 self.reply(200, json.dumps({'agents': info['agents'], 'probed': info['probed'], 'chat': chat_mode,
-                                            'telegram': info.get('telegram'), 'installing': bool(args.status)}).encode())
+                                            'telegram': info.get('telegram'), 'installing': bool(args.status),
+                                            'mac': mac_defaults()}).encode())
             elif url.path == '/api/chats':
                 self.reply(200, json.dumps(chats.snapshot()).encode())
             elif VOICE.fullmatch(url.path):

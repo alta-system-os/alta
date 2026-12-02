@@ -23,7 +23,7 @@ body.app .brand{left:92px}
 .top-r{position:fixed;top:18px;right:24px;z-index:5;display:flex;gap:10px}
 /* the install, still running: a slim bar at the top while the team meets you */
 #inst{position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:5;width:min(300px,44vw);font-size:12px;color:rgba(255,255,255,.7);-webkit-app-region:no-drag}
-#inst .row1{display:flex;justify-content:space-between;gap:8px;margin-bottom:5px}#inst .row1 b{font-weight:500;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#inst .row1{display:flex;justify-content:space-between;gap:8px;margin-bottom:5px}#inst .row1 b{font-weight:500;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}#inst .row1 span{white-space:nowrap;flex:none;font-variant-numeric:tabular-nums}
 #inst .bar{height:3px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
 #inst .bar i{display:block;height:100%;width:0;background:#e8c27a;box-shadow:0 0 10px #e8c27a;transition:width 1.2s ease}
 @media (max-width:560px){#inst{top:62px;width:70vw}}
@@ -187,6 +187,7 @@ let A = {};                                   // saved answers
 let S = {film_seen: false, met: [], onboarded: false};
 let SYS = {agents: {}, probed: false, chat: "off", telegram: null, installing: false};
 const dname = () => A.daemon_name || "Your Daemon";
+const fold = s => String(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();   // Altaïs = altais
 const label = t => t.id === "daemon" ? dname() : t.name;
 
 /* ---------- server ---------- */
@@ -305,6 +306,15 @@ const SCRIPTS = {
      intro: "Hello. I'm your Daemon, the light at the centre. I don't have a name yet.", iv: "t01"},
     // the voice can't say a name chosen a second ago: it says the rest of the line
     {say: () => `I'm ${dname()}. From now on, I'm the one you talk to. The four around me work with me, and you'll meet them in a minute.`, sv: "t03"},
+    // the setup (alta-bootstrap's questions, answered here; install.sh hands them over): first who you are
+    {say: "Before we build anything, let's set the ground: who you are, how I think, and how I remember. It takes a minute.", sv: "t34"},
+    {ask: "owner_name", type: "text", max: 60, noLater: true, q: "And you, what's your name?", qv: "t35", placeholder: "Your name",
+     value: () => { const m = (SYS.mac || {}).name || ""; return m && fold(m) !== fold(A.daemon_name || "") ? m : ""; }},
+    {ask: "language", type: "chips", max: 40, noLater: true, q: "Which language should we speak together?", qv: "t36", placeholder: "Another language",
+     chips: () => [...new Set([(SYS.mac || {}).language, "English", "French", "Spanish", "German"].filter(Boolean))]},
+    {ask: "timezone", type: "chips", max: 64, noLater: true, q: "Which time zone are you in? Your briefings and reminders follow it.", qv: "t37",
+     placeholder: "Another, such as Europe/Paris", chips: () => [(SYS.mac || {}).timezone || "UTC"],
+     valid: v => /^(UTC|[A-Za-z_]+(\/[A-Za-z0-9_+\-]+)+)$/.test(v), invalid: "Use a name such as Europe/Paris"},
     {ask: "model", type: "options", noLater: true, q: "Which mind should I think with?", qv: "t05", opts: [
       {v: "local", t: "On this Mac", d: "Nothing leaves, not even your questions. Slower, and best with 16 GB of memory or more.", tag: "Private"},
       {v: "claude", t: "Claude", d: "Faster and sharper. What you ask me is sent to Anthropic to be answered."},
@@ -314,12 +324,23 @@ const SCRIPTS = {
        [[`Then I'll think with ${v === "claude" ? "Claude" : "Codex"}. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time.`, v === "claude" ? "t07" : "t08"],
         ...(SYS.installing ? [v === "claude" ? ["When the install gets there, a Terminal window opens with Claude. Sign in there, once.", "t09"] :
           ["When the install gets there, the Terminal window asks you to sign in to ChatGPT, once.", "t10"]] : [])]},
+    {say: "Now my memory. Everything you tell me is kept in plain files, here on this Mac. To find things again by what they mean, not just by their words, I turn each note into a map of meaning.", sv: "t38"},
+    {ask: "embeddings", type: "options", noLater: true, q: "Where should I build those maps?", qv: "t39", opts: [
+      {v: "local", t: "On this Mac", d: "Nothing leaves. A few GB to download once, while the rest installs.", tag: "Private"},
+      {v: "cloud", t: "With your OpenAI or Voyage key", d: "Lighter on a small Mac. Your notes are sent out to be mapped. You add the key yourself, after the install."}],
+     after: v => [v === "local" ? ["Good. Your memory stays entirely here.", "t40"] :
+       ["Then once the install ends, you add your key. It goes in the Keychain, never in a file.", "t41"]]},
+    {ask: "onepassword", type: "options", noLater: true, q: "Do you use 1Password? It's optional. I can install it, so your agents reach only the secrets you allow.", qv: "t42", opts: [
+      {v: "yes", t: "Yes, install 1Password", d: "You sign in yourself. Nothing is read without your yes."},
+      {v: "no", t: "Not now", d: "Your secrets stay in the macOS Keychain. You can add it later."}]},
     {ask: "telegram", type: "options", q: "Where do you want to talk to me?", qv: "t11", opts: [
       {v: "yes", t: "Here, and on my phone", d: "I'll be on Telegram too. You'll scan a code at the end."},
       {v: "later", t: "Here in Alta for now", d: "You can add your phone later."}]},
     {ask: "import_ai", type: "options", q: "Should I read your past ChatGPT or Claude conversations, so I don't start from zero?", qv: "t12", opts: [
       {v: "yes", t: "Yes, bring my history", d: "You export it, I read it here on your Mac and keep what matters."},
       {v: "no", t: "Start fresh", d: "I'll learn as we go."}]},
+    {mark: "setup", say: () => SYS.installing ? "That's the ground set. The install is using it right now, to set up your memory and your agents." :
+       "That's the ground set: your memory and your agents are built on it.", sv: () => SYS.installing ? "t43" : "t44"},
     {say: "Now meet the four who work with me. They turn around me like the seasons: each one feeds the next.", sv: "t13"}],
   architect: [
     {say: "I'm the Architect. Wood: I design and build the tools your team uses, and I learn from each one.", sv: "t14"},
@@ -351,6 +372,8 @@ const SCRIPTS = {
      say: () => A.model === "local" ? "One rule, and I hold it: nothing leaves this Mac without your yes." :
        "One rule, and I hold it: nothing is sent, posted or shared in your name without your yes.",
      sv: () => A.model === "local" ? "t30" : "t31"},
+    {when: () => A.onepassword === "yes", say: "You chose 1Password: once you sign in to it, I reach only the secrets you allow, and only with your yes.", sv: "t45"},
+    {say: "Your work stays on this Mac. Later, I'll offer to keep a private copy of it online. Nothing goes up until you say yes.", sv: "t46"},
     {ask: "backup", type: "options", q: "Where should I keep a copy of your memory?", qv: "t32", opts: [
       {v: "drive", t: "On an external drive", d: "Plugged into this Mac. Nothing goes online."},
       {v: "cloud", t: "In your cloud, encrypted", d: "Locked here first. Only you hold the key."},
@@ -393,12 +416,13 @@ function ask(step){ return new Promise(done => {
       if (op.off){ b.setAttribute("aria-disabled", "true"); b.disabled = true; } else b.onclick = () => finish(op.v);
       o.appendChild(b); } box.appendChild(o); }
   if (step.type === "text" || step.type === "chips" || step.type === "time"){
-    if (step.chips){ const c = el("div", "chips fade"); for (const v of step.chips){ const b = el("button", "chip", v); b.onclick = () => finish(v); c.appendChild(b); } box.appendChild(c); }
+    if (step.chips){ const c = el("div", "chips fade"); for (const v of vid(step.chips)){ const b = el("button", "chip", v); b.onclick = () => finish(v); c.appendChild(b); } box.appendChild(c); }
     const f = el("form", "row fade"), i = el("input", "field"), go = el("button", "go", "OK");
     if (step.type === "time"){ i.type = "time"; i.value = "07:15"; f.prepend(el("span", "q", "Or at")); }
-    else { i.maxLength = step.max; i.placeholder = step.placeholder || ""; i.autocomplete = "off"; }
-    go.disabled = step.type !== "time"; i.oninput = () => go.disabled = !i.value.trim();
-    f.onsubmit = e => { e.preventDefault(); if (i.value.trim()) finish(i.value.trim()); };
+    else { i.maxLength = step.max; i.placeholder = step.placeholder || ""; i.autocomplete = "off"; if (step.value) i.value = vid(step.value) || ""; }
+    go.disabled = step.type !== "time" && !i.value.trim(); i.oninput = () => go.disabled = !i.value.trim();
+    f.onsubmit = e => { e.preventDefault(); const v = i.value.trim(); if (!v) return;
+      if (step.valid && !step.valid(v)){ i.value = ""; i.placeholder = step.invalid || ""; go.disabled = true; return; } finish(v); };
     f.append(i, go); box.appendChild(f); if (step.type === "text") setTimeout(() => i.focus(), 50); }
   if (step.type === "multi"){ const c = el("div", "chips fade"), sel = new Set(step.chips.slice(0, step.pre || 0));
     for (const v of step.chips){ const b = el("button", "chip", v); b.setAttribute("aria-pressed", String(sel.has(v)));
@@ -420,6 +444,7 @@ async function runAgent(id, again){ const t = byId(id); showWho(t); $("stream").
     if (step.ask && A[step.ask] !== undefined && !again) continue;
     if (step.intro) await say(step.intro, step.iv);
     if (step.say) await say(typeof step.say === "function" ? step.say() : step.say, vid(step.sv));
+    if (step.mark && A[step.mark] !== "done") await saveAnswer({[step.mark]: "done"});
     if (step.ack){ await ask(step); bubble(typeof step.ack === "function" ? step.ack() : step.ack, "you"); continue; }
     if (!step.ask) continue;
     const v = await ask(step);
@@ -461,7 +486,8 @@ async function finale(){ view.focus = -1; tween({flow: 1, beam: 0}, 1600); const
 
 // What each agent took on, in one line, from the answers.
 function recapLines(){ const out = [], M = {local: "a local model, nothing leaves", claude: "Claude, once you sign in", codex: "Codex, once you sign in"};
-  out.push(["daemon", (A.model ? "Thinks with " + M[A.model] : "Ready to talk") + (A.telegram === "yes" ? ", reachable on Telegram" : "") + "."]);
+  out.push(["daemon", (A.model ? "Thinks with " + M[A.model] : "Ready to talk") + (A.embeddings === "cloud" ? ", memory mapped with your key" : A.embeddings ? ", memory kept on this Mac" : "") +
+    (A.telegram === "yes" ? ", reachable on Telegram" : "") + "."]);
   out.push(["architect", A.first_priority ? "First build: " + A.first_priority + "." : "Waiting for your first project."]);
   out.push(["operator", A.briefing === "yes" ? `Briefing every morning at ${A.briefing_time || "07:00"}.` : "Watching mail, calendar and tasks."]);
   out.push(["reviewer", A.updates === "auto" ? "Installs checked updates on its own." : "Asks before any update."]);
@@ -492,6 +518,8 @@ function renderNext(){ const n = dname(), items = [];
     async b => { try { const r = await fetch("/api/open", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to: "claude"})});
       b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; if (r.ok) claudeGuide(true, true); } catch { b.textContent = "Run 'claude' in Terminal"; } }]);
   else if (A.model === "codex") items.push(["Connect Codex", "Sign in once; the key stays in the Keychain.", "Help me connect Codex."]);
+  if (A.embeddings === "cloud") items.push(["Memory key", "Add your OpenAI or Voyage key, so I can map your notes.", "Help me add my key for memory embeddings."]);
+  if (A.onepassword === "yes") items.push(["1Password", "Sign in, then turn on its CLI integration (Settings, Developer).", "Help me connect 1Password."]);
   if (A.import_ai === "yes") items.push(["Bring your history", "Export from ChatGPT or Claude, then hand me the file.", "Help me import my past ChatGPT and Claude conversations."]);
   if (A.tablet === "remarkable" || A.tablet === "ipad") items.push([A.tablet === "ipad" ? "iPad notes" : "reMarkable notes", "Your handwriting, turned into tasks.", `Connect my ${A.tablet === "ipad" ? "iPad" : "reMarkable"} notes.`]);
   if (A.backup === "drive" || A.backup === "cloud") items.push(["Backups", A.backup === "drive" ? "On an external drive." : "Encrypted, in your cloud.", `Set up my backups ${A.backup === "drive" ? "on an external drive" : "in my cloud, encrypted"}.`]);

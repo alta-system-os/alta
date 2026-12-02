@@ -107,6 +107,19 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t31 | One rule, and I hold it: nothing is sent, posted or shared in your name without your yes. |
 | t32 | Where should I keep a copy of your memory? |
 | t33 | Water feeds Wood: what I keep safe, the Architect builds on. That's the whole cycle. |
+| t34 | Before we build anything, let's set the ground: who you are, how I think, and how I remember. It takes a minute. |
+| t35 | And you, what's your name? |
+| t36 | Which language should we speak together? |
+| t37 | Which time zone are you in? Your briefings and reminders follow it. |
+| t38 | Now my memory. Everything you tell me is kept in plain files, here on this Mac. To find things again by what they mean, not just by their words, I turn each note into a map of meaning. |
+| t39 | Where should I build those maps? |
+| t40 | Good. Your memory stays entirely here. |
+| t41 | Then once the install ends, you add your key. It goes in the Keychain, never in a file. |
+| t42 | Do you use 1Password? It's optional. I can install it, so your agents reach only the secrets you allow. |
+| t43 | That's the ground set. The install is using it right now, to set up your memory and your agents. |
+| t44 | That's the ground set: your memory and your agents are built on it. |
+| t45 | You chose 1Password: once you sign in to it, I reach only the secrets you allow, and only with your yes. |
+| t46 | Your work stays on this Mac. Later, I'll offer to keep a private copy of it online. Nothing goes up until you say yes. |
 
 ## Beats
 

@@ -19,7 +19,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
   const start = async () => { const ready = F('ready' + Date.now());
     server = spawn('python3', [path.join(ROOT, 'install/onboarding/server.py'), '--page', PAGE, '--ready', ready,
       '--answers', F('onboarding.json'), '--state', F('app.json'), '--chats', F('chats.json'), '--chat', 'demo', '--idle-timeout', '300'],
-      {stdio: 'ignore'});
+      {stdio: 'ignore', env: {...process.env, ALTA_BOOTSTRAP_FULLNAME: 'Maya Lopez', ALTA_BOOTSTRAP_LOCALE: 'fr_FR', ALTA_BOOTSTRAP_TZ: 'Europe/Paris'}});
     for (let i = 0; i < 100 && !fs.existsSync(ready); i++) await sleep(50);
     await sleep(50); return JSON.parse(fs.readFileSync(ready)).url; };
   try {
@@ -40,8 +40,19 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     const ready = () => p.until('document.querySelector("#ask button, #ask input")', 15000, 'a question');
     const opt = text => p.click(`#ask .opt:nth-child(${text})`);
     const plan = [
+      // the setup first (alta-bootstrap's questions), before anything about what to build
+      [/what's your name/, async () => { shots.push(await p.shot('meet-setup-name'));
+        if (await p.ev('document.querySelector("#ask input").value') !== 'Maya Lopez') throw Error('owner name not prefilled from the Mac');
+        await p.click('#ask .go'); }],
+      [/Which language/, async () => { if (await p.ev('document.querySelector("#ask .chip").textContent') !== 'French') throw Error('Mac language not first');
+        await p.click('#ask .chip:nth-child(1)'); }],
+      [/Which time zone/, async () => { await p.click('#ask input'); await p.type('Paris'); await p.click('#ask .go');
+        if (!/Europe\/Paris/.test(await p.ev('document.querySelector("#ask input").placeholder'))) throw Error('bad time zone accepted');
+        await p.click('#ask .chip:nth-child(1)'); }],
       [/Which mind/, async () => { shots.push(await p.shot('meet-daemon-model'));
         if (!await p.ev('document.querySelector("#ask .opt:nth-child(4)").disabled')) throw Error('private cloud should be Soon'); await opt(2); }],
+      [/build those maps/, async () => { shots.push(await p.shot('meet-setup-memory')); await opt(1); }],
+      [/1Password/, () => opt(1)],
       [/Where do you want to talk/, () => opt(1)],
       [/past ChatGPT/, () => p.click('#ask .later')],
       [/set up first/, async () => { shots.push(await p.shot('meet-architect')); await p.click('#ask input'); await p.type('Chasing unpaid invoices');
@@ -60,14 +71,15 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
       if (!re.test(text)) throw Error(`expected ${re}, got "${text}"`); await act(); await sleep(120); }
     await p.until('[...document.querySelectorAll("#stream .primary")].some(b => !b.disabled)', 15000, 'finale');
     await sleep(1600); shots.push(await p.shot('meet-ready'));
-    const want = {daemon_name: 'Nova', model: 'claude', telegram: 'yes', first_priority: 'Chasing unpaid invoices', briefing: 'yes',
+    const want = {daemon_name: 'Nova', owner_name: 'Maya Lopez', language: 'French', timezone: 'Europe/Paris', embeddings: 'local',
+      onepassword: 'yes', setup: 'done', model: 'claude', telegram: 'yes', first_priority: 'Chasing unpaid invoices', briefing: 'yes',
       briefing_time: '07:30', briefing_topics: "Today's meetings, Mail that needs me, Tasks due", tablet: 'ipad', updates: 'ask', backup: 'drive'};
     const saved = read('onboarding.json');
     if (JSON.stringify(Object.keys(saved).sort()) !== JSON.stringify(Object.keys(want).sort())) throw Error('saved keys: ' + Object.keys(saved));
     for (const k in want) if (saved[k] !== want[k]) throw Error(`saved ${k}: ${saved[k]}`);
     if ((fs.statSync(F('onboarding.json')).mode & 0o777) !== 0o600) throw Error('answers not 0600');
     if (read('app.json').met.join() !== 'daemon,architect,operator,reviewer,guardian') throw Error('met: ' + read('app.json').met);
-    console.log('PASS meet: five agents in turn, 10 answers saved 0600 ("Later" saves nothing), the reload resumed mid-Operator');
+    console.log('PASS meet: five agents in turn, setup first (name prefilled, bad time zone refused), 16 answers saved 0600 ("Later" saves nothing), the reload resumed mid-Operator');
 
     // ---- 3. dashboard + demo chat
     await p.click('#stream .primary');
@@ -75,7 +87,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     if (read('app.json').onboarded !== true) throw Error('onboarded not saved');
     await p.until('document.querySelector("#team .st.on")', 6000, 'agents probed');
     const nexts = await p.ev('[...document.querySelectorAll("#nexts b")].map(b => b.textContent).join("|")');
-    for (const n of ['First project', 'Morning briefing', 'Connect Claude', 'iPad notes', 'Backups']) if (!nexts.includes(n)) throw Error('next steps: ' + nexts);
+    for (const n of ['First project', 'Morning briefing', 'Connect Claude', 'iPad notes', 'Backups', '1Password']) if (!nexts.includes(n)) throw Error('next steps: ' + nexts);
     await sleep(800); shots.push(await p.shot('home'));
     await p.click('#text'); await p.type('Hello Nova'); await p.click('#send');
     await p.until('[...document.querySelectorAll("#log .msg")].some(m => /Nothing goes out in your name without your yes/.test(m.textContent))', 8000, 'demo reply');
