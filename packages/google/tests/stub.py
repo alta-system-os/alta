@@ -27,7 +27,13 @@ class H(BaseHTTPRequestHandler):
                 "payload": {"headers": [{"name": "From", "value": "Alice <alice@example.com>"}, {"name": "Subject", "value": "Lunch"},
                 {"name": "Message-ID", "value": "<x@y>"}], "mimeType": "multipart/alternative",
                 "parts": [{"mimeType": "text/plain", "body": {"data": b64("Hello owner")}}]}})
-        if u.path == "/calendar/v3/calendars/primary/events":
+        if u.path == "/calendar/v3/users/me/calendarList":
+            return self.out(200, {"items": [{"id": "owner@example.com", "primary": True, "summary": "owner"},
+                {"id": "fam#x@group.calendar.google.com", "summary": "Family"}, {"id": "hid", "summary": "H", "selected": False}]})
+        if u.path == "/calendar/v3/calendars/fam%23x%40group.calendar.google.com/events":
+            return self.out(200, {"items": [{"id": "e0", "summary": "School run", "start": {"dateTime": "2026-12-02T08:00:00+01:00"}, "end": {"dateTime": "2026-12-02T08:30:00+01:00"}}]})
+        if u.path == "/calendar/v3/calendars/hid/events": return self.out(500, {})
+        if u.path in ("/calendar/v3/calendars/primary/events", "/calendar/v3/calendars/owner%40example.com/events"):
             return self.out(200, {"items": [{"id": "e1", "summary": "Standup", "start": {"dateTime": "2026-12-02T09:00:00+01:00"}, "end": {"dateTime": "2026-12-02T09:15:00+01:00"}}]})
         self.out(404, {})
     def do_POST(self):

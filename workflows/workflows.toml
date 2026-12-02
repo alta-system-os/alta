@@ -70,6 +70,15 @@ apps = []
 agents = []
 status = "ready"
 
+[workflows.google]
+summary = "Gmail and Google Calendar for every agent, whatever the model: read mail, drafts, events (alta-google MCP)."
+version = "0.1.0"
+requires = []
+packages = ["google"]
+apps = []
+agents = []
+status = "ready"
+
 
 [packages.remarkable]
 repo = "alta-system/packages/remarkable"
@@ -87,3 +96,11 @@ commit = "8f36a27a55c91d4fc9369f1a4f54c2a0b7cc4c52"
 install = "scripts/install.sh"
 check = "scripts/check.sh"
 
+
+[packages.google]                        # bundled; Gmail and Calendar over MCP for any model
+repo = "alta-system/packages/google"     # logical package id, not a clone target
+path = "packages/google"                 # bundled in alta-system-os/alta; never cloned
+tag = "v0.1.0"
+commit = "f0969c1bf4738b4bd354d9eec8d2d9013da5ba54"
+install = "scripts/install.sh"
+check = "scripts/check.sh"

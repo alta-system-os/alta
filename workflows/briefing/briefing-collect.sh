@@ -26,8 +26,15 @@ echo "\n## Sunrise today"; if [ -e ~/.local/bin/sunrise.py ]; then python3 -I ~/
 echo "\n## Weather (current location)"; net curl -s -m 15 "https://wttr.in/$LOC?format=%C+%t+(ressenti+%f),+humidité+%h,+pluie+%p&lang=$(param weather_lang)" || echo unavailable
 echo "\n\n## AI news (last 30h)"; net python3 -I "${0:A:h}/ai-news.py" 30 | head -40
 # All calendars, not only the primary one: events on secondary calendars were missed (idea from alta-brain-setup PR #11).
+AG=${commands[alta-google]:-$HOME/.local/bin/alta-google}
+if [ -x $AG ] && $AG status >/dev/null 2>&1; then   # package google: direct to Google, any model
+echo "\n## Gmail + Calendar (alta-google, direct)"
+echo "### Calendar today (every shown calendar)"; net timeout 60 $AG events --days 1 2>&1 | head -40
+echo "### Unread mail (last 2 days)"; net timeout 60 $AG mail --query "is:unread newer_than:2d" --max 8 2>&1 | head -20
+else
 echo "\n## Gmail + Calendar (via Claude Code connectors)"
 cd /tmp && net timeout 240 claude -p "Using only the Gmail connector and, if available, a Google Calendar connector: (1) list today's calendar events in ${TZV:-local} time, across every calendar the account can read, not only the primary one (or the single word NO_CALENDAR if no calendar tool exists); (2) list the up to 8 most important unread emails from the last 36 hours: sender, subject, one line on why it matters and whether action is needed. Classify from sender/subject/snippet; do not send, archive or modify anything. Plain text, $LANGV, no preamble." --allowedTools "mcp__claude_ai_Gmail__*" "mcp__claude_ai_Google_Calendar__*" 2>&1 | head -60
+fi
 SYNC=$(param syncthing_folders)
 echo "\n## Data collection status"
 if [ -n "$SYNC" ]; then

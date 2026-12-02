@@ -36,7 +36,7 @@ t "account.json mode 600, no token in it" zsh -c "[[ \$(stat -f %Lp $HOME/.confi
 t "refresh token in the store" grep -q RT-stub $T/store/owner@example.com.json
 t "status --live: ok" zsh -c "$AG status --live --json | grep -q '\"state\": \"ok\"'"
 t "mail: lists unread" zsh -c "$AG mail | grep -q 'Alice.*Lunch.*Lunch & plans'"
-t "events: lists today" zsh -c "$AG events | grep -q Standup"
+t "events: every shown calendar, sorted, hidden ones skipped" zsh -c "$AG events > $T/ev && head -1 $T/ev | grep -q 'School run.*Family' && grep -q Standup $T/ev"
 mcp_in() {
   print '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
   print '{"jsonrpc":"2.0","method":"notifications/initialized"}'

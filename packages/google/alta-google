@@ -479,21 +479,39 @@ def local_tz():
         return "UTC"
 
 
-def calendar_events(s, start=None, end=None, days=1, n=25):
+def calendar_events(s, start=None, end=None, days=1, n=25, calendars="all"):
+    """Events of every calendar the owner shows (calendars="all"), or of "primary" only. Merged and sorted."""
     import datetime as dt
     now = dt.datetime.now().astimezone()
     t0 = dt.datetime.fromisoformat(start).astimezone() if start else now.replace(hour=0, minute=0, second=0, microsecond=0)
     t1 = dt.datetime.fromisoformat(end).astimezone() if end else t0 + dt.timedelta(days=max(1, min(int(days), 31)))
-    d = s.call("GET", CAL + "/calendars/primary/events", params={
-        "timeMin": t0.isoformat(), "timeMax": t1.isoformat(), "singleEvents": "true", "orderBy": "startTime",
-        "maxResults": min(max(1, int(n)), 100)})
+    n = min(max(1, int(n)), 100)
+    cals = [("primary", "")]
+    if calendars == "all":
+        lst = s.call("GET", CAL + "/users/me/calendarList", params={"minAccessRole": "reader"}).get("items", []) or []
+        cals = [(c["id"], "" if c.get("primary") else c.get("summaryOverride") or c.get("summary", ""))
+                for c in lst if c.get("id") and c.get("selected", True) and not c.get("hidden")] or cals
     out = []
-    for e in d.get("items", []) or []:
-        st, en = e.get("start", {}), e.get("end", {})
-        out.append({"id": e.get("id"), "title": e.get("summary", "(no title)"), "start": st.get("dateTime") or st.get("date"),
-                    "end": en.get("dateTime") or en.get("date"), "all_day": "date" in st, "location": e.get("location", ""),
-                    "attendees": len(e.get("attendees", []) or []), "link": e.get("hangoutLink", "")})
-    return out
+    for cid, cname in cals[:20]:
+        d = s.call("GET", CAL + "/calendars/" + urllib.parse.quote(cid, safe="") + "/events", params={
+            "timeMin": t0.isoformat(), "timeMax": t1.isoformat(), "singleEvents": "true", "orderBy": "startTime",
+            "maxResults": n})
+        for e in d.get("items", []) or []:
+            if e.get("status") == "cancelled":
+                continue
+            st, en = e.get("start", {}), e.get("end", {})
+            out.append({"id": e.get("id"), "title": e.get("summary", "(no title)"), "calendar": cname,
+                        "start": st.get("dateTime") or st.get("date"), "end": en.get("dateTime") or en.get("date"),
+                        "all_day": "date" in st, "location": e.get("location", ""),
+                        "attendees": len(e.get("attendees", []) or []), "link": e.get("hangoutLink", "")})
+
+    def key(x):
+        v = x["start"] or ""
+        try:
+            return dt.datetime.fromisoformat(v.replace("Z", "+00:00")).astimezone().isoformat() if "T" in v else v + "T00"
+        except ValueError:
+            return v
+    return sorted(out, key=key)[:n]
 
 
 def calendar_create(s, title, start, end, description="", location=""):
@@ -525,11 +543,12 @@ TOOLS = [
      _obj({"to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"},
            "reply_to_id": {"type": "string", "description": "id of the email this replies to"}}, ["to", "subject", "body"]),
      lambda s, a: gmail_draft(s, a["to"], a["subject"], a["body"], a.get("reply_to_id"))),
-    ("calendar_events", "List events of the owner's primary Google Calendar, from today (or start) for N days. Read-only.",
+    ("calendar_events", "List events of the owner's Google calendars (all shown ones by default), from today (or start) for N days. Read-only.",
      _obj({"start": {"type": "string", "description": "ISO date or datetime; default today 00:00 local"},
            "end": {"type": "string"}, "days": {"type": "integer", "minimum": 1, "maximum": 31},
-           "max": {"type": "integer", "minimum": 1, "maximum": 100}}, []),
-     lambda s, a: calendar_events(s, a.get("start"), a.get("end"), a.get("days", 1), a.get("max", 25))),
+           "max": {"type": "integer", "minimum": 1, "maximum": 100},
+           "calendars": {"type": "string", "enum": ["all", "primary"], "description": "default: every calendar shown"}}, []),
+     lambda s, a: calendar_events(s, a.get("start"), a.get("end"), a.get("days", 1), a.get("max", 25), a.get("calendars", "all"))),
     ("calendar_create", "Add an event to the owner's own calendar. Nobody is invited. Use 2026-12-02 for all-day, "
      "2026-12-02T14:00 for a time (local time zone). Needs the write permission (alta-google connect --write).",
      _obj({"title": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"},
@@ -620,7 +639,7 @@ def main(argv):
             return 0
         if o.cmd == "events":
             r = calendar_events(Session(), days=o.days)
-            emit(o, r, "\n".join(f"{x['start']} {x['end']} {x['title']}" for x in r))
+            emit(o, r, "\n".join(f"{x['start']} {x['end']} {x['title']}" + (f" [{x['calendar']}]" if x['calendar'] else "") for x in r))
             return 0
         if o.cmd == "mcp":
             return mcp(o)
