@@ -78,7 +78,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     for (const n of ['First project', 'Morning briefing', 'Connect Claude', 'iPad notes', 'Backups']) if (!nexts.includes(n)) throw Error('next steps: ' + nexts);
     await sleep(800); shots.push(await p.shot('home'));
     await p.click('#text'); await p.type('Hello Nova'); await p.click('#send');
-    await p.until('[...document.querySelectorAll("#log .msg")].some(m => /Nothing leaves without your yes/.test(m.textContent))', 8000, 'demo reply');
+    await p.until('[...document.querySelectorAll("#log .msg")].some(m => /Nothing goes out in your name without your yes/.test(m.textContent))', 8000, 'demo reply');
     await p.click('#nexts button');
     if (!/first priority/.test(await p.ev('document.getElementById("text").value'))) throw Error('next step did not prefill the chat');
     await p.ev('document.getElementById("text").value = ""');

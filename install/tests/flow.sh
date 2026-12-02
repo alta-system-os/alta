@@ -166,6 +166,10 @@ CASE_ENV="ALTA_OWNER=bob ALTA_GROUP=bob-os" run_case eof '' owner boot
 run_case die '' diepart
 has die 'FAIL.*boom' && has die 'run the same command again' && ok "die(): FAIL line + re-run hint + log path" || { bad "die"; show die; }
 
+# --- progress bar in Alta.app: STEP_TOTAL equals the step() calls
+n_steps="$(grep -cE '(^|[;)] *| )step "' "$SRC")"; t_steps="$(sed -n 's/.*STEP_TOTAL=\([0-9]*\).*/\1/p' "$SRC" | head -1)"
+[ "$n_steps" = "$t_steps" ] && ok "progress: STEP_TOTAL=$t_steps matches the step() calls" || bad "STEP_TOTAL=$t_steps but $n_steps step() calls"
+
 # --- rc18: password once (Homebrew must not reset the sudo timestamp), keepalive safe under curl | bash ---
 pre="$(slice '# ---------- 0. Preflight' '# ---------- 0b.')"
 printf '%s\n' "$pre" | grep -q '^export HOMEBREW_SUDO_CHECKED=1$' \
@@ -182,7 +186,7 @@ printf '%s\n' "$pre" | grep -q 'while kill -0 "\$\$" 2>/dev/null; do sudo -n tru
 l_claude="$(grep -n '^  step "Claude Code sign-in' "$SRC" | cut -d: -f1)"; l_prov="$(grep -n 'step "OpenClaw model provider' "$SRC" | cut -d: -f1)"
 [ -n "$l_claude" ] && [ -n "$l_prov" ] && [ "$l_claude" -lt "$l_prov" ] \
   && ok "order: Claude Code sign-in (line $l_claude) comes before the OpenClaw model provider (line $l_prov)" || bad "order Claude/OpenClaw"
-slice '# ---------- 7.' '# ---------- 8.' > "$TMP/claude.sh"
+{ echo 'prefetch_openclaw() { :; }'; slice '# ---------- 7.' '# ---------- 8.'; } > "$TMP/claude.sh"   # the OpenClaw prefetch is section 6's
 mkdir -p "$TMP/rbin"; ln -sf /usr/bin/jq "$TMP/rbin/jq"
 # fake claude: state in $HOME (.fake-signed-in, ~/.claude.json). The "second Terminal window" is simulated by
 # `auth status` itself: after FAKE_SIGNIN_AFTER status calls it signs in and finishes the first run; after
@@ -213,7 +217,7 @@ claude_home() { mkdir -p "$TMP/home-$1/.local/bin"; cp "$TMP/fake-claude" "$TMP/
 calls() { cat "$TMP/home-$1/claude.calls" 2>/dev/null; }
 never_opened() { ! calls "$1" | grep -q '^claude $' && ! calls "$1" | grep -q 'auth login'; }
 RPATH="PATH=$TMP/rbin:$TMP/bin:/usr/bin:/bin"
-FAST="ALTA_CLAUDE_POLL=1"
+FAST="ALTA_CLAUDE_POLL=1 ALTA_OPEN_CMD=/usr/bin/false"   # never open a real Terminal window from a test
 
 claude_home cfresh
 CASE_HOLD=8 CASE_ENV="$RPATH $FAST FAKE_SIGNIN_AFTER=3" run_case cfresh '' claude
@@ -221,6 +225,12 @@ has cfresh 'open a SECOND Terminal window' && has cfresh 'cd ~/alta_system && cl
   && never_opened cfresh && calls cfresh | grep -q '^claude -p --no-session-persistence' \
   && ok "Claude fresh (card 6ab98a8a): never opens Claude Code itself, tells to run it in a second window, continues on its own once it answers" \
   || { bad "Claude fresh"; show cfresh; calls cfresh; }
+
+claude_home copen
+CASE_HOLD=8 CASE_ENV="$RPATH ALTA_CLAUDE_POLL=1 ALTA_OPEN_CMD=/usr/bin/true FAKE_SIGNIN_AFTER=3" run_case copen '' claude
+has copen 'SECOND Terminal window just opened' && [ -x "$TMP/home-copen/.config/alta/claude-signin.command" ] && never_opened copen \
+  && ok "Claude fresh, Terminal opens: the installer opens Claude Code in a second window itself (a .command file), then continues" \
+  || { bad "Claude opens Terminal"; show copen; }
 
 claude_home cdone; touch "$TMP/home-cdone/.fake-signed-in"; echo '{"hasCompletedOnboarding": true}' > "$TMP/home-cdone/.claude.json"
 CASE_ENV="$RPATH" run_case cdone '' claude

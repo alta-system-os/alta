@@ -10,7 +10,7 @@ FILES = ['install/onboarding/server.py', 'install/onboarding/qr.py', 'install/on
          'install/onboarding/app/app.html',
          'apps/onboarding/main.cjs', 'apps/onboarding/package.json',
          'apps/onboarding/launch.sh', 'apps/onboarding/icon.png']
-# Voice lines, per section (journey/SCRIPT.md "## Narration" / "## Questions", each with its own voice in
+# Voice lines, per section (journey/SCRIPT.md "## Narration" / "## Questions" / "## Team", each with its own voice in
 # gen-voice.sh). A line without a file plays as timed subtitles. Only ids listed in SCRIPT.md are embedded, so a
 # stray file from another voice/section never ships.
 JOURNEY = ROOT / 'install/onboarding/journey'
@@ -21,7 +21,7 @@ def script_sections():
             cur = line[3:].strip().lower()
             continue
         parts = [x.strip() for x in line.strip().strip('|').split('|')]
-        if cur in ('narration', 'questions') and len(parts) == 2 and parts[0][:1] == 'n' and parts[0][1:].isdigit():
+        if cur in ('narration', 'questions', 'team') and len(parts) == 2 and parts[0][:1] in ('n', 't') and parts[0][1:].isdigit():
             sections.setdefault(cur, []).append(parts[0])
     return sections
 SECTIONS = script_sections()

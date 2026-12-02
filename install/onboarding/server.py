@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import shlex
 import signal
 import subprocess
 import sys
@@ -24,7 +25,7 @@ CHOICES = {'telegram': ('yes', 'later'), 'briefing': ('yes', 'no'),
            'model': ('local', 'claude', 'codex'), 'updates': ('ask', 'auto'), 'backup': ('drive', 'cloud', 'later')}
 # Same keys and limits as the journey page (install/onboarding/journey/index.html) and install.sh --answers.
 TEXT = {'daemon_name': 24, 'briefing_time': 5, 'briefing_topics': 1000, 'first_priority': 140}
-VOICE = re.compile(r'/voice/(n\d{2})\.mp3')
+VOICE = re.compile(r'/voice/([nt]\d{2})\.mp3')
 BOT = re.compile(r'[A-Za-z0-9_]{5,32}')
 AFTER_DONE = 1800
 # The app's own progress (not answers): film seen, which agents the owner has met, onboarding finished. 0600 JSON.
@@ -52,12 +53,26 @@ def openclaw():
     return shutil.which('openclaw', path=os.pathsep.join([os.environ.get('PATH', '')] + extra))
 
 
+def claude_cli():
+    for p in (Path.home() / '.local' / 'bin' / 'claude', Path('/opt/homebrew/bin/claude'), Path('/usr/local/bin/claude')):
+        if p.is_file() and os.access(p, os.X_OK):
+            return str(p)
+    return shutil.which('claude')
+
+
 def open_for_user(target, done):
     """Fixed commands only: Telegram's public bot page, or the OpenClaw Control UI (its token never reaches the page)."""
     if target == 'telegram' and done['telegram']:
         cmd = ['/usr/bin/open', 'https://t.me/' + done['telegram']]
     elif target == 'chat' and openclaw():
         cmd = [openclaw(), 'dashboard']
+    elif target == 'claude' and claude_cli():
+        # Claude Code's own sign-in, in a new Terminal window: a .command file needs no automation permission.
+        f = Path.home() / '.config' / 'alta' / 'claude-signin.command'
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text('#!/bin/bash\ncd "$HOME/alta_system" 2>/dev/null || cd "$HOME"\nexec ' + shlex.quote(claude_cli()) + '\n')
+        f.chmod(0o700)
+        cmd = ['/usr/bin/open', '-a', 'Terminal', str(f)]
     else:
         return False
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -141,11 +156,11 @@ def validate_state(data):
 
 DEMO_REPLIES = {
     'daemon': "I'm here. In this demo I can't act yet, but on your Mac I would take this, do most of it myself, "
-              "and hand the rest to the right teammate. Nothing leaves without your yes.",
+              "and hand the rest to the right teammate. Nothing goes out in your name without your yes.",
     'architect': "Noted. I'd sketch a plan first, build the tool on a branch, and hand it to the Reviewer before you see it.",
     'operator': "On it. I'd fold this into your day and tell you only if something needs you.",
     'reviewer': "I'll check it before it lands. If something isn't right, it goes back, not to you.",
-    'guardian': "Understood. Your secrets stay in the Keychain, and nothing goes out without your yes.",
+    'guardian': "Understood. Your secrets stay in the Keychain, and nothing goes out in your name without your yes.",
 }
 
 
@@ -349,7 +364,14 @@ def serve(args):
                     status = Path(args.status).read_text()[:250]
                 except OSError:
                     status = 'Installing your system'
-                self.reply(200, json.dumps({'status': status, 'done': self.done(), 'installing': True}).encode())
+                step = total = None
+                try:   # "N TOTAL", written by install.sh's step() next to the status file
+                    n, t = Path(args.status).with_name('progress').read_text()[:20].split()
+                    step, total = max(0, min(int(n), int(t))), max(1, int(t))
+                except (OSError, ValueError):
+                    pass
+                self.reply(200, json.dumps({'status': status, 'step': step, 'total': total, 'done': self.done(),
+                                            'installing': True}).encode())
             elif url.path == '/api/telegram-qr.svg':
                 done = self.done() or {'telegram': info.get('telegram')}
                 if done and done['telegram']:

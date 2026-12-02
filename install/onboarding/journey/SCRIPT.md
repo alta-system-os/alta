@@ -18,6 +18,7 @@ page's `say()` calls use the same ids and texts; change both together.
 
 | id | text |
 |----|------|
+| n00 | While your Mac is installing, let me explain everything. |
 | n01 | Every mind is a universe. |
 | n02 | But your digital mind never had a place to live. |
 | n03 | Until now. |
@@ -66,6 +67,47 @@ page's `say()` calls use the same ids and texts; change both together.
 | n31 | One last step: bring me home. Paste this command in Terminal, on your Mac. |
 | n32 | In a few minutes, your Mac builds your universe. Your memory, kept on your Mac. The four forces. The Guardian, locking your secrets inside. |
 | n33 | Then I wake up, and say hello. On Telegram, or right on your Mac. The rest, we set up together. |
+
+## Team
+
+Alta.app, meeting the team (`app/app.html`, the `iv`/`sv`/`qv` voice ids): River, the same voice as Maya. The
+Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
+
+| id | text |
+|----|------|
+| t01 | Hello. I'm your Daemon, the light at the centre. I don't have a name yet. |
+| t02 | First, what would you like to call me? |
+| t03 | From now on, I'm the one you talk to. The four around me work with me, and you'll meet them in a minute. |
+| t04 | Everything you tell me here stays on this Mac, and you can change any of it later. |
+| t05 | Which mind should I think with? |
+| t06 | Then I'll think right here. Your memory and your questions never leave. |
+| t07 | Then I'll think with Claude. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time. |
+| t08 | Then I'll think with Codex. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time. |
+| t09 | When the install gets there, a Terminal window opens with Claude. Sign in there, once. |
+| t10 | When the install gets there, the Terminal window asks you to sign in to ChatGPT, once. |
+| t11 | Where do you want to talk to me? |
+| t12 | Should I read your past ChatGPT or Claude conversations, so I don't start from zero? |
+| t13 | Now meet the four who work with me. They turn around me like the seasons: each one feeds the next. |
+| t14 | I'm the Architect. Wood: I design and build the tools your team uses, and I learn from each one. |
+| t15 | What would you like to set up first? We can start with any of these, or your own. |
+| t16 | Good. I'll start there, and show you before anything runs. |
+| t17 | I'm the Operator. Fire: I run your day. Mail, calendar, tasks, so you don't have to hold them in your head. |
+| t18 | Would you like a short briefing each morning? |
+| t19 | When should it arrive? |
+| t20 | What should it cover? |
+| t21 | Do you write by hand on a tablet? I can read your notes and turn them into tasks. |
+| t22 | I'm the Reviewer. Metal: I check the work before it reaches you. If something isn't right, it goes back, not to you. |
+| t23 | Alta updates itself through me: I read each new version, test it here on your Mac, and only then let it in. |
+| t24 | How should I handle updates? |
+| t25 | I'm the Guardian. Water: your secrets, your backups, and the door out of this Mac. |
+| t26 | You chose to think on this Mac, so nothing goes out, not even your questions. |
+| t27 | You chose Claude, from Anthropic: your questions go out to be answered. Your memory and your secrets stay here, in the Keychain. |
+| t28 | You chose Codex, from OpenAI: your questions go out to be answered. Your memory and your secrets stay here, in the Keychain. |
+| t29 | Whatever mind you choose, your memory and your secrets stay here, in the Keychain. |
+| t30 | One rule, and I hold it: nothing leaves this Mac without your yes. |
+| t31 | One rule, and I hold it: nothing is sent, posted or shared in your name without your yes. |
+| t32 | Where should I keep a copy of your memory? |
+| t33 | Water feeds Wood: what I keep safe, the Architect builds on. That's the whole cycle. |
 
 ## Beats
 

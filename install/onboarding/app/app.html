@@ -21,6 +21,12 @@ button{font:inherit;color:inherit}
 body.app .brand{left:92px}
 .top-r,.brand,button,input,textarea,a{-webkit-app-region:no-drag}
 .top-r{position:fixed;top:18px;right:24px;z-index:5;display:flex;gap:10px}
+/* the install, still running: a slim bar at the top while the team meets you */
+#inst{position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:5;width:min(300px,44vw);font-size:12px;color:rgba(255,255,255,.7);-webkit-app-region:no-drag}
+#inst .row1{display:flex;justify-content:space-between;gap:8px;margin-bottom:5px}#inst .row1 b{font-weight:500;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#inst .bar{height:3px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
+#inst .bar i{display:block;height:100%;width:0;background:#e8c27a;box-shadow:0 0 10px #e8c27a;transition:width 1.2s ease}
+@media (max-width:560px){#inst{top:62px;width:70vw}}
 .ghost{all:unset;cursor:pointer;font-size:13px;color:var(--soft);padding:8px 15px;border-radius:999px;border:1px solid var(--line);
   backdrop-filter:blur(8px);background:#00000059;transition:.2s}.ghost:hover{border-color:#ffffff40;color:var(--ink)}
 .primary{all:unset;cursor:pointer;padding:13px 26px;border-radius:999px;background:var(--ink);color:#000;font-weight:500;font-size:15px;
@@ -120,7 +126,8 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
 <canvas id="sky" aria-hidden="true"></canvas>
 <div id="drag" aria-hidden="true"></div>
 <div class="brand"><i></i>Alta <span id="brandName"></span></div>
-<div class="top-r"><button class="ghost" id="film">Replay the film</button><button class="ghost" id="gear" hidden>Settings</button></div>
+<div id="inst" hidden title=""><div class="row1"><b id="instStep">Installing on your Mac</b><span id="instN"></span></div><div class="bar"><i id="instBar"></i></div></div>
+<div class="top-r"><button class="ghost" id="voiceBtn" aria-pressed="true">Voice on</button><button class="ghost" id="film">Replay the film</button><button class="ghost" id="gear" hidden>Settings</button></div>
 
 <section id="meet" hidden aria-live="polite">
   <div class="steps" id="steps"></div>
@@ -146,7 +153,7 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
 <div id="sheet" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
   <h3 id="sheetTitle">Settings</h3><p class="lead">What your team knows about how you want to work. Change anything; your agents will ask again.</p>
   <div id="sets"></div>
-  <p class="rule">Nothing leaves this Mac without your yes. The Guardian holds that line, whatever you choose here.</p>
+  <p class="rule">Nothing goes out in your name without your yes: no mail, no post, no push. The Guardian holds that line, whatever you choose here.</p>
   <div class="sheet-foot"><button class="ghost" id="again">Meet the team again</button><button class="primary" id="close">Done</button></div>
 </div></div>
 
@@ -166,7 +173,7 @@ const TEAM = [
   {id:"architect", name:"Architect", el:"Wood",  rgb:[143,214,154], f:0,  role:"Designs and builds your tools."},
   {id:"operator",  name:"Operator",  el:"Fire",  rgb:[255,138,92],  f:1,  role:"Runs your day: mail, calendar, tasks."},
   {id:"reviewer",  name:"Reviewer",  el:"Metal", rgb:[222,228,238], f:2,  role:"Checks the work, and every update, before it reaches you."},
-  {id:"guardian",  name:"Guardian",  el:"Water", rgb:[111,182,255], f:3,  role:"Secrets, backups. Nothing leaves without your yes."}];
+  {id:"guardian",  name:"Guardian",  el:"Water", rgb:[111,182,255], f:3,  role:"Secrets, backups. Nothing goes out in your name without your yes."}];
 const byId = id => TEAM.find(t => t.id === id);
 let A = {};                                   // saved answers
 let S = {film_seen: false, met: [], onboarded: false};
@@ -286,70 +293,93 @@ const MODEL = {local: "on this Mac", claude: "Claude (Anthropic)", codex: "Codex
 const TOPICS = ["Today's meetings", "Mail that needs me", "Tasks due", "What happened overnight", "Weather"];
 const SCRIPTS = {
   daemon: [
-    {ask: "daemon_name", type: "text", max: 24, q: "First, what would you like to call me?", placeholder: "A name for your Daemon", noLater: true,
-     intro: "Hello. I'm your Daemon, the light at the centre. I don't have a name yet."},
-    {say: () => `I'm ${dname()}. From now on, I'm the one you talk to. The four around me work with me, and you'll meet them in a minute.`},
-    {say: "Everything you tell me here stays on this Mac, and you can change any of it later."},
-    {ask: "model", type: "options", noLater: true, q: "Which mind should I think with?", opts: [
+    {ask: "daemon_name", type: "text", max: 24, q: "First, what would you like to call me?", qv: "t02", placeholder: "A name for your Daemon", noLater: true,
+     intro: "Hello. I'm your Daemon, the light at the centre. I don't have a name yet.", iv: "t01"},
+    // the voice can't say a name chosen a second ago: it says the rest of the line
+    {say: () => `I'm ${dname()}. From now on, I'm the one you talk to. The four around me work with me, and you'll meet them in a minute.`, sv: "t03"},
+    {say: "Everything you tell me here stays on this Mac, and you can change any of it later.", sv: "t04"},
+    {ask: "model", type: "options", noLater: true, q: "Which mind should I think with?", qv: "t05", opts: [
       {v: "local", t: "On this Mac", d: "Nothing leaves, not even your questions. Slower, and best with 16 GB of memory or more.", tag: "Private"},
       {v: "claude", t: "Claude", d: "Faster and sharper. What you ask me is sent to Anthropic to be answered."},
       {v: "codex", t: "Codex", d: "Through your ChatGPT account. What you ask me is sent to OpenAI to be answered."},
       {v: "tee", t: "Private cloud", d: "Encrypted end to end, so nobody can read it, not even us.", tag: "Soon", off: true}],
-     after: v => v === "local" ? "Then I'll think right here. Your memory and your questions never leave." :
-       `Then I'll think with ${v === "claude" ? "Claude" : "Codex"}. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time.` +
-       (SYS.installing ? ` When the install gets there, the Terminal window asks you to sign in to ${v === "claude" ? "Claude" : "ChatGPT"}, once.` : "")},
-    {ask: "telegram", type: "options", q: "Where do you want to talk to me?", opts: [
+     after: v => v === "local" ? [["Then I'll think right here. Your memory and your questions never leave.", "t06"]] :
+       [[`Then I'll think with ${v === "claude" ? "Claude" : "Codex"}. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time.`, v === "claude" ? "t07" : "t08"],
+        ...(SYS.installing ? [v === "claude" ? ["When the install gets there, a Terminal window opens with Claude. Sign in there, once.", "t09"] :
+          ["When the install gets there, the Terminal window asks you to sign in to ChatGPT, once.", "t10"]] : [])]},
+    {ask: "telegram", type: "options", q: "Where do you want to talk to me?", qv: "t11", opts: [
       {v: "yes", t: "Here, and on my phone", d: "I'll be on Telegram too. You'll scan a code at the end."},
       {v: "later", t: "Here in Alta for now", d: "You can add your phone later."}]},
-    {ask: "import_ai", type: "options", q: "Should I read your past ChatGPT or Claude conversations, so I don't start from zero?", opts: [
+    {ask: "import_ai", type: "options", q: "Should I read your past ChatGPT or Claude conversations, so I don't start from zero?", qv: "t12", opts: [
       {v: "yes", t: "Yes, bring my history", d: "You export it, I read it here on your Mac and keep what matters."},
       {v: "no", t: "Start fresh", d: "I'll learn as we go."}]},
-    {say: "Now meet the four who work with me. They turn around me like the seasons: each one feeds the next."}],
+    {say: "Now meet the four who work with me. They turn around me like the seasons: each one feeds the next.", sv: "t13"}],
   architect: [
-    {say: "I'm the Architect. Wood: I design and build the tools your team uses, and I learn from each one."},
-    {ask: "first_priority", type: "chips", max: 140, q: "What would you like to set up first? We can start with any of these, or your own.",
+    {say: "I'm the Architect. Wood: I design and build the tools your team uses, and I learn from each one.", sv: "t14"},
+    {ask: "first_priority", type: "chips", max: 140, q: "What would you like to set up first? We can start with any of these, or your own.", qv: "t15",
      chips: ["Following up clients and quotes", "Sorting invoices and receipts", "Planning my week", "Keeping my inbox under control", "Turning my notes into tasks"],
-     placeholder: "Or in your own words", after: () => "Good. I'll start there, and show you before anything runs."}],
+     placeholder: "Or in your own words", after: () => [["Good. I'll start there, and show you before anything runs.", "t16"]]}],
   operator: [
-    {say: "I'm the Operator. Fire: I run your day. Mail, calendar, tasks, so you don't have to hold them in your head."},
-    {ask: "briefing", type: "options", q: "Would you like a short briefing each morning?", opts: [
+    {say: "I'm the Operator. Fire: I run your day. Mail, calendar, tasks, so you don't have to hold them in your head.", sv: "t17"},
+    {ask: "briefing", type: "options", q: "Would you like a short briefing each morning?", qv: "t18", opts: [
       {v: "yes", t: "Yes, every morning", d: "A few lines: what's on today, what needs you."},
       {v: "no", t: "Not for now", d: "I'll just tell you when something needs you."}]},
-    {ask: "briefing_time", type: "time", when: () => A.briefing === "yes", q: "When should it arrive?", chips: ["06:30", "07:00", "07:30", "08:00"]},
-    {ask: "briefing_topics", type: "multi", when: () => A.briefing === "yes", q: "What should it cover?", chips: TOPICS, pre: 3},
-    {ask: "tablet", type: "options", q: "Do you write by hand on a tablet? I can read your notes and turn them into tasks.", opts: [
+    {ask: "briefing_time", type: "time", when: () => A.briefing === "yes", q: "When should it arrive?", qv: "t19", chips: ["06:30", "07:00", "07:30", "08:00"]},
+    {ask: "briefing_topics", type: "multi", when: () => A.briefing === "yes", q: "What should it cover?", qv: "t20", chips: TOPICS, pre: 3},
+    {ask: "tablet", type: "options", q: "Do you write by hand on a tablet? I can read your notes and turn them into tasks.", qv: "t21", opts: [
       {v: "remarkable", t: "reMarkable"}, {v: "ipad", t: "iPad"}, {v: "none", t: "Neither"}]}],
   reviewer: [
-    {say: "I'm the Reviewer. Metal: I check the work before it reaches you. If something isn't right, it goes back, not to you."},
-    {say: "Alta updates itself through me: I read each new version, test it here on your Mac, and only then let it in."},
-    {ask: "updates", type: "options", q: "How should I handle updates?", opts: [
+    {say: "I'm the Reviewer. Metal: I check the work before it reaches you. If something isn't right, it goes back, not to you.", sv: "t22"},
+    {say: "Alta updates itself through me: I read each new version, test it here on your Mac, and only then let it in.", sv: "t23"},
+    {ask: "updates", type: "options", q: "How should I handle updates?", qv: "t24", opts: [
       {v: "ask", t: "Ask me first", d: "I check each update, tell you what changes, and wait for your yes.", tag: "Recommended"},
       {v: "auto", t: "Install the safe ones", d: "Fixes go in on their own once I've tested them. Anything bigger still waits for you."}]}],
   guardian: [
-    {say: "I'm the Guardian. Water: your secrets, your backups, and the door out of this Mac."},
+    {say: "I'm the Guardian. Water: your secrets, your backups, and the door out of this Mac.", sv: "t25"},
     {say: () => A.model === "local" ? "You chose to think on this Mac, so nothing goes out, not even your questions." :
-       A.model ? `You chose ${MODEL[A.model]}: your questions go out to be answered. Your memory and your secrets stay here, in the Keychain.` :
-       "Whatever mind you choose, your memory and your secrets stay here, in the Keychain."},
-    {ack: "Nothing leaves this Mac without your yes.", say: "One rule, and I hold it: nothing leaves this Mac without your yes."},
-    {ask: "backup", type: "options", q: "Where should I keep a copy of your memory?", opts: [
+       A.model ? `You chose ${A.model === "claude" ? "Claude, from Anthropic" : "Codex, from OpenAI"}: your questions go out to be answered. Your memory and your secrets stay here, in the Keychain.` :
+       "Whatever mind you choose, your memory and your secrets stay here, in the Keychain.",
+     sv: () => ({local: "t26", claude: "t27", codex: "t28"})[A.model] || "t29"},
+    {ack: () => A.model === "local" ? "Nothing leaves this Mac without your yes." : "Nothing goes out in your name without your yes.",
+     say: () => A.model === "local" ? "One rule, and I hold it: nothing leaves this Mac without your yes." :
+       "One rule, and I hold it: nothing is sent, posted or shared in your name without your yes.",
+     sv: () => A.model === "local" ? "t30" : "t31"},
+    {ask: "backup", type: "options", q: "Where should I keep a copy of your memory?", qv: "t32", opts: [
       {v: "drive", t: "On an external drive", d: "Plugged into this Mac. Nothing goes online."},
       {v: "cloud", t: "In your cloud, encrypted", d: "Locked here first. Only you hold the key."},
       {v: "later", t: "Decide later", d: "I'll remind you once there's something worth keeping."}]},
-    {say: "Water feeds Wood: what I keep safe, the Architect builds on. That's the whole cycle."}]};
+    {say: "Water feeds Wood: what I keep safe, the Architect builds on. That's the whole cycle.", sv: "t33"}]};
 const ORDER = ["daemon", "architect", "operator", "reviewer", "guardian"];
 
 function bubble(text, who, cls = ""){ const d = document.createElement("div"); d.className = "msg fade " + (who === "you" ? "you " : "") + cls;
   d.textContent = text; $("stream").appendChild(d); $("stream").scrollTop = 1e9; return d; }
 function note(text){ if (!$("meet").hidden) bubble(text, "", "note"); }
-async function say(text){ const t = document.createElement("div"); t.className = "msg typing fade"; t.innerHTML = "<i></i><i></i><i></i>";
-  $("stream").appendChild(t); $("stream").scrollTop = 1e9; const ms = Math.min(1500, 380 + text.length*13); talkUntil = performance.now() + (FAST ? 0 : ms + 400);
-  await sleep(ms); t.remove(); bubble(text); await sleep(260); }
+/* the team speaks: River's voice (the same as Maya in the film), lines pre-generated from journey/SCRIPT.md "## Team".
+   A line without a file, or with the voice off, plays as text only. */
+let voiceOn = true, playing = null;
+try { voiceOn = localStorage.getItem("alta-voice") !== "off"; } catch {}
+function stopVoice(){ if (playing){ playing.onended = playing.onerror = null; playing.pause(); playing = null; } }
+function speak(id){ stopVoice(); if (!id || !voiceOn || FAST) return Promise.resolve(false);
+  return new Promise(res => { const a = new Audio(`voice/${id}.mp3`); playing = a;
+    const end = ok => { if (playing === a) playing = null; clearTimeout(guard); res(ok); };
+    const guard = setTimeout(() => end(true), 30000);
+    a.onended = () => end(true); a.onerror = () => end(false);
+    a.onplaying = () => { talkUntil = performance.now() + (a.duration ? a.duration*1000 : 4000); };
+    a.play().catch(() => end(false)); }); }
+const vid = v => typeof v === "function" ? v() : v;
+async function say(text, id){ const t = document.createElement("div"); t.className = "msg typing fade"; t.innerHTML = "<i></i><i></i><i></i>";
+  $("stream").appendChild(t); $("stream").scrollTop = 1e9;
+  const voiced = id && voiceOn && !FAST, ms = voiced ? 450 : Math.min(1500, 380 + text.length*13);
+  talkUntil = performance.now() + (FAST ? 0 : ms + 400);
+  await sleep(ms); t.remove(); bubble(text);
+  if (voiced && await speak(id)) await sleep(200); else await sleep(260); }
 function el(tag, cls, text){ const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
 // Each question resolves to a value, or null for "Later".
 function ask(step){ return new Promise(done => {
   const box = $("ask"); box.replaceChildren(); box.appendChild(el("p", "q fade", step.q));
-  const finish = v => { box.replaceChildren(); done(v); };
+  if (step.qv) speak(step.qv);   // asked aloud; answering cuts it short
+  const finish = v => { stopVoice(); box.replaceChildren(); done(v); };
   if (step.type === "options"){ const o = el("div", "opts fade");
     for (const op of step.opts){ const b = el("button", "opt"); const t = el("b", "", op.t); if (op.tag) t.appendChild(el("span", "tag", op.tag));
       b.appendChild(t); if (op.d) b.appendChild(el("small", "", op.d));
@@ -381,16 +411,16 @@ async function runAgent(id, again){ const t = byId(id); showWho(t); $("stream").
   for (const step of SCRIPTS[id]){
     if (step.when && !step.when()) continue;
     if (step.ask && A[step.ask] !== undefined && !again) continue;
-    if (step.intro) await say(step.intro);
-    if (step.say) await say(typeof step.say === "function" ? step.say() : step.say);
-    if (step.ack){ await ask(step); bubble(step.ack, "you"); continue; }
+    if (step.intro) await say(step.intro, step.iv);
+    if (step.say) await say(typeof step.say === "function" ? step.say() : step.say, vid(step.sv));
+    if (step.ack){ await ask(step); bubble(typeof step.ack === "function" ? step.ack() : step.ack, "you"); continue; }
     if (!step.ask) continue;
     const v = await ask(step);
     if (v === null){ bubble("Later", "you"); if (step.ask === "briefing") delete A.briefing; continue; }
     bubble(display(step, v), "you");
     await saveAnswer({[step.ask]: v});
     if (step.ask === "daemon_name"){ $("brandName").textContent = "· " + v; $("whoName").textContent = v; }
-    if (step.after) await say(step.after(v)); }
+    if (step.after) for (const [text, id] of step.after(v)) await say(text, id); }
   await sleep(700); }
 
 async function meet(only){ $("home").hidden = true; $("gear").hidden = true; $("meet").hidden = false; tween({cxf: innerWidth < 860 ? .5 : .3, dist: 1500, show: innerWidth < 860 ? .35 : 1, beam: innerWidth < 860 ? 0 : 1, flow: 0}, 1400);
@@ -428,7 +458,7 @@ function recapLines(){ const out = [], M = {local: "a local model, nothing leave
   out.push(["architect", A.first_priority ? "First build: " + A.first_priority + "." : "Waiting for your first project."]);
   out.push(["operator", A.briefing === "yes" ? `Briefing every morning at ${A.briefing_time || "07:00"}.` : "Watching mail, calendar and tasks."]);
   out.push(["reviewer", A.updates === "auto" ? "Installs checked updates on its own." : "Asks before any update."]);
-  out.push(["guardian", A.backup === "drive" ? "Backs up to your drive. Nothing leaves without your yes." : A.backup === "cloud" ? "Encrypted cloud backup. Nothing leaves without your yes." : "Nothing leaves without your yes."]);
+  out.push(["guardian", A.backup === "drive" ? "Backs up to your drive. Nothing goes out in your name without your yes." : A.backup === "cloud" ? "Encrypted cloud backup. Nothing goes out in your name without your yes." : "Nothing goes out in your name without your yes."]);
   return out; }
 
 /* ---------- home: the owner's universe ---------- */
@@ -451,14 +481,17 @@ function renderNext(){ const n = dname(), items = [];
   if (A.first_priority) items.push(["First project", A.first_priority, `Let's start on my first priority: ${A.first_priority}.`]);
   if (A.briefing === "yes") items.push(["Morning briefing", `Every morning at ${A.briefing_time || "07:00"}${A.briefing_topics ? ": " + A.briefing_topics.toLowerCase() : ""}.`,
     `Set up my morning briefing at ${A.briefing_time || "07:00"}${A.briefing_topics ? ", covering " + A.briefing_topics.toLowerCase() : ""}.`]);
-  if (A.model && A.model !== "local") items.push(["Connect " + (A.model === "claude" ? "Claude" : "Codex"), "Sign in once; the key stays in the Keychain.", `Help me connect ${A.model === "claude" ? "Claude" : "Codex"}.`]);
+  if (A.model === "claude") items.push(["Connect Claude", "Sign in once, in Terminal. Claude Code keeps its key in the Keychain.", null, "Open Claude in Terminal",
+    async b => { try { const r = await fetch("/api/open", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to: "claude"})});
+      b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; } catch { b.textContent = "Run 'claude' in Terminal"; } }]);
+  else if (A.model === "codex") items.push(["Connect Codex", "Sign in once; the key stays in the Keychain.", "Help me connect Codex."]);
   if (A.import_ai === "yes") items.push(["Bring your history", "Export from ChatGPT or Claude, then hand me the file.", "Help me import my past ChatGPT and Claude conversations."]);
   if (A.tablet === "remarkable" || A.tablet === "ipad") items.push([A.tablet === "ipad" ? "iPad notes" : "reMarkable notes", "Your handwriting, turned into tasks.", `Connect my ${A.tablet === "ipad" ? "iPad" : "reMarkable"} notes.`]);
   if (A.backup === "drive" || A.backup === "cloud") items.push(["Backups", A.backup === "drive" ? "On an external drive." : "Encrypted, in your cloud.", `Set up my backups ${A.backup === "drive" ? "on an external drive" : "in my cloud, encrypted"}.`]);
   if (!items.length) items.push(["Tell " + n + " what you need", "Anything: a client to follow up, a week to plan.", "What can you do for me this week?"]);
   $("nextTitle").textContent = "Next, with " + n; const ul = $("nexts"); ul.replaceChildren();
-  for (const [t, d, prompt] of items){ const li = el("li", "next"), b = el("button", "", "Set up with " + n);
-    b.onclick = () => { openChat("daemon"); $("text").value = prompt; $("text").focus(); grow(); };
+  for (const [t, d, prompt, label, act] of items){ const li = el("li", "next"), b = el("button", "", label || "Set up with " + n);
+    b.onclick = act ? () => act(b) : () => { openChat("daemon"); $("text").value = prompt; $("text").focus(); grow(); };
     li.append(el("b", "", t), el("small", "", d), b); ul.appendChild(li); } }
 function renderTelegram(){ const on = A.telegram === "yes" && SYS.telegram; $("tgCard").hidden = !on; if (!on) return;
   if (!$("tgQr").src) $("tgQr").src = "/api/telegram-qr.svg"; $("tgText").textContent = `Scan to talk to ${dname()} from your phone, as @${SYS.telegram}.`; }
@@ -512,8 +545,21 @@ $("film").onclick = () => { location.href = APP ? "/welcome.html" : "../journey/
 /* ---------- start ---------- */
 async function probe(){ try { SYS = await get("/api/system"); } catch {} if (!$("home").hidden){ renderTeam(); renderTelegram(); openChat(current); }
   if (!SYS.probed) setTimeout(probe, 2500); }
+function voiceLabel(){ $("voiceBtn").textContent = voiceOn ? "Voice on" : "Voice off"; $("voiceBtn").setAttribute("aria-pressed", String(voiceOn)); }
+$("voiceBtn").onclick = () => { voiceOn = !voiceOn; if (!voiceOn) stopVoice(); try { localStorage.setItem("alta-voice", voiceOn ? "on" : "off"); } catch {} voiceLabel(); };
+voiceLabel();
+async function installBar(){
+  let d; try { d = await get("/api/status"); } catch { return; }
+  if (!d.installing){ $("inst").hidden = true; return; }
+  $("inst").hidden = false;
+  if (d.done){ $("instStep").textContent = d.done.ok ? "Your Mac is ready" : "Install finished: see Terminal"; $("instBar").style.width = "100%"; $("instN").textContent = "";
+    setTimeout(() => { $("inst").hidden = true; }, 8000); return; }
+  $("instStep").textContent = (d.status || "Installing on your Mac").trim(); $("inst").title = "Your Mac keeps installing while you meet your team";
+  $("instN").textContent = d.step && d.total ? `${d.step} / ${d.total}` : "";
+  $("instBar").style.width = (d.step && d.total ? Math.min(96, Math.round(d.step / d.total * 100)) : 4) + "%";
+  setTimeout(installBar, 2500); }
 (async function start(){
-  if (APP){ try { A = await get("/api/answers"); } catch {} try { S = await get("/api/state"); } catch {} await probe(); }
+  if (APP){ try { A = await get("/api/answers"); } catch {} try { S = await get("/api/state"); } catch {} await probe(); installBar(); }
   else SYS.chat = "off";
   if (A.daemon_name) $("brandName").textContent = "· " + A.daemon_name;
   if (params.get("view") === "home" || S.onboarded){ tween({show: 1}, 1200); home(); } else meet();

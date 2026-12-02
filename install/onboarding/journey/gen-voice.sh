@@ -1,6 +1,6 @@
 #!/bin/bash
 # Regenerate the journey's voice lines, one section at a time, each with its own ElevenLabs voice.
-# Usage: install/onboarding/journey/gen-voice.sh narration|questions [--voice ID] [--only n24,n25] [--dry-run]
+# Usage: install/onboarding/journey/gen-voice.sh narration|questions|team [--voice ID] [--only n24,n25] [--dry-run]
 # Lines come from SCRIPT.md (| id | text | rows under "## Narration" / "## Questions"). The API key is read from the
 # macOS Keychain (service elevenlabs, account api-key) and only travels in curl's stdin config, never argv or output.
 # After a run: python3 install/onboarding/embed.py (the installer carries the voice files).
@@ -15,11 +15,12 @@ QUESTIONS_SETTINGS='{"stability":0.55,"similarity_boost":0.8,"style":0.15,"speed
 MODEL=eleven_multilingual_v2
 FORMAT=mp3_44100_64                        # speech: small enough to embed in install.sh
 
-usage() { echo "usage: $0 narration|questions [--voice ID] [--only n01,n02] [--dry-run]" >&2; exit 2; }
+usage() { echo "usage: $0 narration|questions|team [--voice ID] [--only n01,n02] [--dry-run]" >&2; exit 2; }
 SECTION="${1:-}"; [ $# -gt 0 ] && shift
 case "$SECTION" in
   narration) VOICE_ID="$NARRATION_VOICE"; SETTINGS="$NARRATION_SETTINGS"; HEAD='## Narration' ;;
   questions) VOICE_ID="$QUESTIONS_VOICE"; SETTINGS="$QUESTIONS_SETTINGS"; HEAD='## Questions' ;;
+  team) VOICE_ID="$QUESTIONS_VOICE"; SETTINGS="$QUESTIONS_SETTINGS"; HEAD='## Team' ;;   # Alta.app: the team, in River's voice
   *) usage ;;
 esac
 ONLY=""; DRY=0
@@ -33,7 +34,7 @@ while [ $# -gt 0 ]; do
 done
 [[ "$VOICE_ID" =~ ^[A-Za-z0-9]{10,40}$ ]] || { echo "no voice set for $SECTION: pass --voice ID or set it at the top of $0" >&2; exit 2; }
 
-LINES="$(awk -v h="$HEAD" '/^## /{on=($0==h)} on' SCRIPT.md | sed -n 's/^| \(n[0-9][0-9]\) | \(.*\) |$/\1	\2/p')"
+LINES="$(awk -v h="$HEAD" '/^## /{on=($0==h)} on' SCRIPT.md | sed -n 's/^| \([nt][0-9][0-9]\) | \(.*\) |$/\1	\2/p')"
 [ -n "$LINES" ] || { echo "no $SECTION lines found in SCRIPT.md" >&2; exit 1; }
 total=0
 while IFS=$'\t' read -r id text; do

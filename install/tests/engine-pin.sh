@@ -58,7 +58,7 @@ git -C "$clean" remote set-url origin https://github.com/alta-system-os/alta.git
 : > "$clean/untracked"
 reject dirty "$clean" "$pin" "" "Existing Engine must be clean"
 absent="$T/unavailable/engine"
-reject unavailable "$absent" 1111111111111111111111111111111111111111 "" "Cannot check out Engine"
+reject unavailable "$absent" 1111111111111111111111111111111111111111 "" "Cannot download Alta System OS"
 [ ! -e "$absent" ] || fail "failed fetch left a checkout"
 [ -z "$(find "${absent%/*}" -name '.engine-pinned.*' -print)" ] || fail "failed fetch left a staged checkout"
 printf 'PASS failed fetch leaves no install or scratch checkout\n'
