@@ -78,7 +78,6 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t01 | Hello. I'm your Daemon, the light at the centre. I don't have a name yet. |
 | t02 | First, what would you like to call me? |
 | t03 | From now on, I'm the one you talk to. The four around me work with me, and you'll meet them in a minute. |
-| t04 | Everything you tell me here stays on this Mac, and you can change any of it later. |
 | t05 | Which mind should I think with? |
 | t06 | Then I'll think right here. Your memory and your questions never leave. |
 | t07 | Then I'll think with Claude. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time. |
