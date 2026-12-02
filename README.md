@@ -1,7 +1,16 @@
 # Alta System OS
 
 Your AI, alive on your Mac. A Daemon that remembers everything you give it, and four core agents around it that
-build, run, review and protect your system. Local-first: your data and your repos stay on your machine.
+build, run, review and protect your system.
+
+Local-first: your memory, your files, your repos and your secrets always stay on your Mac. How private the thinking is
+depends on the model you pick:
+
+- **Fully local** with a local model (Ollama): nothing leaves your Mac, not even your prompts.
+- **Hybrid** with Claude or GPT (Codex): your data stays on your Mac, but the words the Daemon thinks with in each
+  conversation are sent to Anthropic or OpenAI to get an answer.
+
+You can switch at any time ([Choose your model](#choose-your-model)).
 
 ```sh
 curl -fsSL https://os.altasystem.ai/install | bash
