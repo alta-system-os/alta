@@ -38,7 +38,8 @@ askFallback = "deny"                   # approvals floor (agents/EXEC-APPROVALS-
 allow = ["{{engine}}/agents/operator/operator-act", "~/.local/bin/operator-act"]
 
 [wake]
-automations = ["Operator · pulse anomaly"]   # every 5 min, trigger on status.json (operator-act anomalies --json)
+automations = ["Operator · pulse anomaly",   # every 5 min, trigger on status.json (operator-act anomalies --json)
+               "Operator · disk cleanup"]  # hourly trigger, acts once a night (operator-act disk-clean --nightly --json)
 dedupe_hours = 6                        # same anomaly at most once per 6 h
 max_attempts_24h = 3                    # then stop repairing and escalate
 

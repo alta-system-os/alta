@@ -14,6 +14,18 @@ Read-only
   check                          read-only module check: status.json fresh (the controller check of RESERVE),
                                  lifecycle.json parses, bounds sane, state dir creatable
   selftest                       offline unit tests (temp dirs only)
+  veto-delete [--json] [--approved] <path>...
+                                 the delete safeguard (Water limits Fire): one verdict per path, ok, ask or refuse,
+                                 with the reason. ask = work that exists only here (a git repo with uncommitted
+                                 changes, untracked files, commits on no remote, or no remote): never deleted without
+                                 the owner's explicit yes; --approved (the owner said yes) turns ask into ok. The Operator's disk cleanup (operator-act disk-clean / disk-approve) asks
+                                 before every deletion and deletes nothing without a verdict. Refused: user data
+                                 (Documents, Desktop, Downloads, Pictures, Movies, Music, iCloud, Application Support,
+                                 Mail, Messages, Photos), secrets (.ssh, .gnupg, Keychains), Tailscale, backups, Alta
+                                 state (.openclaw, .config, gbrain, lifecycle), model stores (.ollama), the Trash,
+                                 anything outside the home, /private/tmp and the user temp dir, symlinked parents,
+                                 mount points, a file of a git work tree that git does not ignore, a main git repo
+                                 in the home (only linked worktrees). Read-only: git status/branch/log/check-ignore
 
 Proposals (written to stdout and to <state>/guardian/proposals/; nothing is scheduled, moved or started)
   plan-night [--json]            proposal for tonight's queue: free night slots, RAM headroom, ordered eligible
@@ -40,8 +52,9 @@ last status line, so a persistent warning is logged once and its clearing once a
 the old and the new value; the Reviewer (core) reads the ledger and the budget changes in its daily review.
 
 Write paths (enforced by guarded_write): the ledger, the proposals dir, and the lifecycle config file. Nothing else:
-no pulse.py, no LaunchAgent, no brake marker, no automation, no Workboard write. The only subprocess is
-`openclaw workboard list --json` (read-only), refused otherwise by run_ro.
+no pulse.py, no LaunchAgent, no brake marker, no automation, no Workboard write. The only subprocesses are
+`openclaw workboard list --json` (read-only, refused otherwise by run_ro) and the read-only git shapes of git_ro
+(veto-delete). guardian-act never deletes: the Operator deletes, after its verdict.
 
 Markers: OK, WARN, PROPOSED, DONE, RAISED, SKIP, REFUSE, FAIL. Exit: 0 ok/done/raised/skip/warn, 1 failure (incl.
 unset key), 2 refused or usage.
@@ -83,7 +96,7 @@ CARD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{3,63}$")
 REASON_RE = re.compile(r"[^A-Za-z0-9 .,:()/_+-]")
 PRIO = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
 READONLY_CMDS = (("openclaw", "workboard", "list", "--json"),)
-VERBS = {"status", "restore-report", "check", "selftest", "plan-night", "defer", "set-budget"}
+VERBS = {"status", "restore-report", "check", "selftest", "plan-night", "defer", "set-budget", "veto-delete"}
 
 
 # ---------- helpers ----------
@@ -157,16 +170,21 @@ def last_status_warnings(tail_bytes=65536):
     return []
 
 
-def run_ro(cmd, timeout=15):
-    if tuple(cmd) not in READONLY_CMDS:
-        raise PermissionError("command refused: " + " ".join(cmd))
+def _exec(argv, timeout, env):
+    """The one subprocess call site. Callers: run_ro (fixed commands) and git_ro (fixed read-only git shapes)."""
     try:
-        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, env=ENV)
+        r = subprocess.run(list(argv), capture_output=True, text=True, timeout=timeout, env=env)
         return r.returncode, r.stdout
     except FileNotFoundError:
         return 127, ""
     except subprocess.TimeoutExpired:
         return 124, ""
+
+
+def run_ro(cmd, timeout=15):
+    if tuple(cmd) not in READONLY_CMDS:
+        raise PermissionError("command refused: " + " ".join(cmd))
+    return _exec(cmd, timeout, ENV)
 
 
 def load_json(path):
@@ -586,10 +604,176 @@ def cmd_check(args, as_json):
         None, as_json)
     return 1 if fails else 0
 
+# ---------- delete safeguard (veto-delete) ----------
+# Fixed in code, never config: the agent that deletes (Operator) must not be able to widen what may be deleted.
+TMP_ROOT = "/private/tmp"
+PROTECTED_HOME = ["Documents", "Desktop", "Downloads", "Pictures", "Movies", "Music", "Public", "Applications",
+                  "Library/Mobile Documents", "Library/CloudStorage", "Library/Application Support",
+                  "Library/Containers", "Library/Group Containers", "Library/Mail", "Library/Messages",
+                  "Library/Keychains", "Library/Photos", "Library/Preferences", "Library/Accounts",
+                  "Library/Calendars", "Library/Safari", "Library/LaunchAgents", ".Trash", ".ssh", ".gnupg", ".config",
+                  ".openclaw", ".gbrain", ".ollama", ".local/share/lifecycle", ".local/share/backup", ".local/bin",
+                  ".docker", ".kube", ".aws"]
+PROTECTED_EXCEPT = [".openclaw/logs"]          # old log files in there may go, never the folder itself
+PROTECTED_WORDS = ("tailscale", "backup", "restic", "keychain", "1password")
+GIT_ENV_EXTRA = {"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+
+
+def user_tmp():
+    try:
+        d = os.confstr("CS_DARWIN_USER_TEMP_DIR")
+    except (ValueError, OSError, AttributeError):
+        d = None
+    return os.path.realpath(d).rstrip("/") if d else None
+
+
+def delete_roots():
+    return [r for r in (os.path.realpath(HOME), os.path.realpath(TMP_ROOT), user_tmp()) if r]
+
+
+def git_ro(repo, shape, path=None, timeout=20):
+    """The only git calls: fixed read-only shapes. -> (exit, stdout)."""
+    shapes = {"status": ["status", "--porcelain", "--untracked-files=all"],
+              "on-remote": ["branch", "-r", "--contains", "HEAD"],
+              "remotes": ["remote"],
+              "unpushed": ["log", "--branches", "--not", "--remotes", "--oneline", "-1"],
+              "ignored": ["check-ignore", "-q", "--"]}
+    return _exec(["git", "-C", repo] + shapes[shape] + ([path] if shape == "ignored" else []), timeout,
+                 dict(ENV, **GIT_ENV_EXTRA))
+
+
+def repo_backed_up(repo):
+    """None when the repo at `repo` (a dir holding .git) has nothing that exists only here; else the reason."""
+    code, out = git_ro(repo, "status")
+    if code != 0:
+        return "git status unreadable"
+    if out.strip():
+        return "uncommitted or untracked changes"
+    code, out = git_ro(repo, "remotes")
+    if code != 0 or not out.strip():
+        return "no remote (not backed up)"
+    if os.path.isfile(os.path.join(repo, ".git")):          # linked worktree: only its own HEAD lives here
+        code, out = git_ro(repo, "on-remote")
+        if code != 0 or not out.strip():
+            return "HEAD on no remote branch (unpushed)"
+        return None
+    code, out = git_ro(repo, "unpushed")                     # a standalone clone: every local branch
+    if code != 0 or out.strip():
+        return "commits on no remote (unpushed)"
+    return None
+
+
+def nested_repos(path, depth=4):
+    """Git repos inside `path`, itself included (bounded walk, node_modules skipped): dirs holding a .git entry."""
+    found = []
+    base = path.rstrip("/").count("/")
+    for d, dirs, files in os.walk(path):
+        if ".git" in dirs or ".git" in files:
+            found.append(d)
+        dirs[:] = [] if d.count("/") - base >= depth else [x for x in dirs if x not in (".git", "node_modules")]
+    return found
+
+
+def enclosing_repo(path, stop):
+    d = os.path.dirname(path)
+    while d.startswith(stop + "/"):
+        if os.path.exists(os.path.join(d, ".git")):
+            return d
+        d = os.path.dirname(d)
+    return None
+
+
+def veto(path):
+    """(verdict, reason) for deleting `path` (a file, a dir tree or a linked git worktree). verdict: "ok", "ask" (only
+    with the owner's explicit yes: work that is not backed up) or "refuse" (never, whatever the owner says here)."""
+    if not isinstance(path, str) or not path.startswith("/") or os.path.normpath(path) != path \
+            or "\n" in path or "\x00" in path:
+        return "refuse", "not an absolute normalized path"
+    try:
+        os.lstat(path)
+    except OSError:
+        return "refuse", "missing"
+    parent = os.path.dirname(path)
+    if os.path.realpath(parent) != parent:
+        return "refuse", "symlinked parent"
+    root = next((r for r in delete_roots() if path.startswith(r + "/")), None)
+    if not root:
+        return "refuse", "outside the home, /private/tmp and the user temp dir"
+    if any(w in path.lower() for w in PROTECTED_WORDS):
+        return "refuse", "protected name (tailscale, backup, keychain)"
+    hroot = os.path.realpath(HOME)
+    if root == hroot:
+        rel = path[len(hroot) + 1:]
+        if "/" not in rel:
+            return "refuse", "top-level home entry"
+        under_exc = any(rel.startswith(e + "/") for e in PROTECTED_EXCEPT)
+        for pr in PROTECTED_HOME:
+            if rel == pr or (pr + "/").startswith(rel + "/"):      # the protected dir itself, or one of its parents
+                return "refuse", f"protected ({pr})"
+            if rel.startswith(pr + "/") and not under_exc:
+                return "refuse", f"protected ({pr})"
+        if rel.startswith("Library/Caches/com.apple."):
+            return "refuse", "system cache (com.apple.*)"
+    if os.path.isdir(path) and not os.path.islink(path):
+        if os.path.ismount(path):
+            return "refuse", "mount point"
+        in_home = root == hroot
+        if in_home and os.path.isdir(os.path.join(path, ".git")):
+            return "refuse", "a main git repository (only linked worktrees can go)"
+        pending = None
+        for repo in nested_repos(path):
+            if in_home and repo != path and os.path.isdir(os.path.join(repo, ".git")):
+                return "refuse", "holds a main git repository"
+            why = repo_backed_up(repo)
+            if why:
+                pending = pending or (("git " if repo == path else "nested git repo: ") + why)
+        if pending:
+            return "ask", pending
+    if not os.path.lexists(os.path.join(path, ".git")):
+        repo = enclosing_repo(path, root)
+        if repo:
+            code, _ = git_ro(repo, "ignored", path)
+            if code != 0:
+                return "refuse", "inside a git work tree and not ignored by git"
+    return "ok", "ok"
+
+
+def cmd_veto_delete(args, as_json):
+    approved = "--approved" in args
+    paths = [a for a in args if a not in ("--", "--approved")]
+    if not paths:
+        say("REFUSE", "usage: veto-delete [--json] [--approved] <path>...", None, as_json)
+        return 2
+    rows = []
+    for i, p in enumerate(paths):
+        if i >= 500:
+            v, why = "refuse", "more than 500 paths in one call"
+        else:
+            try:
+                v, why = veto(p)
+            except Exception as e:                       # any doubt is a refusal
+                v, why = "refuse", "error " + e.__class__.__name__
+        if v == "ask" and approved:
+            v = "ok"
+        rows.append({"path": p, "verdict": v, "reason": why})
+    reasons = {}
+    for r in rows:
+        if r["verdict"] != "ok":
+            reasons[r["reason"]] = reasons.get(r["reason"], 0) + 1
+    marker = "WARN" if reasons else "OK"
+    ledger("veto-delete", marker, asked=len(rows), approved=approved, refused=sum(reasons.values()), reasons=reasons)
+    if as_json:
+        print(json.dumps({"marker": marker, "verdicts": rows}, ensure_ascii=False))
+    else:
+        for r in rows:
+            print(("OK " + r["path"]) if r["verdict"] == "ok" else f"{r['verdict'].upper()} {r['path']} ({r['reason']})")
+    return 0
+
+
 
 # ---------- selftest ----------
 def selftest():
-    global LIFE, CONFIG_PATH, BACKUP_STATE
+    global LIFE, CONFIG_PATH, BACKUP_STATE, HOME, TMP_ROOT
     import io, contextlib
     n = [0, 0]
 
@@ -855,6 +1039,88 @@ def selftest():
         rc, out = call(cmd_check, [], False)
         expect("check FAIL on stale status", (rc, out.split()[0]), (1, "FAIL"))
         expect("every ledger line is JSON with verb+marker", all("verb" in x and "marker" in x for x in lines()), True)
+        # veto-delete: the delete safeguard (temp home, temp /tmp, real git)
+        saved_h = (HOME, TMP_ROOT)
+        rt = os.path.realpath(td)
+        HOME, TMP_ROOT = os.path.join(rt, "home"), os.path.join(rt, "tmp")
+
+        def mk(rel, data="x"):
+            q = os.path.join(rt, rel)
+            os.makedirs(os.path.dirname(q), exist_ok=True)
+            open(q, "w").write(data)
+            return q
+
+        def g(*a, cwd=None):
+            return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "init.defaultBranch=main"]
+                                  + list(a), cwd=cwd, capture_output=True, text=True).returncode
+        hp = lambda rel: os.path.join(HOME, rel)
+        for rel in ("home/Documents/a.txt", "home/Library/Caches/foo/x", "home/Library/Caches/com.apple.x/y",
+                    "home/.openclaw/logs/old.log", "home/.openclaw/openclaw.json", "home/.ssh/id", "home/top.txt",
+                    "home/.cache/Tailscale-x/a", "home/Library/Application Support/App/db", "tmp/scratch/a"):
+            mk(rel)
+        V = lambda q: veto(q)[0]
+        expect("veto user data", V(hp("Documents/a.txt")), "refuse")
+        expect("veto app support", V(hp("Library/Application Support/App")), "refuse")
+        expect("veto cache ok", V(hp("Library/Caches/foo")), "ok")
+        expect("veto system cache", V(hp("Library/Caches/com.apple.x")), "refuse")
+        expect("veto old log ok", V(hp(".openclaw/logs/old.log")), "ok")
+        expect("veto logs folder itself", V(hp(".openclaw/logs")), "refuse")
+        expect("veto alta state", V(hp(".openclaw/openclaw.json")), "refuse")
+        expect("veto secrets", V(hp(".ssh/id")), "refuse")
+        expect("veto parent of protected", V(hp("Library/Caches/..")), "refuse")
+        expect("veto top-level", V(hp("top.txt")), "refuse")
+        expect("veto tailscale word", V(hp(".cache/Tailscale-x")), "refuse")
+        expect("veto outside roots", V("/etc/hosts"), "refuse")
+        expect("veto relative", V("tmp/scratch"), "refuse")
+        expect("veto missing", V(os.path.join(TMP_ROOT, "nope")), "refuse")
+        expect("veto tmp ok", V(os.path.join(TMP_ROOT, "scratch")), "ok")
+        os.symlink(hp("Documents"), os.path.join(TMP_ROOT, "docs"))
+        expect("veto symlinked parent", V(os.path.join(TMP_ROOT, "docs", "a.txt")), "refuse")
+        expect("veto symlink itself ok (unlinked, not followed)", V(os.path.join(TMP_ROOT, "docs")), "ok")
+        if g("--version") == 0:
+            bare = os.path.join(rt, "remote.git")
+            g("init", "-q", "--bare", bare)
+            work = os.path.join(TMP_ROOT, "clone")
+            g("clone", "-q", bare, work)
+            mk("tmp/clone/f.txt")
+            mk("tmp/clone/.gitignore", "build/\n")
+            g("add", "-A", cwd=work)
+            g("commit", "-qm", "c", cwd=work)
+            g("push", "-q", "origin", "HEAD:main", cwd=work)
+            expect("veto clean pushed clone in tmp", V(work), "ok")
+            mk("tmp/clone/new.txt")
+            expect("veto dirty clone: ask", veto(work), ("ask", "git uncommitted or untracked changes"))
+            os.remove(os.path.join(work, "new.txt"))
+            mk("tmp/clone/f.txt", "changed")
+            g("commit", "-qam", "local", cwd=work)
+            expect("veto unpushed clone: ask", V(work), "ask")
+            lone = os.path.join(TMP_ROOT, "fixture", "repo")
+            os.makedirs(lone)
+            g("init", "-q", lone)
+            expect("veto nested repo without remote: ask", veto(os.path.dirname(lone)),
+                   ("ask", "nested git repo: no remote (not backed up)"))
+            rc, out = call(cmd_veto_delete, ["--approved", "--", os.path.dirname(lone)], True)
+            expect("approved turns ask into ok", json.loads(out)["verdicts"][0]["verdict"], "ok")
+            rc, out = call(cmd_veto_delete, [hp("Documents/a.txt")], True)
+            expect("approved never turns refuse into ok", json.loads(out)["verdicts"][0]["verdict"], "refuse")
+            mk("tmp/clone/build/out.bin")
+            expect("veto ignored build output ok", V(os.path.join(work, "build")), "ok")
+            expect("veto tracked file refused", V(os.path.join(work, "f.txt")), "refuse")
+            hrepo = hp("code/proj")
+            g("clone", "-q", bare, hrepo)
+            expect("veto main repo in home refused", V(hrepo), "refuse")
+            expect("veto folder holding a main repo in home refused", V(hp("code")), "refuse")
+            wt = hp("wt/feature")
+            g("worktree", "add", "-q", "-b", "feat", wt, "origin/main", cwd=hrepo)
+            expect("veto linked worktree on a remote ok", V(wt), "ok")
+            mk("home/wt/feature/n.txt")
+            g("add", "-A", cwd=wt)
+            g("commit", "-qm", "wip", cwd=wt)
+            expect("veto linked worktree unpushed: ask", veto(wt), ("ask", "git HEAD on no remote branch (unpushed)"))
+        rc, out = call(cmd_veto_delete, [], True)
+        expect("veto usage", rc, 2)
+        expect("veto ledgered", lines()[-1]["verb"], "veto-delete")
+        HOME, TMP_ROOT = saved_h
     LIFE, CONFIG_PATH, BACKUP_STATE = saved
     print(f"{'OK' if not n[1] else 'FAIL'} selftest: {n[0] - n[1]}/{n[0]} passed")
     return 1 if n[1] else 0
@@ -877,7 +1143,7 @@ def main(argv):
     if verb == "selftest":
         return selftest()
     fn = {"status": cmd_status, "restore-report": cmd_restore_report, "check": cmd_check, "plan-night": cmd_plan_night,
-          "defer": cmd_defer, "set-budget": cmd_set_budget}[verb]
+          "defer": cmd_defer, "set-budget": cmd_set_budget, "veto-delete": cmd_veto_delete}[verb]
     try:
         return fn(rest, as_json)
     except PermissionError as e:

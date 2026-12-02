@@ -17,6 +17,7 @@ Read-only
   attempts [--json]                 repair attempts in the last 24 h per (action, target)
   check                             read-only module check (config parses, state dir, dependencies resolve)
   selftest                          offline unit tests
+  disk-proposal [--json]            the open disk cleanup proposal (items A1..An, sizes, state)
 
 Acting (each takes --dry-run; each is logged; the 4th attempt on the same action+target within 24 h is refused: ESCALATE)
   launchagent-kickstart <label>     `launchctl kickstart gui/<uid>/<label>`: only an installed AND loaded <prefix>* agent;
@@ -33,6 +34,15 @@ Acting (each takes --dry-run; each is logged; the 4th attempt on the same action
   audit-missed <daily|weekly|monthly> [--date YYYY-MM-DD]
                                     re-queue a missed AUDIT review as one Workboard card for the reviewer agent,
                                     idempotent per review and date; refuses when the review is not missed
+  disk-clean [--nightly] [--json]   delete the SAFE class (temp files, package caches, Xcode build products, git-ignored
+                                    .preview test output, logs > 30 d), each path once quiet long enough and passed by
+                                    the Guardian veto (guardian-act veto-delete); then write the ASK class (stale clean
+                                    and pushed worktrees, node_modules, big app caches, old user temp, unused ~/.cache
+                                    stores) as ONE proposal for the owner. --nightly: only inside the disk.window and
+                                    once a day (SKIP otherwise). Never: user data, Tailscale, secrets, Alta state
+  disk-approve <proposal-id> <A1 ...|all>
+                                    delete owner-approved items of the open proposal only (re-measured, re-vetted);
+                                    run it only on the owner's own yes in the Operator topic
 
 Markers: OK, DRY, DONE, SKIP, REFUSE, ESCALATE, FAIL. Exit: 0 done/ok/skip, 1 failure, 2 refused or usage, 3 escalate.
 
@@ -42,7 +52,7 @@ third-party keywords, Alta Protocol run dir). State: $ALTA_LIFECYCLE_DIR or ~/.l
 written by pulse.py; this script writes only operator/actions.jsonl and holds/builds.json there).
 Card text never carries raw error strings (they can hold account names): only the reason class.
 """
-import json, os, re, signal, subprocess, sys, time
+import glob, json, os, pwd, re, shutil, signal, stat, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
 LIFE = os.environ.get("ALTA_LIFECYCLE_DIR") or os.path.join(HOME, ".local/share/lifecycle")
@@ -76,14 +86,15 @@ LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 JOB_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{3,63}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 REASON_RE = re.compile(r"[^A-Za-z0-9 .,:;()/_-]")
-ACTING = {"launchagent-kickstart", "hold-builds", "release-builds", "brake", "requeue-card", "audit-missed"}
+ACTING = {"launchagent-kickstart", "hold-builds", "release-builds", "brake", "requeue-card", "audit-missed",
+          "disk-clean", "disk-approve"}
 KINDS = {  # pulse anomaly prefix -> (runbook kind, runbook file)
     "ram-low": ("ram_low", "ram-pressure"), "heavy-overlap": ("heavy_overlap", "ram-pressure"),
     "launchagent": ("launchagent_down", "launchagent-down"), "gateway-down": ("gateway_unhealthy", "gateway-or-tailnet"),
     "tailnet": ("tailnet_down", "gateway-or-tailnet"), "automation-failing": ("automation_failed", "automation-failed"),
     "automation-overdue": ("automation_failed", "automation-failed"), "check-fail": ("check_fail", "module-check-fail"),
     "audit-missed": ("audit_missed", "audit-run-missed"), "dispatcher-stale": ("dispatcher_stale", None),
-    "disk-low": ("disk_low", None), "idle-unreadable": ("probe_failed", None),
+    "disk-low": ("disk_low", "disk-low"), "idle-unreadable": ("probe_failed", None),
     "automations-unreadable": ("probe_failed", None), "operator-run-missing": ("operator_run_missing", None),
     "operator-over-budget": ("operator_over_budget", None),
 }
@@ -743,6 +754,463 @@ def act_audit_missed(args, c, dry, jobs=None, cards=None, now_s=None):
     return code
 
 
+# ---------- disk cleanup (nightly automation "Operator · disk cleanup", runbook disk-low) ----------
+# Three classes, fixed here (config may add caches, never remove a guard):
+#   safe   regenerable by construction: temp files, package-manager download caches, Xcode build products,
+#          git-ignored test output (.preview), old log files. `disk-clean` deletes them once quiet long enough.
+#   ask    probably regenerable but costly or the owner's call: stale worktrees, node_modules, big app caches, old
+#          user-temp entries, big unused ~/.cache stores. `disk-clean` writes them as ONE proposal (A1..An); only
+#          `disk-approve <id> <items>` deletes them, run after the owner's yes in the Operator's Telegram topic.
+#   never  everything else (user data, Tailscale, secrets, Alta state, backups, Ollama models): never listed.
+# Every path of both classes passes the Guardian veto (`guardian-act veto-delete`) right before deletion, and the ask
+# list is pre-vetoed too, so the owner is never asked about something the Guardian would refuse. No verdict (missing
+# guardian-act, error, timeout) = nothing deleted (fail closed). Quiet = nothing inside modified within the window.
+UHOME = pwd.getpwuid(os.getuid()).pw_dir
+GUARDIAN_ACT = os.path.join(REPO, "agents", "guardian", "guardian-act")
+TMP_ROOT = "/private/tmp"
+DISK_DEFAULTS = {
+    "window": "03:00-05:00",           # nightly run (after the 01:00-03:00 backup window)
+    "ask_min_mb": 200,                 # smaller ask items are not worth a question
+    "max_ask_items": 10,
+    "proposal_max_age_h": 72,
+    "extra_caches": [],                # owner-added cache dirs (safe class, still Guardian-vetoed)
+    "repo_roots": ["~/alta_system", "~/.local/share/worktrees"],
+}
+SAFE_CACHES = ["Library/Caches/Homebrew", "Library/Caches/pip", "Library/Caches/pnpm", "Library/Caches/bun",
+               "Library/Caches/node-gyp", "Library/Caches/Yarn", "Library/Caches/go-build", ".cache/pip", ".cache/uv",
+               ".npm/_cacache", ".bun/install/cache", "Library/Developer/CoreSimulator/Caches"]
+TMP_SKIP_RE = re.compile(r"^(com\.apple|tmux-|launch-|ssh-|\.x11|\.ice|powerlog|claude-\d+$)|tailscale|\.sock$|\.lock$",
+                         re.I)
+LOG_RE = re.compile(r"\.(log|log\.\d+|log\.gz|gz|old|out|err)$", re.I)
+ITEM_RE = re.compile(r"^A\d{1,3}$")
+PROP_RE = re.compile(r"^D\d{8}-\d{4}$")
+H = 3600
+
+
+def disk_cfg(c):
+    return merge(DISK_DEFAULTS, c.get("disk") or {})
+
+
+def human(n):
+    for u in ("B", "KB", "MB", "GB"):
+        if n < 1024 or u == "GB":
+            return f"{n:.0f} {u}" if u in ("B", "KB") else f"{n:.1f} {u}"
+        n /= 1024.0
+
+
+def tilde(p):
+    return "~" + p[len(UHOME):] if p.startswith(UHOME + "/") else p
+
+
+def user_tmp():
+    try:
+        d = os.confstr("CS_DARWIN_USER_TEMP_DIR")
+    except (ValueError, OSError, AttributeError):
+        d = None
+    return os.path.realpath(d).rstrip("/") if d else None
+
+
+def measure(path, quiet_s, now_s):
+    """(bytes, quiet) of a file or tree, symlinks not followed. A modification inside the quiet window stops the walk
+    early with (None, False)."""
+    cutoff = now_s - quiet_s if quiet_s else None
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None, False
+    if cutoff and st.st_mtime > cutoff:
+        return None, False
+    if not stat.S_ISDIR(st.st_mode):
+        return st.st_blocks * 512 if hasattr(st, "st_blocks") else st.st_size, True
+    total = 0
+    for d, dirs, files in os.walk(path):
+        for name in dirs + files:
+            try:
+                s = os.lstat(os.path.join(d, name))
+            except OSError:
+                continue
+            if cutoff and s.st_mtime > cutoff:
+                return None, False
+            if not stat.S_ISDIR(s.st_mode):
+                total += s.st_blocks * 512 if hasattr(s, "st_blocks") else s.st_size
+    return total, True
+
+
+def children(d):
+    try:
+        return sorted(os.path.join(d, x) for x in os.listdir(d))
+    except OSError:
+        return []
+
+
+def repo_walk(roots, depth=6):
+    """(.preview dirs, node_modules dirs) under the repo roots: bounded walk, never descending into either."""
+    previews, mods = [], []
+    for r in roots:
+        r = os.path.realpath(xp(r))
+        base = r.count("/")
+        for d, dirs, _ in os.walk(r):
+            keep = []
+            for x in dirs:
+                if x == ".preview":
+                    previews.append(os.path.join(d, x))
+                elif x == "node_modules":
+                    mods.append(os.path.join(d, x))
+                elif x != ".git" and d.count("/") - base < depth:
+                    keep.append(x)
+            dirs[:] = keep
+    return previews, mods
+
+
+def candidates(c, now_s, uid=None):
+    """[{path, cls, kind, why, quiet_s, min_bytes}] before measuring. Order: safe first."""
+    dc = disk_cfg(c)
+    uid = os.getuid() if uid is None else uid
+    out = []
+
+    def add(path, cls, kind, why, quiet_h, min_mb=0):
+        out.append({"path": path, "cls": cls, "kind": kind, "why": why, "quiet_s": int(quiet_h * H),
+                    "min_bytes": int(min_mb * 1024 * 1024)})
+
+    ctmp = os.path.join(TMP_ROOT, f"claude-{uid}")
+    for proj in children(ctmp):
+        for p in (children(proj) if os.path.isdir(proj) and not os.path.islink(proj) else [proj]):
+            add(p, "safe", "tmp", "Claude Code temp output", 48)
+    for p in children(TMP_ROOT):
+        try:
+            st = os.lstat(p)
+        except OSError:
+            continue
+        if st.st_uid != uid or TMP_SKIP_RE.search(os.path.basename(p)) or stat.S_ISSOCK(st.st_mode) \
+                or stat.S_ISFIFO(st.st_mode):
+            continue
+        add(p, "safe", "tmp", "temp file (/tmp is emptied at reboot anyway)", 72)
+    for rel in SAFE_CACHES:
+        add(os.path.join(UHOME, rel), "safe", "cache", "package download cache, rebuilt on demand", 6)
+    for p in sorted(set(glob.glob(os.path.join(UHOME, "Library/Caches/*.ShipIt")))):
+        add(p, "safe", "cache", "app updater download, fetched again on the next update", 24)
+    for e in dc["extra_caches"]:
+        add(os.path.realpath(xp(str(e))), "safe", "cache", "owner-listed cache", 6)
+    for p in children(os.path.join(UHOME, "Library/Developer/Xcode/DerivedData")):
+        add(p, "safe", "build", "Xcode build products, rebuilt by the next build", 7 * 24)
+    previews, mods = repo_walk(dc["repo_roots"])
+    for p in previews:
+        add(p, "safe", "build", "test screenshots (.preview, git-ignored)", 7 * 24)
+    for root in (os.path.join(UHOME, "Library/Logs"), os.path.join(UHOME, ".openclaw/logs")):
+        for d, _, files in os.walk(root):
+            for f in files:
+                if LOG_RE.search(f):
+                    add(os.path.join(d, f), "safe", "logs", "log file older than 30 days", 30 * 24)
+    # ask
+    for p in children(os.path.realpath(xp("~/.local/share/worktrees"))):
+        if os.path.isfile(os.path.join(p, ".git")):
+            add(p, "ask", "worktree", "git worktree untouched for 14 days, clean and pushed", 14 * 24, dc["ask_min_mb"])
+    for p in mods:
+        add(p, "ask", "node_modules", "node_modules untouched for 14 days (npm install brings it back)", 14 * 24,
+            dc["ask_min_mb"])
+    safe_names = {os.path.basename(x) for x in SAFE_CACHES if x.startswith("Library/Caches/")}
+    for p in children(os.path.join(UHOME, "Library/Caches")):
+        b = os.path.basename(p)
+        if b in safe_names or b.startswith("com.apple.") or b.endswith(".ShipIt") or not os.path.isdir(p):
+            continue
+        add(p, "ask", "app-cache", f"app cache of {b} (rebuilt; the app may be slower at first)", 0, 1024)
+    for p in children(os.path.join(UHOME, ".cache")):
+        if os.path.join(".cache", os.path.basename(p)) not in SAFE_CACHES:
+            add(p, "ask", "store", f"~/.cache/{os.path.basename(p)} unused for 30 days (downloaded again if needed)",
+                30 * 24, 500)
+    ut = user_tmp()
+    for p in children(ut) if ut else []:
+        add(p, "ask", "user-tmp", "user temp entry untouched for 7 days", 7 * 24, 100)
+    seen, uniq = set(), []
+    for x in out:
+        if x["path"] not in seen and os.path.lexists(x["path"]):
+            seen.add(x["path"])
+            uniq.append(x)
+    return uniq
+
+
+def measured(cands, now_s):
+    out = []
+    for x in cands:
+        size, quiet = measure(x["path"], x["quiet_s"], now_s)
+        if quiet and size is not None and size >= x["min_bytes"]:
+            out.append(dict(x, bytes=size))
+    return out
+
+
+def guardian_verdicts(paths, approved=False):
+    """{path: (verdict, reason)} from guardian-act veto-delete (verdict ok / ask / refuse), or None: no verdict =
+    delete nothing. approved=True only for items the owner said yes to (ask then comes back ok)."""
+    res = {}
+    for i in range(0, len(paths), 200):
+        chunk = paths[i:i + 200]
+        code, out, _ = run([GUARDIAN_ACT, "veto-delete", "--json"] + (["--approved"] if approved else []) + ["--"]
+                           + chunk, 600)
+        d = js(out)
+        if code != 0 or not d or not isinstance(d.get("verdicts"), list):
+            return None
+        for r in d["verdicts"]:
+            v = r.get("verdict")
+            res[r.get("path")] = (v if v in ("ok", "ask") else "refuse", r.get("reason") or "")
+    return res if all(p in res for p in paths) else None
+
+
+def remove(path):
+    """Delete one vetted path. A linked worktree goes through `git worktree remove` (refuses a dirty one)."""
+    st = os.lstat(path)
+    if stat.S_ISDIR(st.st_mode) and os.path.isfile(os.path.join(path, ".git")):
+        code, _, err = run(["git", "-C", path, "worktree", "remove", path], 120)
+        if code != 0:
+            raise OSError("git worktree remove: " + clean_reason(err, 60))
+        return
+    if stat.S_ISDIR(st.st_mode):
+        shutil.rmtree(path)
+    else:
+        os.unlink(path)
+
+
+def free_bytes():
+    return shutil.disk_usage(UHOME).free
+
+
+def disk_dir():
+    return os.path.join(gdir(), "disk")
+
+
+def proposal_path():
+    return os.path.join(disk_dir(), "proposal.json")
+
+
+def load_proposal(dc, now_s):
+    try:
+        p = json.load(open(proposal_path()))
+    except (OSError, ValueError):
+        return None
+    if now_s - p.get("created_s", 0) > dc["proposal_max_age_h"] * H:
+        return None
+    return p
+
+
+def save_proposal(p):
+    os.makedirs(disk_dir(), exist_ok=True)
+    tmp = proposal_path() + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(p, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, proposal_path())
+
+
+def in_window(spec, now_s):
+    a, b = spec.split("-")
+    t = time.localtime(now_s)
+    m = t.tm_hour * 60 + t.tm_min
+    am, bm = (int(x[:2]) * 60 + int(x[3:]) for x in (a, b))
+    return am <= m < bm if am <= bm else (m >= am or m < bm)
+
+
+def ran_today(now_s):
+    day = time.strftime("%Y-%m-%d", time.localtime(now_s))
+    try:
+        for line in open(ledger_path()):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("action") == "disk-clean" and r.get("target") == "nightly" and r.get("result") == "done" \
+                    and time.strftime("%Y-%m-%d", time.localtime(r.get("ts_s", 0))) == day:
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def delete_vetted(items, verdicts, dry):
+    done, refused, failed, freed = [], [], [], 0
+    for x in items:
+        v, why = verdicts.get(x["path"], ("refuse", "no verdict"))
+        if v != "ok":
+            refused.append(dict(x, reason=why))
+            continue
+        if dry:
+            done.append(x)
+            freed += x["bytes"]
+            continue
+        try:
+            remove(x["path"])
+            done.append(x)
+            freed += x["bytes"]
+        except OSError as e:
+            failed.append(dict(x, reason=clean_reason(str(e), 60)))
+    return done, refused, failed, freed
+
+
+def act_disk_clean(args, c, dry, now_s=None, cands=None):
+    as_json = "--json" in args
+    nightly = "--nightly" in args
+    now_s = now_s or time.time()
+    dc = disk_cfg(c)
+    target = "nightly" if nightly else "manual"
+    if nightly and not dry:
+        if not in_window(dc["window"], now_s):
+            say("SKIP", f"outside the nightly window {dc['window']}", {"skip": "window"}, as_json)
+            return 0
+        if ran_today(now_s):
+            say("SKIP", "nightly cleanup already done today", {"skip": "done"}, as_json)
+            return 0
+    esc = gate(c, "disk-clean", target, now_s)
+    if esc:
+        say("ESCALATE", esc, None, as_json)
+        return 3
+    before = free_bytes()
+    items = measured(cands if cands is not None else candidates(c, now_s), now_s)
+    safe = [x for x in items if x["cls"] == "safe"]
+    ask = sorted([x for x in items if x["cls"] == "ask"], key=lambda x: -x["bytes"])
+    verdicts = guardian_verdicts([x["path"] for x in safe + ask]) if items else {}
+    if verdicts is None:
+        log_action("disk-clean", target, "fail", dry, {"reason": "no guardian verdict"}, now_s)
+        say("FAIL", "no Guardian verdict (guardian-act veto-delete): nothing deleted", None, as_json)
+        return 1
+    # a safe item the Guardian marks "ask" (a temp folder holding a git repo whose work is not pushed) becomes a
+    # question, not a delete; small ones are grouped into one item so the owner answers once
+    held = sorted([x for x in safe if verdicts.get(x["path"], ("refuse",))[0] == "ask"], key=lambda x: -x["bytes"])
+    safe = [x for x in safe if verdicts.get(x["path"], ("refuse",))[0] != "ask"]
+    done, refused, failed, freed = delete_vetted(safe, verdicts, dry)
+    unbacked = "holds a git repo whose work is on no remote (Guardian)"
+    rows = []
+    for x in ask:
+        v, why = verdicts.get(x["path"], ("refuse", ""))
+        if v in ("ok", "ask"):
+            rows.append(dict(x, paths=[x["path"]], why=x["why"] + ("" if v == "ok" else f"; Guardian: {why}")))
+    big = [x for x in held if x["bytes"] >= dc["ask_min_mb"] * 1024 * 1024]
+    small = [x for x in held if x not in big]
+    rows += [dict(x, paths=[x["path"]], why=f"temp folder that {unbacked}", min_bytes=0) for x in big]
+    rows.sort(key=lambda x: -x["bytes"])
+    if small:
+        rows.append({"paths": [x["path"] for x in small], "path": small[0]["path"], "kind": "unbacked",
+                     "bytes": sum(x["bytes"] for x in small), "quiet_s": min(x["quiet_s"] for x in small),
+                     "min_bytes": 0, "why": f"{len(small)} temp folders (test checkouts) that each {unbacked}"})
+    rows = rows[:dc["max_ask_items"]]
+    prop = None
+    if rows:
+        pid = "D" + time.strftime("%Y%m%d-%H%M", time.localtime(now_s))
+        prop = {"id": pid, "created_s": int(now_s), "items": [
+            {"n": f"A{i + 1}", "paths": x["paths"], "kind": x["kind"], "why": x["why"], "bytes": x["bytes"],
+             "quiet_s": x["quiet_s"], "min_bytes": x["min_bytes"], "state": "pending"} for i, x in enumerate(rows)]}
+        if not dry:
+            save_proposal(prop)
+    after = free_bytes()
+    by_kind = {}
+    for x in done:
+        k = by_kind.setdefault(x["kind"], [0, 0])
+        k[0] += 1
+        k[1] += x["bytes"]
+    log_action("disk-clean", target, "fail" if failed and not done else "done", dry,
+               {"deleted": len(done), "freed": freed, "refused": len(refused), "failed": len(failed),
+                "free_before": before, "free_after": after, "proposal": prop and prop["id"],
+                "kinds": {k: v[1] for k, v in by_kind.items()}}, now_s)
+    kinds = ", ".join(f"{k} {v[0]} ({human(v[1])})" for k, v in sorted(by_kind.items())) or "nothing"
+    text = (f"{'would free' if dry else 'freed'} {human(freed)}: {kinds}; refused by Guardian {len(refused)}, "
+            f"failed {len(failed)}; free now {human(after)}")
+    if prop:
+        text += f"; proposal {prop['id']}: {len(prop['items'])} item(s) to ask the owner"
+    data = {"freed": freed, "deleted": len(done), "free_before": before, "free_after": after,
+            "refused": [{"path": tilde(x["path"]), "reason": x["reason"]} for x in refused[:20]],
+            "failed": [{"path": tilde(x["path"]), "reason": x["reason"]} for x in failed[:20]],
+            "proposal": prop and {"id": prop["id"], "items": [item_row(i) for i in prop["items"]]}}
+    say("DRY" if dry else "DONE", text, data, as_json)
+    if prop and not as_json:
+        for i in prop["items"]:
+            r = item_row(i)
+            print(f"  {r['n']} {r['size']} {r['path']}: {r['why']}")
+    return 0 if not (failed and not done) else 1
+
+
+def item_row(i):
+    ps = i["paths"]
+    where = tilde(ps[0]) if len(ps) == 1 else f"{tilde(os.path.dirname(ps[0]))}/ ({len(ps)} folders)"
+    return {"n": i["n"], "path": where, "size": human(i["bytes"]), "why": i["why"], "state": i.get("state")}
+
+
+def cmd_disk_proposal(args, c, now_s=None):
+    as_json = "--json" in args
+    p = load_proposal(disk_cfg(c), now_s or time.time())
+    if not p:
+        say("OK", "no open disk cleanup proposal", {"proposal": None}, as_json)
+        return 0
+    pend = [i for i in p["items"] if i["state"] == "pending"]
+    rows = [item_row(i) for i in p["items"]]
+    say("OK", f"proposal {p['id']}: {len(pend)} pending of {len(p['items'])}", {"proposal": {"id": p["id"],
+                                                                                            "items": rows}}, as_json)
+    if not as_json:
+        for r in rows:
+            print(f"  {r['n']} {r['size']} {r['path']} [{r['state']}]: {r['why']}")
+    return 0
+
+
+def act_disk_approve(args, c, dry, now_s=None):
+    """disk-approve <proposal-id> <A1 A2 ...|all>: delete the approved items of the open proposal, each one re-measured
+    (still there, still quiet, still big enough) and re-vetted by the Guardian first."""
+    as_json = "--json" in args
+    args = [a for a in args if a != "--json"]
+    now_s = now_s or time.time()
+    dc = disk_cfg(c)
+    if len(args) < 2 or not PROP_RE.match(args[0]) or not all(a == "all" or ITEM_RE.match(a) for a in args[1:]):
+        say("REFUSE", "usage: disk-approve <proposal-id D########-####> <A1 A2 ...|all>", None, as_json)
+        return 2
+    p = load_proposal(dc, now_s)
+    if not p or p["id"] != args[0]:
+        say("REFUSE", f"proposal {args[0]} is not the open one (expired or replaced): run disk-proposal", None, as_json)
+        return 2
+    want = {i["n"] for i in p["items"]} if "all" in args[1:] else set(args[1:])
+    unknown = want - {i["n"] for i in p["items"]}
+    if unknown:
+        say("REFUSE", f"unknown item(s) {', '.join(sorted(unknown))} in {p['id']}", None, as_json)
+        return 2
+    esc = gate(c, "disk-approve", p["id"], now_s)
+    if esc:
+        say("ESCALATE", esc, None, as_json)
+        return 3
+    items, gone = [], []                 # one entry per path; an item is deleted when all its paths are
+    for i in p["items"]:
+        if i["n"] not in want or i["state"] != "pending":
+            continue
+        for path in i["paths"]:
+            size, quiet = measure(path, i["quiet_s"], now_s)
+            if not quiet or size is None or size < i["min_bytes"]:
+                gone.append(dict(i, path=path, reason="missing" if not os.path.lexists(path) else
+                                 "changed since the proposal"))
+                continue
+            items.append(dict(i, path=path, bytes=size))
+    verdicts = guardian_verdicts([x["path"] for x in items], approved=True) if items else {}
+    if verdicts is None:
+        log_action("disk-approve", p["id"], "fail", dry, {"reason": "no guardian verdict"}, now_s)
+        say("FAIL", "no Guardian verdict (guardian-act veto-delete): nothing deleted", None, as_json)
+        return 1
+    done, refused, failed, freed = delete_vetted(items, verdicts, dry)
+    if not dry:
+        states = {x["n"]: "skipped" for x in gone}
+        states.update({x["n"]: "deleted" for x in done})
+        states.update({x["n"]: "refused" for x in refused + failed})
+        for i in p["items"]:
+            i["state"] = states.get(i["n"], i["state"])
+        save_proposal(p)
+    log_action("disk-approve", p["id"], "fail" if failed and not done else "done", dry,
+               {"items": sorted(want), "deleted": sorted({x["n"] for x in done}), "freed": freed,
+                "refused": sorted({x["n"] for x in refused}), "failed": sorted({x["n"] for x in failed}),
+                "skipped": sorted({x["n"] for x in gone})}, now_s)
+    def ns(xs, why=False):
+        seen = {}
+        for x in xs:
+            seen.setdefault(x["n"], x.get("reason", ""))
+        return " ".join(n + (f" ({r})" if why and r else "") for n, r in seen.items())
+    text = (f"{'would free' if dry else 'freed'} {human(freed)}: deleted {ns(done) or 'none'}"
+            + (f"; refused by Guardian {ns(refused, True)}" if refused else "")
+            + (f"; failed {ns(failed, True)}" if failed else "")
+            + (f"; skipped {ns(gone, True)}" if gone else "")
+            + f"; free now {human(free_bytes())}")
+    say("DRY" if dry else "DONE", text, {"freed": freed}, as_json)
+    return 0 if not (failed and not done) else 1
+
+
 # ---------- check / selftest ----------
 def cmd_check():
     fails = []
@@ -910,10 +1378,132 @@ def selftest():
             expect("llm jobs", [j["name"] for j in local_llm_jobs(rdir)], ["a"])
         finally:
             LIFE = old
+    disk_selftest(expect)
     for f in fails:
         print("FAIL " + f)
     print("OK selftest" if not fails else f"FAIL selftest {len(fails)}")
     return 1 if fails else 0
+
+
+def disk_selftest(expect):
+    """Disk cleanup on a fake home and /tmp; the Guardian verdict is stubbed (its own selftest covers veto-delete)."""
+    import tempfile, io, contextlib
+    global LIFE, UHOME, TMP_ROOT, guardian_verdicts
+    saved = (LIFE, UHOME, TMP_ROOT, guardian_verdicts)
+    now = time.time()
+    old = now - 40 * 86400
+    with tempfile.TemporaryDirectory() as td:
+        rt = os.path.realpath(td)
+        LIFE, UHOME, TMP_ROOT = os.path.join(rt, "life"), os.path.join(rt, "home"), os.path.join(rt, "tmp")
+
+        def mk(rel, size=10, age=old):
+            q = os.path.join(rt, rel)
+            os.makedirs(os.path.dirname(q), exist_ok=True)
+            open(q, "w").write("x" * size)
+            d = q
+            while d.startswith(rt + "/"):
+                os.utime(d, (age, age))
+                d = os.path.dirname(d)
+            return q
+        uid = os.getuid()
+        mk(f"tmp/claude-{uid}/proj/sess-old/out.txt")
+        mk(f"tmp/claude-{uid}/proj/sess-new/out.txt")
+        os.utime(os.path.join(TMP_ROOT, f"claude-{uid}", "proj", "sess-new", "out.txt"), (now, now))
+        mk("tmp/oldfile.txt")
+        mk("tmp/fixture/repo/.git/HEAD")
+        mk("tmp/tmux-501/x")
+        mk("home/Library/Caches/Homebrew/downloads/a.tar", 4096)
+        mk("home/Library/Caches/BigApp/blob", 2048)
+        mk("home/Library/Logs/app/old.log")
+        mk("home/Library/Logs/app/settings.plist")
+        mk("home/Documents/keep.txt")
+        mk("home/proj/node_modules/x/index.js", 4096)
+        mk("home/proj/.preview/shot.png")
+        stamp = os.path.join(TMP_ROOT, f"claude-{uid}", "proj")
+        os.utime(stamp, (old, old))
+        c = merge(DEFAULTS, {"disk": {"repo_roots": [os.path.join(UHOME, "proj")], "ask_min_mb": 0}})
+        cands = candidates(c, now)
+        paths = {x["path"]: x for x in cands}
+        P = lambda rel: os.path.join(rt, rel)
+        expect("disk cand claude session", paths.get(P(f"tmp/claude-{uid}/proj/sess-old"), {}).get("cls"), "safe")
+        expect("disk cand tmp file", paths.get(P("tmp/oldfile.txt"), {}).get("kind"), "tmp")
+        expect("disk cand skips tmux and claude root", (P("tmp/tmux-501") in paths, P(f"tmp/claude-{uid}") in paths),
+               (False, False))
+        expect("disk cand log only *.log", (P("home/Library/Logs/app/old.log") in paths,
+                                            P("home/Library/Logs/app/settings.plist") in paths), (True, False))
+        expect("disk cand never documents", any("/Documents" in q for q in paths), False)
+        expect("disk cand node_modules ask", paths.get(P("home/proj/node_modules"), {}).get("cls"), "ask")
+        expect("disk cand preview safe", paths.get(P("home/proj/.preview"), {}).get("cls"), "safe")
+        m = {x["path"] for x in measured(cands, now)}
+        expect("disk quiet: fresh session kept", P(f"tmp/claude-{uid}/proj/sess-new") in m, False)
+        expect("disk quiet: old session taken", P(f"tmp/claude-{uid}/proj/sess-old") in m, True)
+        expect("disk app cache below 1 GB not asked", P("home/Library/Caches/BigApp") in m, False)
+        expect("disk window in", in_window("03:00-05:00", time.mktime((2026, 12, 2, 3, 30, 0, 0, 0, -1))), True)
+        expect("disk window out", in_window("03:00-05:00", time.mktime((2026, 12, 2, 5, 0, 0, 0, 0, -1))), False)
+        expect("disk window wraps", in_window("23:00-01:00", time.mktime((2026, 12, 2, 0, 30, 0, 0, 0, -1))), True)
+
+        def stub(paths, approved=False):
+            out = {}
+            for q in paths:
+                if "/fixture" in q:
+                    out[q] = ("ok" if approved else "ask", "nested git repo: no remote (not backed up)")
+                elif q.endswith("old.log"):
+                    out[q] = ("refuse", "protected (test)")
+                else:
+                    out[q] = ("ok", "ok")
+            return out
+
+        def call(f, *a, **k):
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                rc = f(*a, **k)
+            return rc, buf.getvalue()
+        guardian_verdicts = lambda paths, approved=False: None
+        rc, out = call(act_disk_clean, ["--json"], c, False, now)
+        expect("disk no guardian verdict: FAIL, nothing deleted", (rc, os.path.exists(P("tmp/oldfile.txt"))), (1, True))
+        guardian_verdicts = stub
+        rc, out = call(act_disk_clean, ["--json"], c, True, now)
+        d = json.loads(out)
+        expect("disk dry deletes nothing", (rc, d["marker"], os.path.exists(P("tmp/oldfile.txt"))), (0, "DRY", True))
+        expect("disk dry writes no proposal", os.path.exists(proposal_path()), False)
+        rc, out = call(act_disk_clean, ["--json"], c, False, now)
+        d = json.loads(out)
+        expect("disk clean rc", (rc, d["marker"]), (0, "DONE"))
+        expect("disk safe deleted", [os.path.exists(P(r)) for r in ("tmp/oldfile.txt", f"tmp/claude-{uid}/proj/sess-old",
+                                                                     "home/Library/Caches/Homebrew",
+                                                                     "home/proj/.preview")], [False] * 4)
+        expect("disk kept: fresh, refused, user data, held", [os.path.exists(P(r)) for r in (
+            f"tmp/claude-{uid}/proj/sess-new", "home/Library/Logs/app/old.log", "home/Documents/keep.txt",
+            "tmp/fixture", "home/proj/node_modules")], [True] * 5)
+        items = {i["path"]: i for i in d["proposal"]["items"]}
+        pid = d["proposal"]["id"]
+        expect("disk proposal: node_modules and the held repo", sorted(i["why"].split(" ")[0] for i in items.values()),
+               ["node_modules", "temp"])
+        rc, out = call(cmd_disk_proposal, [], c, now)
+        expect("disk proposal shown", (rc, pid in out), (0, True))
+        n_mod = next(i["n"] for i in d["proposal"]["items"] if "node_modules" in i["why"])
+        n_fix = next(i["n"] for i in d["proposal"]["items"] if i["n"] != n_mod)
+        expect("disk approve bad id", call(act_disk_approve, ["D20000101-0000", n_mod], c, False, now)[0], 2)
+        expect("disk approve bad item", call(act_disk_approve, [pid, "A9"], c, False, now)[0], 2)
+        expect("disk approve injection", call(act_disk_approve, [pid, "A1;rm"], c, False, now)[0], 2)
+        rc, out = call(act_disk_approve, [pid, n_fix], c, False, now)
+        expect("disk approve held repo (owner yes)", (rc, os.path.exists(P("tmp/fixture"))), (0, False))
+        expect("disk approve leaves the other", os.path.exists(P("home/proj/node_modules")), True)
+        rc, out = call(act_disk_approve, [pid, n_fix], c, False, now)
+        expect("disk approve twice: nothing", "deleted none" in out, True)
+        mk("home/proj/node_modules/x/new.js", 10, now)
+        rc, out = call(act_disk_approve, [pid, "all"], c, False, now)
+        expect("disk approve skips a changed item", ("skipped" in out, os.path.exists(P("home/proj/node_modules"))),
+               (True, True))
+        expect("disk ledger", [json.loads(x)["action"] for x in open(ledger_path())][-3:],
+               ["disk-approve", "disk-approve", "disk-approve"])
+        n3 = time.mktime((2026, 12, 2, 3, 30, 0, 0, 0, -1))
+        rc, out = call(act_disk_clean, ["--nightly", "--json"], c, False, time.mktime((2026, 12, 2, 14, 0, 0, 0, 0, -1)))
+        expect("disk nightly outside window: SKIP", json.loads(out).get("skip"), "window")
+        log_action("disk-clean", "nightly", "done", False, now_s=n3)
+        rc, out = call(act_disk_clean, ["--nightly", "--json"], c, False, n3 + 600)
+        expect("disk nightly once a day", json.loads(out).get("skip"), "done")
+        expect("disk human", (human(512), human(5 * 1024 ** 3)), ("512 B", "5.0 GB"))
+    LIFE, UHOME, TMP_ROOT, guardian_verdicts = saved
 
 
 def main(argv):
@@ -952,6 +1542,12 @@ def main(argv):
         return act_requeue_card(rest, c, dry)
     if act == "audit-missed":
         return act_audit_missed(rest, c, dry)
+    if act == "disk-proposal":
+        return cmd_disk_proposal(rest, c)
+    if act == "disk-clean":
+        return act_disk_clean(rest, c, dry)
+    if act == "disk-approve":
+        return act_disk_approve(rest, c, dry)
     say("REFUSE", f"unknown action {act!r} (see --help)")
     return 2
 

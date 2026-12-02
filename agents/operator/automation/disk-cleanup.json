@@ -1,0 +1,42 @@
+{
+  "_proposal": "Definition to create with `openclaw automations add` (alta-bootstrap step 6 creates it disabled; main or the owner enables it once the agent passed its posture probe). The Gateway assigns the id; then scripts/sync/export-automations.sh writes automations/<id>.json and MANIFEST agent-operator.automations gets that id. trigger.script = disk-cleanup.trigger.js and payload.message = disk-cleanup.message.md, both with {{home}}, {{language}}, {{telegram_group}}, {{telegram_topic}} rendered.",
+  "agentId": "operator",
+  "delivery": {
+    "channel": "last",
+    "mode": "none"
+  },
+  "description": "Module agent-operator: hourly trigger runs operator-act disk-clean --nightly --json, which acts once a night inside disk.window (default 03:00-05:00): deletes the safe class (temp, package caches, build products, old logs), each path passed by the Guardian veto, and writes the uncertain items as one proposal. The agent wakes only when that proposal has items not asked in the last 7 days (or the run failed): it asks the owner in its topic and deletes nothing itself. No model call otherwise. Source: <owner>-operator/automation/.",
+  "displayName": "Operator · disk cleanup",
+  "enabled": false,
+  "name": "Operator · disk cleanup",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@disk-cleanup.message.md",
+    "model": "{{model_primary}}",
+    "timeoutSeconds": 600,
+    "toolsAllow": [
+      "read",
+      "exec",
+      "message",
+      "sessions_send",
+      "workboard_list",
+      "workboard_read",
+      "workboard_create",
+      "workboard_comment"
+    ]
+  },
+  "schedule": {
+    "everyMs": 3600000,
+    "kind": "every"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "trigger": {
+    "script": "@disk-cleanup.trigger.js"
+  },
+  "wakeMode": "now"
+}

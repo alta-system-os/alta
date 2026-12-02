@@ -25,7 +25,7 @@ views in `views/`, libraries in `lib/` (no `bin/`, R-038 point 13); every comman
 | Agent | Function (element) | Engine part | Its hands |
 |---|---|---|---|
 | Architect (core) | DESIGN (Wood) | `agents/architect/` (definition only, no script; charter in `agents/architect/ARCHITECT.md`; rules registry, inbox and owner addendum stay in the owner OS repo) | answers consults: reuse / extend / create, location, checks; commits only on its own `arch/` branches |
-| Operator (core) | RUN (Fire) | `agents/operator/` (`operator-act`, six runbooks, pulse-anomaly automation) | runbook actions with `--dry-run`, 3-attempts-in-24h cap, woken on a new pulse anomaly |
+| Operator (core) | RUN (Fire) | `agents/operator/` (`operator-act`, seven runbooks, pulse-anomaly and disk-cleanup automations) | runbook actions with `--dry-run`, 3-attempts-in-24h cap, woken on a new pulse anomaly; nightly disk cleanup (safe class deleted, the rest asked, Guardian veto on every path) |
 | Reviewer (core) | AUDIT (Metal) | `agents/reviewer/` (`reviewer-daily.sh`, `reviewer-act`, `tests/`; charter in `agents/reviewer/REVIEWER.md`) | merge gate for build branches and the daily / weekly / monthly reviews |
 | Memory (core) | STATE (Earth) | `agents/memory/` (`state-act`) | map and verify of every data collection (tier, path, owner module, backup coverage) |
 | Guardian (core) | RESERVE (Water) | `agents/guardian/` (`guardian-act`) | night plan and budget tuning only inside bounds written in code; never a brake |
@@ -54,7 +54,7 @@ Modules with `layer: alta-engine` in the owner MANIFEST (split modules: only the
 | decision-cache (split) | `scripts/run/decision-cache.py` | `lookup` / `due` / `check` of the owner's decision registry (`decisions/registry.toml` stays with the owner); bootstrap step 8 reads it |
 | lifecycle | `scripts/run/pulse.py`, `launchagents/ai.altasystem.pulse.plist`, `launchagents/ai.altasystem.gateway-watch.plist` | hourly pulse of the machine: writes `~/.local/share/lifecycle/status.json` (vital signs, gateway, idle state, jobs, agent activity budgets, escalation target) |
 | agent-architect | `agents/architect/` (definition) | the Architect agent template (agent.toml with its git allowlist, persona) |
-| agent-operator | `agents/operator/` | the Operator's hands, template, runbooks and pulse-anomaly automation |
+| agent-operator | `agents/operator/` | the Operator's hands, template, runbooks, pulse-anomaly and disk-cleanup automations |
 | agent-reviewer (split) | `agents/reviewer/` | the Reviewer's charter, template, daily input collector and merge hands |
 | agent-memory | `agents/memory/` (definition) | the Memory agent template (agent.toml, persona, state-verify trigger) |
 | state (split) | `agents/memory/state-act` | STATE map and verify; the collections list `state/collections.toml` stays with the owner |
