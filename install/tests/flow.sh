@@ -287,7 +287,7 @@ grep -q 'sudo chmod 755 "\$d"' <<<"$(slice '# ---------- 5b.' '# ---------- 6.')
   && ok "PATH check: /usr/local(/bin) repaired with sudo chmod 755 after the Apps step, and re-checked in Verification" || bad "PATH repair wiring"
 
 # --- rc18: OpenClaw app, each failing stage named (download, checksum, mount), sha256 checked ---
-{ slice '# ---------- OpenClaw app + CLI download' '# ---------- 7.'; slice '# ---------- 8.' '# ---------- 9.'; } \
+{ slice '# ---------- OpenClaw app + CLI download' '# ---------- 6b.'; slice '# ---------- 8.' '# ---------- 9.'; } \
   | sed "s#/Applications#$TMP/Apps#g" > "$TMP/ocapp.sh"
 printf 'fake dmg bytes\n' > "$TMP/dmg-bytes"
 DMG_SUM="$(shasum -a 256 "$TMP/dmg-bytes" | cut -d' ' -f1)"
@@ -328,5 +328,18 @@ has appmnt 'hdiutil could not mount OpenClaw-2026.11.10-arm64.dmg: hdiutil: atta
   && [ ! -d "$TMP/Apps/OpenClaw.app" ] && ok "OpenClaw app: a failed mount says so with hdiutil's own message" || { bad "app mount"; show appmnt; }
 
 bash -n "$SRC" && ok "install.sh parses" || bad "install.sh does not parse"
+# --- model choice (6b): ALTA_MODEL wins, then the saved answer; no terminal and no answer means local; never Claude Code unless chosen ---
+{ cat "$TMP/prelude.sh"
+  echo 'TTY_OK=0; WELCOME_STARTED=0; answers_python() { return 1; }; answers_get() { printf %s "${FAKE_SAVED:-}"; }; brew() { :; }; ollama() { :; }'
+  slice '# ---------- 6b.' '# ---------- 7.'
+  echo 'echo "MODEL=$ALTA_MODEL LOCAL=$LOCAL_MODEL"'; } > "$TMP/model.sh"
+mkdir -p "$TMP/home-model/Library/Logs"
+mrun() { env HOME="$TMP/home-model" "$@" bash "$TMP/model.sh" </dev/null 2>&1; }
+mrun ALTA_MODEL=codex | grep -q '^MODEL=codex LOCAL=$' && ok "model: ALTA_MODEL=codex, no local download" || bad "model env"
+mrun FAKE_SAVED=claude | grep -q '^MODEL=claude' && ok "model: the journey's answer is used" || bad "model answer"
+out="$(mrun ALTA_MODEL=bogus ALTA_LOCAL_MODEL=qwen3:4b)"
+grep -q '^MODEL=local LOCAL=qwen3:4b$' <<<"$out" && grep -q 'no model chosen' <<<"$out" && ok "model: nothing valid and no terminal means local, said so" || { bad "model default"; echo "$out"; }
+grep -q 'if \[ "${ALTA_MODEL:-claude}" = claude \]; then' "$SRC" && ok "Claude Code is installed only when Claude is the model" || bad "claude gate"
+
 echo "flow: $pass passed, $fail failed"
 [ "$fail" = 0 ]

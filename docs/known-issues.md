@@ -1,6 +1,6 @@
 # Known issues: read before every install
 
-Every problem met while installing an Alta Brain, with its cause, the fix that worked and what to do **before** it happens on the next Mac. Found on client #2 (Mac mini, macOS 27.0, Apple silicon, 24 GB, OpenClaw 2026.11.6, iPhone, no Android) on 2026-11-23. Add a row each time an install hits something new; when a module page is fixed, keep the entry and link the fix.
+Every problem met while installing an Alta Brain, with its cause, the fix that worked and what to do **before** it happens on the next Mac. First collected on a Mac mini (Apple silicon, macOS 27, OpenClaw 2026.11) in November 2026. Add a row each time an install hits something new; when a module page is fixed, keep the entry and link the fix.
 
 Status: **open** = the playbook still has the problem; **page** = fixed in the module page; **issue #n** = reported upstream.
 

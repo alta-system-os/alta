@@ -60,10 +60,11 @@ page's `say()` calls use the same ids and texts; change both together.
 | n44 | Ten at night. The evening brief closes her day. |
 | n45 | Three in the morning. Maya sleeps. The Guardian runs the backup. Her Daemon sorts the day, and keeps what matters. |
 | n46 | That's Maya's day. Now, let's set up yours. |
+| n50 | First, where should I think? Here, on your Mac. Or in the cloud, with Claude or Codex. You can change it later. |
 | n47 | What would you like to set up first? Pick as many as you like. The rest, we can do later. |
 | n26 | What time works? |
 | n31 | One last step: bring me home. Paste this command in Terminal, on your Mac. |
-| n32 | In a few minutes, your Mac builds your universe. Your memory. The four forces. The Guardian, locking your secrets inside. Nothing leaves your Mac. |
+| n32 | In a few minutes, your Mac builds your universe. Your memory, kept on your Mac. The four forces. The Guardian, locking your secrets inside. |
 | n33 | Then I wake up, and say hello. On Telegram, or right on your Mac. The rest, we set up together. |
 
 ## Beats

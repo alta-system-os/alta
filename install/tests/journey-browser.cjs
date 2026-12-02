@@ -13,7 +13,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
 const OUT = path.join(ROOT, '.preview');
 const {chrome, sleep} = require('./cdp.cjs');
 const ANSWERS = {daemon_name: 'Nova', telegram: 'yes', briefing: 'yes', briefing_time: '06:45', tablet: 'remarkable',
-  import_ai: 'yes'};
+  import_ai: 'yes', model: 'local'};
 
 // Plays the film; screenshots story beats (held by window.__shot) and each question; answers from `a`.
 async function play(p, a, shots, prefix = ''){
@@ -28,12 +28,19 @@ async function play(p, a, shots, prefix = ''){
     const on = await p.ev('(document.querySelector(".layer.on") || {}).id || ""');
     if (!on || seen.has(on)) { if (on === 'handoff') break; continue; }
     seen.add(on); await sleep(500);
-    const label = {qName: 'name-q', qSetup: 'q-setup', qTime: 'q-time', handoff: 'handoff', begin: 'begin-title'}[on] || on;
+    const label = {qName: 'name-q', qModel: 'q-model', qSetup: 'q-setup', qTime: 'q-time', handoff: 'handoff', begin: 'begin-title'}[on] || on;
     if (shots && on !== 'begin') shots.push(await p.shot(prefix + label));
     const pick = k => p.ev(`document.querySelector("#qSetup .pick[data-k='${k}']").click()`);
     const type = (sel, v) => p.ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.value = ${JSON.stringify(v)};
       e.dispatchEvent(new Event("input")); return true; })()`);
     if (on === 'qName'){ asked.push('daemon_name'); await type('#name', a.daemon_name); await p.ev('document.getElementById("nameOk").click()'); }
+    else if (on === 'qModel'){ asked.push('model');
+      if (await p.ev('document.querySelector("#qModel .pick.soon").disabled') !== true) throw Error('the Soon card is clickable');
+      await p.ev('document.getElementById("modelOk").click()');   // nothing picked: stays, with a hint
+      if (await p.ev('(document.querySelector(".layer.on") || {}).id') !== 'qModel') throw Error('Continue went on without a model');
+      await p.ev(`document.querySelector("#qModel .pick[data-k='${a.model}']").click()`);
+      if (shots) shots.push(await p.shot(prefix + 'q-model-picked'));
+      await p.ev('document.getElementById("modelOk").click()'); }
     else if (on === 'qSetup'){ asked.push('telegram', 'briefing', 'tablet', 'import_ai');
       if (a.telegram === 'yes') await pick('telegram'); if (a.briefing === 'yes') await pick('briefing');
       if (a.tablet !== 'none') await pick(a.tablet); if (a.import_ai === 'yes') await pick('import_ai');
@@ -61,8 +68,9 @@ async function play(p, a, shots, prefix = ''){
     const m = cmd.match(/^curl -fsSL https:\/\/os\.altasystem\.ai\/install \| bash -s -- --answers ([A-Za-z0-9_-]+)$/);
     if (!m) throw Error('install command: ' + cmd);
     const got = JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8'));
-    if (JSON.stringify(got) !== JSON.stringify(ANSWERS)) throw Error('command answers differ: ' + JSON.stringify(got));
-    if (asked.length !== 6) throw Error('web mode asked ' + asked);
+    const sorted = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]]));
+    if (sorted(got) !== sorted(ANSWERS)) throw Error('command answers differ: ' + JSON.stringify(got));
+    if (asked.length !== 7) throw Error('web mode asked ' + asked);
     if (await w.ev('document.getElementById("cmdBox").hidden')) throw Error('Copy box hidden');
     await w.size(390, 844); await sleep(300); shots.push(await w.shot('end-mobile'));
     if (await w.ev('document.documentElement.scrollWidth > innerWidth')) throw Error('mobile overflow');
@@ -109,7 +117,7 @@ async function play(p, a, shots, prefix = ''){
       if (!(await r.ev('document.getElementById("skip").hidden'))) throw Error('Skip still shown on a question');
       shots.push(await r.shot('skip-to-questions'));
       await r.click('#name'); await r.type('Orion'); await r.click('#nameOk');
-      const plan = [['qSetup', '#setupOk']];
+      const plan = [['qModel', "#qModel .pick[data-k='claude']"], ['qModel', '#modelOk'], ['qSetup', '#setupOk']];
       for (const [layer, sel] of plan){ const t1 = Date.now();
         while (await r.ev('(document.querySelector(".layer.on")||{}).id') !== layer){
           if (await r.ev('document.body.dataset.beat') === 'memory' || Date.now() - t1 > 8000) throw Error('after Skip, expected ' + layer + ' got ' + await r.ev('document.body.dataset.beat')); await sleep(50); }
@@ -123,7 +131,7 @@ async function play(p, a, shots, prefix = ''){
       await sleep(500); shots.push(await r.shot('next-steps'));
       await r.click('#zoomOut'); await sleep(300); await r.click('#back'); await sleep(200);
       const saved = JSON.parse(await r.ev('localStorage.getItem("alta-journey-answers")'));
-      if (saved.daemon_name !== 'Orion' || saved.telegram !== 'later') throw Error('answers not kept in localStorage');
+      if (saved.daemon_name !== 'Orion' || saved.telegram !== 'later' || saved.model !== 'claude') throw Error('answers not kept in localStorage');
       await r.click('#replay'); const t4 = Date.now();
       while (await r.ev('document.body.dataset.beat') !== 'next'){ if (Date.now() - t4 > 120000) throw Error('replay did not come back to the end'); await sleep(200); }
       if (await r.ev('document.querySelectorAll(".layer.on.q").length')) throw Error('replay re-asked a question');

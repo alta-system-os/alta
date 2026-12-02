@@ -69,6 +69,7 @@ h2{font-weight:300;font-size:clamp(28px,4.2vw,54px);line-height:1.08;letter-spac
 body.app [data-web]{display:none!important}
 body.leaving{transition:opacity 1.2s;opacity:0}
 /* the end, in the app: the Daemon is awake, say hello (QR for the phone, or chat on this Mac) */
+#wait .cmd input{all:unset;flex:1;min-width:0;text-align:left;font-size:15px;color:var(--ink)}
 #awake{margin-top:26px;display:flex;flex-direction:column;align-items:center;gap:16px}
 #awake[hidden]{display:none}
 .tg{display:flex;gap:26px;align-items:center;justify-content:center;flex-wrap:wrap;text-align:left}
@@ -138,10 +139,12 @@ body[data-beat=pulse] #seasons{opacity:1}
 .pick b{display:block;font-weight:400;font-size:16px;color:var(--ink);padding-right:26px}.pick span{display:block;font-size:13px;color:var(--dim);margin-top:4px}
 .pick::after{content:"";position:absolute;top:16px;right:16px;width:16px;height:16px;border-radius:50%;border:1px solid #ffffff44;transition:.25s}
 .pick i{font-style:normal}.pick:hover{border-color:#f0cf8a88}
+#qModel .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));width:min(92vw,640px)}
+.pick.soon{cursor:default;opacity:.5}.pick.soon::after{display:none}.pick small{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);margin-left:8px;vertical-align:2px}
 .pick[aria-pressed=true]{border-color:var(--gold);background:#f0cf8a14;box-shadow:0 0 40px #f0cf8a22}
 .pick[aria-pressed=true]::after{background:var(--gold);border-color:var(--gold);box-shadow:0 0 12px var(--gold)}
 .pick:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
-@media(max-height:700px){.cards{margin-top:18px}.pick{padding:11px 14px}.pick span{display:none}#seasons{top:11vh}}
+@media(max-height:700px){.cards{margin-top:18px}.pick{padding:11px 14px}.pick span{display:none}#qModel .pick span{display:block}#seasons{top:11vh}}
 @media(max-width:600px){.brand{left:20px;top:22px}.top-r{right:16px;top:16px}#sub{bottom:5vh}.choice{min-width:96px;padding:13px 20px}}
 @media(prefers-reduced-motion:reduce){.layer{transition:none}}
 body.fast .layer,body.fast #sub{transition-duration:.15s}
@@ -178,6 +181,19 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
   <div class="moment" id="moment"></div>
 </section>
 
+<section class="layer off q" id="qModel">
+  <span class="kicker">Your Daemon's mind</span>
+  <h2>Where should <i class="dn">your Daemon</i> <em>think?</em></h2>
+  <div class="cards">
+    <button class="pick" data-k="local" aria-pressed="false"><b>On this Mac</b><span>A local model. Everything stays on your Mac. Free, a little slower; best with 16 GB of memory or more.</span></button>
+    <button class="pick" data-k="claude" aria-pressed="false"><b>Claude</b><span>With your Claude subscription. Smarter and faster, but what you ask is sent to Anthropic.</span></button>
+    <button class="pick" data-k="codex" aria-pressed="false"><b>Codex</b><span>With your ChatGPT subscription. What you ask is sent to OpenAI.</span></button>
+    <button class="pick soon" disabled aria-disabled="true"><b>Private cloud <small>Soon</small></b><span>Large models in sealed, encrypted hardware. Cloud power, and nobody can read your data.</span></button>
+  </div>
+  <div class="row"><button class="enter" id="modelOk" style="margin-top:0">Continue</button></div>
+  <p class="small">Your memory and your secrets stay on your Mac either way. You can change this any time: just ask <i class="dn">your Daemon</i>.</p>
+</section>
+
 <section class="layer off q" id="qSetup">
   <span class="kicker">Your first setup</span>
   <h2>What would you like to set up <em>first?</em></h2>
@@ -204,10 +220,16 @@ body.fast .layer,body.fast #sub{transition-duration:.15s}
   <div class="cmd" id="cmdBox" hidden><code id="cmd"></code><button class="ghost" id="copy">Copy</button></div>
   <p class="small" id="cmdNote" hidden>Paste it in Terminal on your Mac. Your answers travel inside the command, nowhere else.</p>
   <p class="status" id="status" hidden></p>
+  <form id="wait" hidden data-web>
+    <div class="cmd"><input id="waitEmail" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com" aria-label="Your e-mail">
+      <button class="ghost" id="waitGo">Join the waitlist</button></div>
+    <p class="small" id="waitNote">One e-mail when it is ready for you. Nothing else.</p>
+  </form>
   <ol class="next" id="next" hidden>
     <li data-step="1" data-web>Paste the command in Terminal</li>
     <li data-step="2">Your Mac builds your universe</li>
     <li data-step="3"><i class="dn">Your Daemon</i> wakes up and says hello</li>
+    <li data-step="4" title="The Architect prepares each new version, the Reviewer checks it, you say yes.">It keeps itself up to date, with your yes</li>
   </ol>
   <div id="awake" hidden>
     <div class="tg" id="tg" hidden>
@@ -244,7 +266,7 @@ const CHAPTERS = [["universe","Universe"],["daemon","Daemon / observer"],["memor
 let jumpTo = DEV && CHAPTERS.some(c => c[0] === params.get("from")) && params.get("from") !== "universe" ? params.get("from") : null;
 const SPEED = FAST ? .1 : 1/DEVSPEED;
 const INSTALL = "curl -fsSL https://os.altasystem.ai/install | bash";
-const KEYS = ["daemon_name", "telegram", "briefing", "briefing_time", "tablet", "import_ai", "first_priority"];
+const KEYS = ["daemon_name", "model", "telegram", "briefing", "briefing_time", "tablet", "import_ai", "first_priority"];
 const answers = {};
 if (FAST) document.body.classList.add("fast");
 
@@ -707,6 +729,11 @@ async function loadSaved(){
   if (!APP){ try { const d = JSON.parse(localStorage.getItem(STORE) || "{}"); for (const k of KEYS) if (typeof d[k] === "string") answers[k] = d[k]; } catch {} return; }
   try { const r = await fetch("/api/answers"); if (r.ok){ const d = await r.json(); for (const k of KEYS) if (typeof d[k] === "string") answers[k] = d[k]; } } catch {}
 }
+// Alta runs on macOS for now: other visitors get the waitlist instead of the command. iPads report "MacIntel" too.
+const ON_MAC = /mac/i.test(navigator.userAgentData?.platform || navigator.platform || "") && navigator.maxTouchPoints < 2;
+// Website only: anonymous, cookieless analytics (os-site /analytics.js). Never loaded in Alta.app or the installer.
+function track(event, props){ try { window.altaTrack?.(event, props || {}); } catch {} }
+if (!APP && location.protocol === "https:"){ const a = document.createElement("script"); a.src = "/analytics.js"; a.defer = true; document.head.append(a); }
 function b64url(o){ return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
 
 // one question screen: resolves with the chosen value
@@ -719,6 +746,15 @@ function askName(){ return new Promise(res => { show("qName"); setTimeout(() => 
       hint.textContent = "Type a name first, then press the button.";
       hint.style.color = "#ffd28a"; $("name").focus(); return; } $("nameOk").onclick = null; $("name").onkeydown = null; res(n); };
   $("nameOk").onclick = go; $("name").onkeydown = e => { if (e.key === "Enter") go(); }; }); }
+// the model: one of three (the fourth is "soon"); Continue needs a pick
+function askModel(){ return new Promise(res => { show("qModel"); const picks = [...$("qModel").querySelectorAll(".pick:not(.soon)")];
+  const hint = $("qModel").querySelector(".small"), hintText = hint.innerHTML;
+  picks.forEach(b => { b.setAttribute("aria-pressed", String(answers.model === b.dataset.k));
+    b.onclick = () => { picks.forEach(x => x.setAttribute("aria-pressed", String(x === b))); hint.innerHTML = hintText; hint.style.color = ""; }; });
+  setTimeout(() => picks[0].focus({preventScroll:true}), 500);
+  $("modelOk").onclick = () => { const p = picks.find(b => b.getAttribute("aria-pressed") === "true");
+    if (!p){ hint.textContent = "Pick one first. You can change it later."; hint.style.color = "#ffd28a"; return; }
+    $("modelOk").onclick = null; res(p.dataset.k); }; }); }
 // the setup screen: choices, not a quiz. Unpicked means "later"/"no"/"none"; the tablet cards are one or the other.
 function askSetup(){ return new Promise(res => { show("qSetup"); const picks = $("qSetup").querySelectorAll(".pick");
   const was = {telegram: answers.telegram === "yes", briefing: answers.briefing === "yes", remarkable: answers.tablet === "remarkable",
@@ -898,6 +934,10 @@ async function questions(){
   const need = k => !(k in answers);
   // the galaxy steps back and dims so the words stay readable
   move({forces: .3, core: .7, pulse: .2}, 3000);
+  if (need("model")){ beat("q-model");
+    move({tilt: .8, dist: 2500, spin: cam.spin + .3}, 5000);
+    await say("n50", "First, where should I think? Here, on your Mac. Or in the cloud, with Claude or Codex. You can change it later.", 300, true);
+    await save({model: await askModel()}); show(null); }
   if (["telegram","briefing","tablet","import_ai"].some(need)){ beat("q-setup");
     move({tilt: .85, dist: 2600, spin: cam.spin + .35}, 5000);
     await say("n47", "What would you like to set up first? Pick as many as you like. The rest, we can do later.", 300, true);
@@ -954,6 +994,13 @@ async function handoff(){
     else { $("status").hidden = false; if (!statusTimer){ pollStatus(); statusTimer = setInterval(pollStatus, 3000); } }
   } else {
     const picked = {}; for (const k of KEYS) if (k in answers) picked[k] = answers[k];
+    track("journey_finished", {mac: ON_MAC, picked: Object.keys(picked).filter(k => k !== "daemon_name").join(",")});
+    if (!ON_MAC){
+      $("handoffTitle").innerHTML = `<em>${n}</em> will wait for you.`;
+      $("handoffSub").textContent = "Alta runs on a Mac for now. Windows, Linux and a private cloud are coming: join the waitlist.";
+      $("wait").hidden = false; $("next").hidden = true;
+      show("handoff"); beat("handoff"); $("acts").hidden = false; beat("next"); return;
+    }
     $("handoffTitle").innerHTML = `<em>${n}</em> is waiting for you.`;
     $("handoffSub").textContent = "One command, and your universe begins on your Mac.";
     $("cmd").textContent = `${INSTALL} -s -- --answers ${b64url(picked)}`;
@@ -962,7 +1009,7 @@ async function handoff(){
   show("handoff"); beat("handoff");
   if (!APP){ light(1); await say("n31", "One last step: bring me home. Paste this command in Terminal, on your Mac.", 500, true); }
   light(2); move({dist: 1600, tilt: 1.0, pulse: .8}, 6000);
-  await say("n32", "In a few minutes, your Mac builds your universe. Your memory. The four forces. The Guardian, locking your secrets inside. Nothing leaves your Mac.", 500, true);
+  await say("n32", "In a few minutes, your Mac builds your universe. Your memory, kept on your Mac. The four forces. The Guardian, locking your secrets inside.", 500, true);
   light(3); move({dist: 1000, core: 1}, 5000);
   await say("n33", "Then I wake up, and say hello. On Telegram, or right on your Mac. The rest, we set up together.", 300, true);
   if (!APP) light(1);
@@ -987,7 +1034,12 @@ async function enter(withSound){
 $("enter").onclick = () => enter(true);
 $("enterSilent").onclick = () => enter(false);
 // Clipboard API needs a secure context (https or localhost); otherwise select the text and use the legacy copy.
-$("copy").onclick = async () => { const t = $("cmd").textContent; let ok = false;
+$("wait").onsubmit = e => { e.preventDefault(); const email = $("waitEmail").value.trim();
+  if (!$("waitEmail").checkValidity()) return;
+  if (!window.altaTrack){ $("waitNote").textContent = "The waitlist could not load (an ad blocker?). Try again later."; return; }
+  track("waitlist_joined", {email, platform: navigator.userAgentData?.platform || navigator.platform || ""});
+  $("wait").querySelector(".cmd").hidden = true; $("waitNote").textContent = "You're on the list. See you soon."; };
+$("copy").onclick = async () => { const t = $("cmd").textContent; let ok = false; track("install_copied");
   // a pending permission prompt can leave writeText unsettled: give it 1.5 s, then fall back
   try { ok = await Promise.race([navigator.clipboard.writeText(t).then(() => true), new Promise(r => setTimeout(() => r(false), 1500))]); } catch {}
   if (!ok){ const r = document.createRange(); r.selectNodeContents($("cmd")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
@@ -998,7 +1050,7 @@ $("hello").onclick = () => openFor("chat", $("hello"));
 $("zoomOut").onclick = zoomOut; $("back").onclick = zoomBack; $("replay").onclick = replay;
 $("redo").onclick = () => { for (const k of KEYS) if (k !== "daemon_name") delete answers[k];
   try { localStorage.setItem(STORE, JSON.stringify(answers)); } catch {}
-  show(null); $("cmdBox").hidden = $("cmdNote").hidden = $("next").hidden = true; questions().then(handoff); };
+  show(null); $("cmdBox").hidden = $("cmdNote").hidden = $("next").hidden = $("wait").hidden = true; questions().then(handoff); };
 if (APP){ document.body.classList.add("app"); $("skip").textContent = "Skip the film"; }
 if (DEV){ const bar = document.createElement("div"); bar.id = "devbar";
   const opt = (v, l, on) => `<option value="${v}"${on ? " selected" : ""}>${l}</option>`;

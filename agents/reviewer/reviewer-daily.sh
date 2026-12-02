@@ -5,7 +5,7 @@
 # and commits that refresh ("Refresh skills mirror ...", trailer "Agent: reviewer"), and it records its own last-run marker in ~/.local/share/reviewer/last-run.
 #   --weekly      add the data-retention section (largest dirs, old large files, unreferenced state dirs, backups, assets without SOURCE.md)
 #   --since D     git range start (git date, e.g. "7 days ago"); default: last run's commit, else "24 hours ago"
-#   --date D      report date (default: today, Asia/Bangkok)
+#   --date D      report date (default: today, local time)
 #   --no-refresh  only check the mirrors (no sync/export, no commit)
 #   --no-state    do not update the last-run marker (dry runs)
 #   check         read-only module check: charters and the Engine template of the Reviewer exist and parse, merge argPattern
@@ -242,7 +242,7 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac; shift
 done
-[ -n "$DATE" ] || DATE=$(TZ=Asia/Bangkok date +%F)
+[ -n "$DATE" ] || DATE=$(date +%F)
 OUTDIR="$STATE/$DATE"; mkdir -p "$OUTDIR" || exit 1
 OUT="$OUTDIR/input.md"; : > "$OUT" || exit 1
 cd "$REPO" || exit 1
@@ -259,7 +259,7 @@ fi
 
 w "# Reviewer input $DATE"
 w ""
-w "Generated $(TZ=Asia/Bangkok date '+%F %H:%M %Z') by agents/reviewer/reviewer-daily.sh$([ $WEEKLY = 1 ] && echo ' --weekly'). Repo: $REPO. Last run: ${LAST_AT:-never}${LAST_SHA:+ (commit ${LAST_SHA[1,8]})}."
+w "Generated $(date '+%F %H:%M %Z') by agents/reviewer/reviewer-daily.sh$([ $WEEKLY = 1 ] && echo ' --weekly'). Repo: $REPO. Last run: ${LAST_AT:-never}${LAST_SHA:+ (commit ${LAST_SHA[1,8]})}."
 w ""
 
 # ---- 1. Mirrors: drift before refresh (= skills and automations changed since the last export), then refresh + commit
@@ -466,6 +466,6 @@ w "## End"
 w "Next: follow $ENGINE/agents/reviewer/REVIEWER.md section 3 and write ~/.openclaw/workspace/memory/reviewer-report-$DATE.md."
 
 if [ $SAVE = 1 ]; then
-  printf 'sha=%s\nat=%s\n' "$(git rev-parse HEAD)" "$(TZ=Asia/Bangkok date '+%F %H:%M %Z')" > "$STATE/last-run"
+  printf 'sha=%s\nat=%s\n' "$(git rev-parse HEAD)" "$(date '+%F %H:%M %Z')" > "$STATE/last-run"
 fi
 echo "INPUT $OUT"

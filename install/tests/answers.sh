@@ -89,17 +89,3 @@ bash "$T/consumers.sh" || fail "consumers"
 grep -q 'answers_get telegram)" = later' install.sh || fail "Telegram step must read the journey answer"
 echo "PASS Telegram 'later' read back; website answers select workflows without the app; nothing selected otherwise"
 
-# 4. The mind the owner picked drives the Claude Code sign-in and the OpenClaw provider
-{
-  printf '%s\n' 'set -u' 'ok() { echo "OK $*"; }' 'warn() { :; }' 'TTY_OK=0; WELCOME_TMP=""'
-  awk '/^# ---------- Onboarding answers \(--answers/{p=1} /^# ---------- 0. Preflight/{p=0} p' "$ROOT/install.sh"
-  printf '%s\n' 'model_choice >/dev/null; echo "$MODEL_CHOICE"'
-} > "$T/model.sh"
-mkdir -p "$HOME/.config/alta"
-printf '{"model":"local"}\n' > "$FILE"; [ "$(bash "$T/model.sh")" = local ] || fail "model from the app answers"
-printf '{"model":"codex"}\n' > "$FILE"; [ "$(ALTA_MODEL=claude bash "$T/model.sh")" = claude ] || fail "ALTA_MODEL wins"
-printf '{"model":"tee"}\n' > "$FILE"; [ "$(bash "$T/model.sh")" = claude ] || fail "unknown model falls back to claude"
-printf '{}\n' > "$FILE"; [ "$(bash "$T/model.sh")" = claude ] || fail "no answer, no app: claude, as before"
-grep -qF 'if [ "$MODEL_CHOICE" != claude ]; then' install.sh || fail "Claude Code sign-in must follow the choice"
-for f in oc_local_onboard oc_codex_onboard; do grep -q "MODEL_CHOICE\" = ${f#oc_}" install.sh 2>/dev/null || grep -q "&& $f; then" install.sh || fail "$f not wired"; done
-echo "PASS model: the app's answer picks local/codex/claude, ALTA_MODEL overrides, claude when unanswered; provider steps wired"
