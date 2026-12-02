@@ -148,6 +148,11 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t72 | If you ask me the same thing three times, the Architect will offer to build a tool for it. You decide. |
 | t73 | Each morning, the Operator can send you a short briefing: what's on today, and what needs you. |
 | t74 | That's connected. Here's something to try first. |
+| t75 | I'm still waiting for Claude. Look for the Terminal window with Claude in it, and follow the steps. Can't find it? Click Open Claude in Terminal. |
+| t76 | Still not connected? It happens. You can keep trying, or choose another mind for now, below. You can switch back to Claude any time. |
+| t77 | Claude is connected. I'll think with it from now on. |
+| t78 | Let's connect Claude now. I'll wait here until it's done: |
+| t79 | Which mind instead? You can come back to Claude any time. |
 
 ## Beats
 

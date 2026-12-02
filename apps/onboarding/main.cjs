@@ -3,7 +3,7 @@
 // 1. Opened by the installer (launch.json, first launch): the installer's own server, the film, then the team while it installs.
 // 2. Opened again later from the Dock, or once the installer's server is gone: Alta starts its own local server
 //    (site/server.py, Python stdlib, 127.0.0.1, one-use token) and stops it when the app quits.
-const {app, BrowserWindow, session} = require('electron');
+const {app, BrowserWindow, session, shell} = require('electron');
 const {spawn} = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -74,7 +74,8 @@ function open(url, receipt){
     win = new BrowserWindow({width: 1360, height: 880, minWidth: 390, minHeight: 640, titleBarStyle: 'hiddenInset',
       backgroundColor: '#000000', title: 'Alta', show: false,
       webPreferences: {session: ses, contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true}});
-    win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+    // a link in a chat answer (target=_blank) opens in the owner's browser, https only; never a new app window
+    win.webContents.setWindowOpenHandler(({url}) => { if (/^https:\/\/[^\s]+$/.test(url)) shell.openExternal(url); return {action: 'deny'}; });
     win.webContents.on('will-navigate', (event, target) => { if (new URL(target).origin !== origin) event.preventDefault(); });
     win.webContents.on('will-attach-webview', event => event.preventDefault());
     win.webContents.on('did-fail-load', (_e, code, _d, _u, mainFrame) => { if (mainFrame && code !== -3) recover(); });

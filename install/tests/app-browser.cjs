@@ -71,6 +71,12 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
         await p.click('#ask .chip:nth-child(1)'); }],
       [/Which mind/, async () => { shots.push(await p.shot('meet-daemon-model'));
         if (!await p.ev('document.querySelector("#ask .opt:nth-child(4)").disabled')) throw Error('private cloud should be Soon'); await opt(2); }],
+      // Claude chosen: the onboarding holds until it is connected (demo: never, until the page is told so)
+      [/Let's connect Claude now/, async () => { shots.push(await p.shot('meet-claude-wait'));
+        await sleep(400); if (!/Let's connect Claude now/.test(await q())) throw Error('moved on before Claude was connected');
+        await p.ev('connSeen = []; modelState = async () => ({claude: true, codex: false, cli: true})');
+        await p.until('!document.getElementById("conn").hidden', 5000, 'Claude connected screen'); shots.push(await p.shot('meet-claude-connected'));
+        await p.click('#connClose'); }],
       [/build those maps/, async () => { shots.push(await p.shot('meet-setup-memory')); await opt(2); }],
       // the memory key, right here: a malformed one first, then a good one; handed to the installer, never in the answers
       [/Which one do you use/, () => opt(1)],
@@ -192,7 +198,9 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     await p2.click('#team .mate:nth-child(3)');
     if (!await p2.ev('[...document.querySelectorAll("#log .msg")].some(m => m.textContent === "Move my 3pm")')) throw Error('history lost');
     console.log('PASS restart: the app opens on the dashboard, chat history kept');
-    await p2.ev('connBase = {claude: false, codex: false, google: false, telegram: false}; connSeen = []; SYS.connected = {gmail: true, calendar: true}; connCheck()');
+    await p2.ev('connBase = {claude: false, codex: false, google: false, telegram: false}; connSeen = []; SYS.connected = {claude: true}; connCheck()');
+    if (!await p2.ev('document.getElementById("conn").hidden')) throw Error('connected screen for Claude, which the owner did not set out to connect here');
+    await p2.ev('connWant.add("google"); SYS.connected = {claude: true, gmail: true, calendar: true}; connCheck(); 0');
     if (await p2.ev('document.getElementById("conn").hidden')) throw Error('no connected screen when Google came through');
     if (!/is connected to Google/.test(await p2.ev('document.getElementById("connTitle").textContent'))) throw Error('connected title');
     shots.push(await p2.shot('connected-google'));
@@ -201,6 +209,35 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     await p2.ev('connCheck()'); if (!await p2.ev('document.getElementById("conn").hidden')) throw Error('connected screen shown twice');
     await p2.ev('document.getElementById("text").value = ""');
     console.log('PASS connected: Google coming through shows its screen once, a first question goes to the chat box');
+
+    // ---- 5b. Claude chosen: wait until it is connected; or choose another mind
+    await p2.ev('document.getElementById("home").hidden = true; document.getElementById("meet").hidden = false; A.model = "claude"; connSeen = []; window.st = {claude: false, codex: false, cli: true}; modelState = async () => st; window.mw = modelWait(); 0');
+    await p2.until('/Choose another mind/.test(document.getElementById("ask").textContent) && /Open Claude in Terminal/.test(document.getElementById("ask").textContent)', 5000, 'Claude wait step');
+    await sleep(300); if (await p2.ev('document.getElementById("ask").textContent === ""')) throw Error('wait step moved on before Claude was connected');
+    await p2.ev('st.claude = true');
+    await p2.until('!document.getElementById("conn").hidden && /connected to Claude/.test(document.getElementById("connTitle").textContent)', 5000, 'Claude connected screen');
+    await p2.click('#connTry .chip');
+    await p2.until('/Saved/.test(document.querySelector("#connTry .chip").textContent)', 3000, 'chip feedback during the onboarding');
+    await p2.until('document.getElementById("conn").hidden && afterPrompt !== ""', 5000, 'screen closes, question kept');
+    await p2.ev('mw');
+    await p2.ev('st.claude = false; window.mw = modelWait(); 0');
+    await p2.until('/Choose another mind/.test(document.getElementById("ask").textContent)', 5000, 'Claude wait step again');
+    await p2.ev('[...document.querySelectorAll("#ask button")].find(b => b.textContent === "Choose another mind").click()');
+    await p2.until('/Which mind instead/.test(document.getElementById("ask").textContent)', 5000, 'another mind');
+    if (await p2.ev('[...document.querySelectorAll("#ask .opt b")].some(b => /^Claude/.test(b.textContent))')) throw Error('Claude offered again');
+    await p2.ev('[...document.querySelectorAll("#ask .opt")].find(b => /On this Mac/.test(b.textContent)).click()'); await p2.ev('mw');
+    if (read('onboarding.json').model !== 'local') throw Error('new mind not saved');
+    await p2.ev('home()');
+    if (!/./.test(await p2.ev('document.getElementById("text").value'))) throw Error('kept question not in the chat box');
+    await p2.ev('document.getElementById("text").value = ""');
+    await p2.ev('openChat("daemon"); chats.daemon = [{from: "daemon", text: "## Today\\n**Two** meetings and `npm test`:\\n- one\\n- two\\n\\n<img src=x onerror=window.pwned=1> [docs](https://example.com) [bad](javascript:alert(1))\\n```\\ncode <b>\\n```"}]; renderLog()');
+    const mdOk = await p2.ev(`(() => { const m = document.querySelector("#log .msg.md"); return !!m && !!m.querySelector("h4") && m.querySelector("strong").textContent === "Two"
+      && m.querySelectorAll("li").length === 2 && !m.querySelector("img, b") && m.querySelector("a").href === "https://example.com/" && m.querySelectorAll("a").length === 1
+      && m.querySelector("pre code").textContent === "code <b>" && !window.pwned; })()`);
+    if (!mdOk) throw Error('markdown not rendered safely: ' + await p2.ev('document.querySelector("#log .msg") && document.querySelector("#log .msg").innerHTML'));
+    shots.push(await p2.shot('chat-markdown')); await p2.ev('chats.daemon = []; renderLog()');
+    console.log('PASS markdown: headings, bold, code, lists and https links rendered as elements; raw HTML and javascript: links stay text');
+    console.log('PASS model wait: holds until Claude is connected, then its screen; a chip keeps its question for the chat; another mind can be chosen');
 
     // ---- 6. waiting while the install runs: a tip tied to the step, a question to keep for the chat
     server.kill(); await sleep(200);

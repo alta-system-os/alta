@@ -53,7 +53,8 @@ def read_done(path):
     if not isinstance(d, dict) or not isinstance(d.get('ok'), bool):
         return None
     fails = d.get('fails') if isinstance(d.get('fails'), int) and 0 <= d.get('fails') < 100 else 0
-    return {'ok': d['ok'], 'fails': fails, 'telegram': bot if isinstance(bot, str) and BOT.fullmatch(bot) else None}
+    return {'ok': d['ok'], 'fails': fails, 'telegram': bot if isinstance(bot, str) and BOT.fullmatch(bot) else None,
+            'stopped': d.get('stopped') is True}
 
 
 def openclaw():
@@ -535,6 +536,21 @@ def probe_system(info, demo):
     info['probed'] = True
 
 
+def model_signed_in(demo):
+    """Read-only and cheap, for the onboarding's wait on the chosen mind: Claude Code signed in (its Keychain item exists;
+    the secret is never read), Codex signed in, and whether the claude command is on this Mac yet."""
+    if demo:
+        return {'claude': False, 'codex': False, 'cli': False}
+    home = Path.home()
+    try:
+        claude = subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', 'Claude Code-credentials'],
+                                capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        claude = False
+    return {'claude': claude or (home / '.claude' / '.credentials.json').is_file(),
+            'codex': (home / '.codex' / 'auth.json').is_file(), 'cli': bool(claude_cli())}
+
+
 def probe_connected(info, demo):
     """Read-only: which next steps are already done on this Mac, so the dashboard checks them off by itself.
     Claude signed in (its Keychain item exists; the secret is never read), Codex signed in, and Gmail / Google Calendar
@@ -784,6 +800,11 @@ def serve(args):
                                             'embeddings_setup': bool(embkey.path) and not (args.done and read_done(args.done)),
                                             'embeddings_key': embkey.given,
                                             'connected': info.get('connected') or {}}).encode())
+            elif url.path == '/api/model':
+                m = model_signed_in(chat_mode == 'demo')
+                if m['claude'] or m['codex']:   # the dashboard's next steps catch up at once
+                    info['connected'] = {**(info.get('connected') or {}), **{k: True for k in ('claude', 'codex') if m[k]}}
+                self.reply(200, json.dumps(m).encode())
             elif url.path == '/api/google':
                 self.reply(200, json.dumps(google.status(live=parse_qs(url.query).get('live') == ['1'])).encode())
             elif url.path == '/api/chats':
