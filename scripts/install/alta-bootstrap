@@ -3157,6 +3157,19 @@ def lsof_bin():
     return os.environ.get("ALTA_BOOTSTRAP_LSOF", "/usr/sbin/lsof")
 
 
+def pg_data_dir(formula=None):
+    """The data folder brew services starts formula's cluster from (<brew prefix>/var/<formula>), or None when it
+    cannot be known (a fake brew without ALTA_BOOTSTRAP_PG_DATA)."""
+    d = os.environ.get("ALTA_BOOTSTRAP_PG_DATA")
+    if d:
+        return d
+    if os.environ.get("ALTA_BOOTSTRAP_BREW"):
+        return None
+    b = brew_bin()
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(b))), "var", formula or pg_formula()) \
+        if os.path.isabs(b) else None
+
+
 def formula_installed(f):
     b = brew_bin()
     if not os.access(b, os.X_OK):
@@ -3311,12 +3324,31 @@ def s3_postgres(opts, ctx):
             S3["pg"] = "blocked"
             return "fail"
     if not pg_ready():
+        data = pg_data_dir(pgf)
+        if not missing and data and not os.path.isfile(os.path.join(data, "PG_VERSION")):
+            R.line("DIFF", w, f"create its data folder {data.replace(HOME, '~', 1)} (missing): brew postinstall {pgf} "
+                   "(initdb, empty)")
         R.line("DIFF", w, later[0])
         if not apply:
             for x in later[1:]:
                 R.line("DIFF", w, x)
             S3["pg"] = "planned"
             return "diff"
+        # Formula installed but its data folder gone (deleted by hand after a test, cedric-mac-mini 2026-12-02): brew
+        # services starts nothing and says nothing. Homebrew's own postinstall runs initdb into an empty folder only.
+        if data and not os.path.isfile(os.path.join(data, "PG_VERSION")):
+            if os.path.isdir(data) and os.listdir(data):
+                R.line("FAIL", w, f"{data} exists without PG_VERSION and is not empty: alta-bootstrap never touches it; "
+                       "move it aside, then re-run")
+                S3["pg"] = "blocked"
+                return "fail"
+            rc, out, err = run([brew, "postinstall", pgf], env=brew_env(), timeout=300)
+            if not os.path.isfile(os.path.join(data, "PG_VERSION")):
+                R.line("FAIL", w, f"brew postinstall {pgf} (exit {rc}) did not create {data}: "
+                       f"{script_failure(out, err)[:200]}; run `brew postinstall {pgf}`, then re-run")
+                S3["pg"] = "blocked"
+                return "fail"
+            R.line("OK", w, f"{pgf} data folder created (initdb)")
         rc, out, err = run([brew, "services", "start", pgf], env=brew_env(), timeout=120)
         if not pg_wait():
             R.line("FAIL", w, f"brew services start {pgf} (exit {rc}): Postgres does not answer on "
@@ -4921,6 +4953,9 @@ if "--cask" not in a:
         if not st.get("never_starts"): st["running"] = True
     elif a[:2] == ["services", "stop"]:
         if a[2] == st["service"] and not st.get("never_stops"): st["running"] = False
+    elif a[:1] == ["postinstall"] and os.environ.get("ALTA_BOOTSTRAP_PG_DATA"):
+        os.makedirs(os.environ["ALTA_BOOTSTRAP_PG_DATA"], exist_ok=True)
+        open(os.path.join(os.environ["ALTA_BOOTSTRAP_PG_DATA"], "PG_VERSION"), "w").write("18\n")
     else:
         rc = 2
     json.dump(st, open(S, "w")); sys.exit(rc)
@@ -5935,6 +5970,22 @@ def selftest():
     rc, out = bs("plan", "--embeddings", "gpu", extra={"HOME": h, "BOOTSTRAP_FAKE_STATE": s}, drop=nodrop)
     t("embeddings: --embeddings takes ollama or cloud (exit 64)", rc == 64 and "--embeddings takes ollama or cloud" in out,
       out[-200:])
+
+    # formula installed, its data folder deleted by hand (cedric-mac-mini 2026-12-02): brew postinstall (initdb) first
+    h, s = s3_home("pg-nodata", pg={"installed": ["postgresql@18", "pgvector"], "running": False, "db": False,
+                                    "vector": False})
+    _pgd = os.path.join(h, "pgdata-gone")
+    rc, out = s3_run("plan", h, s, extra={"ALTA_BOOTSTRAP_PG_DATA": _pgd})
+    t("S3 postgres, data folder missing: plan shows brew postinstall (initdb), writes nothing",
+      re.search(r"^  DIFF  S3 postgres +create its data folder .*brew postinstall postgresql@18 \(initdb, empty\)", out, re.M)
+      and not os.path.exists(_pgd), out[-500:])
+    rc, out = s3_run("apply", h, s, extra={"ALTA_BOOTSTRAP_PG_DATA": _pgd})
+    _br = [b["argv"][:2] for b in json.load(open(s + ".pg"))["brew"] if b["argv"][:1] in (["postinstall"], ["services"])
+           and b["argv"][1:2] != ["list"]]
+    t("S3 postgres, data folder missing: apply runs brew postinstall before brew services start",
+      re.search(r"^  OK    S3 postgres +postgresql@18 data folder created \(initdb\)", out, re.M)
+      and os.path.isfile(os.path.join(_pgd, "PG_VERSION"))
+      and _br[:2] == [["postinstall", "postgresql@18"], ["services", "start"]], out[-500:] + str(_br))
 
     # fresh Mac: no Postgres, no brain
     h, s = s3_home("native-fresh", pg={"installed": [], "running": False, "db": False, "vector": False}, brain=False)

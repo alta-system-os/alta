@@ -777,6 +777,14 @@ claude_first_run_done() { jq -e '.hasCompletedOnboarding == true' "$HOME/.claude
 # a whole word OK: an error such as "OAuth token has expired" holds the letters "ok" and must not count as an answer
 claude_answers() { ( cd "$HOME" && bounded 120 "$CLAUDE" -p --no-session-persistence "Reply with the single word OK" ) | grep -qiw 'ok'; }
 claude_ready() { claude_signed_in && claude_first_run_done && claude_answers; }
+# A Mac that kept an older sign-in in the Keychain but has no Claude Code account on record (~/.claude.json without
+# oauthAccount: a reinstall after uninstall.sh, which leaves the Keychain) answered with that old token while the owner
+# was still on Claude Code's sign-in screen (cedric-mac-mini, 2026-12-02). There, only a sign-in made in the window
+# counts: the Keychain item's modification date (attributes only, never the secret) or Claude Code's auth status must
+# change first.
+claude_stale() { claude_signed_in && ! jq -e '.oauthAccount' "$HOME/.claude.json" >/dev/null 2>&1; }
+claude_auth_mark() { security find-generic-password -s "Claude Code-credentials" 2>/dev/null | grep '"mdat"'
+  bounded 30 "$CLAUDE" auth status --json; }
 CLAUDE_OK=0
 CLAUDE_POLL="${ALTA_CLAUDE_POLL:-10}"; CLAUDE_WAIT="${ALTA_CLAUDE_WAIT:-1800}"
 prefetch_openclaw
@@ -824,7 +832,7 @@ EOS
     tty_say "  This window checks every ${CLAUDE_POLL} s and continues by itself."
     tty_say "  To continue without Claude Code, type skip and press Enter here."
     echo "  waiting for the Claude Code sign-in in a second Terminal window (cd ~/alta_system && claude)" >>"$LOG" 2>/dev/null || true
-    waited=0; noted=0
+    waited=0; noted=0; mark0=""; ! claude_stale || mark0="$(claude_auth_mark)"
     while :; do
       # macOS /bin/bash 3.2 returns 1 for both a read timeout and end of input: a failed read that took no time is
       # end of input (Ctrl-D); a timeout always takes the poll interval (>= 1 s)
@@ -834,7 +842,7 @@ EOS
       case "$ans" in skip|SKIP) warn "Claude Code not signed in: run 'claude' once, then re-run this script"; break ;; esac
       if model_switched; then CLAUDE=""; break; fi
       waited=$((waited + CLAUDE_POLL))
-      if claude_signed_in; then
+      if claude_signed_in && { [ -z "$mark0" ] || [ "$(claude_auth_mark)" != "$mark0" ]; }; then
         if claude_first_run_done && claude_answers; then ok "signed in, and it answers"; CLAUDE_OK=1; break; fi
         if [ "$noted" = 0 ] && ! claude_first_run_done; then
           tty_say "  signed in; waiting for Claude Code's first run to finish (type /exit at its prompt)"; noted=1

@@ -226,6 +226,7 @@ l_claude="$(grep -n '^  step "Claude Code sign-in' "$SRC" | cut -d: -f1)"; l_pro
   && ok "order: Claude Code sign-in (line $l_claude) comes before the OpenClaw model provider (line $l_prov)" || bad "order Claude/OpenClaw"
 { echo 'prefetch_openclaw() { :; }'; slice '# ---------- 7.' '# ---------- 8.'; } > "$TMP/claude.sh"   # the OpenClaw prefetch is section 6's
 mkdir -p "$TMP/rbin"; ln -sf /usr/bin/jq "$TMP/rbin/jq"
+printf '#!/bin/sh\nexit 44\n' > "$TMP/rbin/security"; chmod +x "$TMP/rbin/security"   # never this Mac's Keychain
 # fake claude: state in $HOME (.fake-signed-in, ~/.claude.json). The "second Terminal window" is simulated by
 # `auth status` itself: after FAKE_SIGNIN_AFTER status calls it signs in and finishes the first run; after
 # FAKE_ONBOARD_AFTER calls it only finishes the first run. -p answers OK only when signed in and onboarded
@@ -238,10 +239,12 @@ case "$1" in
   auth) case "$2" in
           status) n=$(( $(cat "$HOME/status.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$HOME/status.n"
                   if [ -n "${FAKE_SIGNIN_AFTER:-}" ] && [ "$n" -ge "$FAKE_SIGNIN_AFTER" ]; then
-                    touch "$HOME/.fake-signed-in"; echo '{"hasCompletedOnboarding": true}' > "$HOME/.claude.json"; fi
+                    [ "$(cat "$HOME/.fake-signed-in" 2>/dev/null)" = new ] || echo new > "$HOME/.fake-signed-in"
+                    echo '{"hasCompletedOnboarding": true, "oauthAccount": {}}' > "$HOME/.claude.json"; fi
                   if [ -n "${FAKE_ONBOARD_AFTER:-}" ] && [ "$n" -ge "$FAKE_ONBOARD_AFTER" ]; then
                     echo '{"hasCompletedOnboarding": true}' > "$HOME/.claude.json"; fi
-                  [ -f "$HOME/.fake-signed-in" ] && echo '{"loggedIn": true}' || echo '{"loggedIn": false}'; exit 0 ;;
+                  [ -f "$HOME/.fake-signed-in" ] && echo "{\"loggedIn\": true, \"as\": \"$(cat "$HOME/.fake-signed-in")\"}" \
+                    || echo '{"loggedIn": false}'; exit 0 ;;
           login) touch "$HOME/.fake-signed-in"; exit 0 ;;
         esac ;;
   -p) [ -z "${FAKE_CLAUDE_MUTE:-}" ] && [ -f "$HOME/.fake-signed-in" ] && grep -q '"hasCompletedOnboarding": true' "$HOME/.claude.json" 2>/dev/null \
@@ -275,11 +278,21 @@ CASE_ENV="$RPATH" run_case cdone '' claude
 has cdone 'signed in, and it answers' && ! has cdone 'SECOND Terminal' && never_opened cdone \
   && ok "Claude already signed in and onboarded (the rerun): no wait, no launch, just the answer check" || { bad "Claude done"; show cdone; calls cdone; }
 
-claude_home csigned; touch "$TMP/home-csigned/.fake-signed-in"
-CASE_HOLD=8 CASE_ENV="$RPATH $FAST FAKE_ONBOARD_AFTER=4" run_case csigned '' claude
+claude_home csigned; touch "$TMP/home-csigned/.fake-signed-in"; echo '{"oauthAccount": {}}' > "$TMP/home-csigned/.claude.json"
+CASE_HOLD=8 CASE_ENV="$RPATH $FAST FAKE_ONBOARD_AFTER=5" run_case csigned '' claude
 has csigned 'signed in, and it answers' && [ "$(grep -c "waiting for Claude Code's first run" "$TMP/csigned.out")" = 1 ] && never_opened csigned \
   && ok "Claude signed in but first run not done (the M4 Pro case): waits for /exit in the other window, says so once" \
   || { bad "Claude signed, no first run"; show csigned; calls csigned; }
+
+# an older sign-in kept in the Keychain, no account on record (a reinstall after uninstall.sh, cedric-mac-mini): the
+# first run finishing (FAKE_ONBOARD_AFTER) is not enough, only the sign-in made in the window (FAKE_SIGNIN_AFTER) is
+claude_home cstale; echo old > "$TMP/home-cstale/.fake-signed-in"
+CASE_HOLD=12 CASE_ENV="$RPATH $FAST FAKE_ONBOARD_AFTER=3 FAKE_SIGNIN_AFTER=7" run_case cstale '' claude
+p1="$(grep -n '^claude -p' "$TMP/home-cstale/claude.calls" | head -1 | cut -d: -f1)"
+s7="$(grep -n '^claude auth status' "$TMP/home-cstale/claude.calls" | sed -n 7p | cut -d: -f1)"
+has cstale 'signed in, and it answers' && [ -n "$p1" ] && [ -n "$s7" ] && [ "$p1" -gt "$s7" ] && never_opened cstale \
+  && ok "Claude: an older sign-in left in the Keychain does not count; only the owner's sign-in in the window does" \
+  || { bad "Claude stale sign-in"; show cstale; calls cstale; }
 
 claude_home cmute
 CASE_ENV="$RPATH $FAST FAKE_CLAUDE_MUTE=1" run_case cmute 'skip\n' claude
