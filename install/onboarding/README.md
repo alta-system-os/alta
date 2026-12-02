@@ -36,8 +36,28 @@ does not change the approved Engine pin.
 - Installer exit kills the worker and server. Parent death or 30 minutes without user activity stops the server;
   status polling does not reset the idle timer. Already loaded pages explain how to continue in chat.
 
-Known keys: `daemon_name`, `telegram` (yes/later), `briefing` (yes/no), `briefing_time` (HH:MM), `briefing_topics`,
-`tablet` (remarkable/ipad/none), `import_ai` (yes/no), `first_priority` (max 140; `daemon_name` max 24). No default Daemon name. No stored secrets.
+Known keys: `daemon_name`, `model` (local/claude/codex), `telegram` (yes/later), `import_ai` (yes/no), `first_priority`,
+`briefing` (yes/no), `briefing_time` (HH:MM), `briefing_topics`, `tablet` (remarkable/ipad/none), `updates` (ask/auto),
+`backup` (drive/cloud/later) (`first_priority` max 140; `daemon_name` max 24, any name). No default Daemon name. No stored secrets.
+
+## The app: film, then the team, then the owner's universe
+
+- `/start` routes on `~/.config/alta/app.json` (`film_seen`, `met`, `onboarded`, 0600): the film the first time,
+  `/app.html` after. In app mode the film asks nothing; at its end it saves `film_seen` and hands over to the team.
+- `app/app.html` (one file, one inline script, CSP-pinned): the galaxy with the four forces on one shared orbit.
+  **Meet**: the Daemon (name, model, Telegram), Architect (past chats, first project), Operator (briefing, time,
+  topics), Reviewer (tablet, updates), Guardian (the rule, backups) each speak and ask in turn, as choices with
+  "Later" everywhere. Answers go to `POST /api/answers`; a reload resumes where it stopped. During an install the
+  finale waits for `/api/status`. **Home**: team status (`/api/system`), next steps built from the answers (each
+  prefills a message to the Daemon), chats per agent, Telegram QR, Settings (re-ask one agent, meet the team again,
+  replay the film).
+- Chats: `GET /api/chats`, `POST /api/chat {agent,text}`; history in `~/.local/share/alta/app/chats.json` (0600).
+  `--chat openclaw` (default) sends to the OpenClaw agent on session `agent:<id>:alta-app`; `--chat demo` gives
+  canned replies (tests, demo); `--chat off` disables the composer.
+- `--persistent` (with `--parent <pid>`) keeps the server alive for the app's lifetime instead of the install's.
+
+Try it without installing anything: `bash apps/onboarding/demo.sh` (scratch data and demo replies;
+`--live` talks to the real agents; `--fast` shortens the film).
 
 ## Website mode and `--answers`
 
@@ -76,9 +96,10 @@ app may already have consumed the original token. The ready receipt is written b
 not inside Alta.app: writing inside a signed bundle invalidates its signature, even with ad-hoc signing. No remote web content/fonts, popups, webviews or permissions;
 renderer sandbox and context isolation on, Node integration off. Frameless window: drag the top bar, Cmd-Q quits.
 
-The app is currently an **installer shell**, not persistent chat. Its one-use URL expires with the installer;
-subsequent conversations happen in OpenClaw. A future chat/settings shell must explicitly define a persistent
-local service and authentication lifecycle rather than retaining this installer token.
+Later launches (from the Dock), or once the installer's server is gone, Alta.app starts its own server
+(`site/server.py --persistent --parent <pid>`, fresh one-use token, in-memory session) and stops it on quit; a
+watchdog switches over if the installer's server dies mid-session. `launch.sh` with no argument builds a
+standalone bundle; `ALTA_APP_DEST` builds elsewhere, `ALTA_APP_NO_OPEN=1` only builds.
 
 ## Checks
 
@@ -91,6 +112,9 @@ python3.13 scripts/install/alta-bootstrap selftest
 python3 views/galaxy/tests/test_alta_map.py
 # With Playwright available on NODE_PATH, and Chrome installed:
 node install/tests/onboarding-browser.cjs
+node install/tests/journey-browser.cjs   # the film, web and app mode
+node install/tests/app-browser.cjs       # meet the team, dashboard, chats, settings, restart
+node install/tests/electron-app.cjs      # the real Alta.app bundle, first and second launch
 ```
 
 Browser checks write all 15 step screenshots plus a mobile view to `.preview/`. Server tests use temporary homes

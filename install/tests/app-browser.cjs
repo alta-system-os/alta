@@ -59,7 +59,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
       await ready(); const text = await q();
       if (!re.test(text)) throw Error(`expected ${re}, got "${text}"`); await act(); await sleep(120); }
     await p.until('[...document.querySelectorAll("#stream .primary")].some(b => !b.disabled)', 15000, 'finale');
-    await sleep(400); shots.push(await p.shot('meet-ready'));
+    await sleep(1600); shots.push(await p.shot('meet-ready'));
     const want = {daemon_name: 'Nova', model: 'claude', telegram: 'yes', first_priority: 'Chasing unpaid invoices', briefing: 'yes',
       briefing_time: '07:30', briefing_topics: "Today's meetings, Mail that needs me, Tasks due", tablet: 'ipad', updates: 'ask', backup: 'drive'};
     const saved = read('onboarding.json');
