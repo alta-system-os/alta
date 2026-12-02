@@ -74,6 +74,8 @@ def open_for_user(target, done):
     """Fixed commands only: Telegram's public bot page, or the OpenClaw Control UI (its token never reaches the page)."""
     if target == 'telegram' and done['telegram']:
         cmd = ['/usr/bin/open', 'https://t.me/' + done['telegram']]
+    elif target == 'botfather':   # Telegram's own bot for making bots (fixed public URL)
+        cmd = ['/usr/bin/open', 'https://t.me/BotFather']
     elif target == 'chat' and openclaw():
         cmd = [openclaw(), 'dashboard']
     elif target == 'claude' and claude_cli():
@@ -519,6 +521,10 @@ def serve(args):
                     pass
                 self.reply(200, json.dumps({'status': status, 'step': step, 'total': total, 'done': self.done(),
                                             'installing': True}).encode())
+            elif url.path == '/api/botfather-qr.svg':   # the same, for the phone
+                sys.path.insert(0, str(here))
+                import qr
+                self.reply(200, qr.svg('https://t.me/BotFather').encode(), 'image/svg+xml')
             elif url.path == '/api/telegram-qr.svg':
                 done = self.done() or {'telegram': info.get('telegram')}
                 if done and done['telegram']:

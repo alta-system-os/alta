@@ -121,7 +121,7 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t45 | You chose 1Password: once you sign in to it, I reach only the secrets you allow, and only with your yes. |
 | t46 | Your work stays on this Mac. Later, I'll offer to keep a private copy of it online. Nothing goes up until you say yes. |
 | t47 | Then let's do it now. On Telegram, I'm a bot of your own: you create it, and only you can talk to me there. |
-| t48 | In Telegram, three steps with BotFather: send it slash newbot, pick a name for me and a username ending in bot, then paste the token it sends you here. |
+| t48 | Let's create my bot. Open BotFather, with the button or the code, and tap Start. Send slash newbot, then a name for me, then a username ending in bot. BotFather answers with a token: copy it, and paste it here. |
 | t49 | Got it, that's me. Now a group for us, with one topic for each of the team. |
 | t50 | In Telegram, create a group and turn on Topics. Add me as an admin who can manage topics, send a hello there, then tell me to check. |
 | t51 | That's it. Once the install has set me up there, scan the code at the end and I'm on your phone. |

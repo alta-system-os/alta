@@ -73,11 +73,13 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
       [/1Password/, () => opt(1)],
       [/Where do you want to talk/, () => opt(1)],
       // Telegram, right here: a refused token, then the real one; the group check before and after the hello
-      [/three steps with @BotFather/, async () => { shots.push(await p.shot('meet-telegram-token'));
+      [/create my bot with @BotFather/, async () => { shots.push(await p.shot('meet-telegram-token'));
         if (await p.ev('document.querySelector("#ask input").type') !== 'password') throw Error('token field not hidden');
-        await p.click('#ask input'); await p.type('123456:' + 'B'.repeat(35)); await p.click('#ask .go');
+        if (!/\/newbot/.test(await p.ev('document.querySelector("#ask ol").textContent')) || await p.ev('document.querySelectorAll("#ask ol li").length') !== 5) throw Error('BotFather steps');
+        if (!await p.ev('document.querySelector("#ask .tgopen img").naturalWidth')) throw Error('BotFather QR not shown');
+        await p.click('#ask input'); await p.type('123456:' + 'B'.repeat(35)); await p.click('#ask form .go');
         await p.until('[...document.querySelectorAll("#stream .note")].some(n => /refused that token/.test(n.textContent))', 8000, 'refused token');
-        await ready(); await p.click('#ask input'); await p.type(GOOD); await p.click('#ask .go'); }],
+        await ready(); await p.click('#ask input'); await p.type(GOOD); await p.click('#ask form .go'); }],
       [/^In Telegram:$/, async () => { await p.click('#ask .go');
         await p.until('[...document.querySelectorAll("#stream .note")].some(n => /No group seen yet/.test(n.textContent))', 8000, 'no group yet');
         await ready(); shots.push(await p.shot('meet-telegram-group')); await p.click('#ask .go'); }],

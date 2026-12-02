@@ -73,6 +73,8 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
 .go{all:unset;cursor:pointer;padding:10px 17px;border-radius:999px;background:var(--ink);color:#000;font-weight:500;font-size:14px}
 .go:disabled{opacity:.35;cursor:default}
 #ask ol{margin:-2px 0 12px;padding-left:20px;font-size:14.5px;line-height:1.55}#ask ol li{margin-bottom:4px}#ask ol li::marker{color:rgb(var(--c))}
+.tgopen{display:flex;gap:14px;align-items:center;margin:0 0 12px}.tgopen img{width:86px;height:86px;border-radius:10px;background:#fff;padding:5px}
+.tgopen small{display:block;color:var(--dim);font-size:12.5px;margin-top:6px}.tgopen .go{display:inline-block}
 .later{all:unset;cursor:pointer;margin-top:11px;font-size:13px;color:var(--dim);border-bottom:1px solid #ffffff22}
 .finale{text-align:left}.finale h3{font-weight:300;font-size:30px;letter-spacing:-.02em;line-height:1.15;margin-bottom:8px}
 .finale h3 em{font-style:normal;color:var(--gold)}.finale p{color:var(--soft);margin-bottom:18px}
@@ -412,6 +414,7 @@ function el(tag, cls, text){ const e = document.createElement(tag); if (cls) e.c
 function ask(step){ return new Promise(done => {
   const box = $("ask"); box.replaceChildren(); box.appendChild(el("p", "q fade", step.q));
   requestAnimationFrame(() => { $("stream").scrollTop = 1e9; });   // the question grew: keep the last line in view
+  if (step.extra) box.appendChild(step.extra());
   if (step.list){ const ol = el("ol", "fade"); for (const li of vid(step.list)) ol.appendChild(el("li", "", li)); box.appendChild(ol); }
   if (step.qv) speak(step.qv);   // asked aloud; answering cuts it short
   const finish = v => { stopVoice(); box.replaceChildren(); done(v); };
@@ -467,13 +470,20 @@ async function runAgent(id, again){ const t = byId(id); showWho(t); $("stream").
 async function tgPost(body){ try { return await post("/api/telegram", body); } catch (e){ return {error: e.message}; } }
 async function tgLater(){ await tgPost({step: "cancel"}); bubble("Later", "you"); await saveAnswer({telegram: "later"});
   await say("No problem. Ask me any time, and we'll set it up together.", "t52"); }
+function botFatherOpen(){ const d = el("div", "tgopen fade"), img = el("img"), t = el("div"), b = el("button", "go", "Open BotFather");
+  img.src = "/api/botfather-qr.svg"; img.alt = "QR code for @BotFather";
+  b.onclick = async () => { try { await post("/api/open", {to: "botfather"}); b.textContent = "Opened in Telegram"; } catch { b.textContent = "Open t.me/BotFather"; } };
+  t.append(b, el("small", "", "Opens Telegram on this Mac. On your phone: scan the code.")); d.append(img, t); return d; }
 async function telegramSetup(){
   await say("Then let's do it now. On Telegram, I'm a bot of your own: you create it, and only you can talk to me there.", "t47");
   let bot = null;
   while (!bot){
-    const v = await ask({type: "secret", max: 100, q: "In Telegram, three steps with @BotFather:", qv: "t48", later: "Set it up later",
-      list: ["Open @BotFather and send /newbot.", "Pick a name for me, then a username ending in bot.", "BotFather replies with a token: copy it and paste it here."],
-      placeholder: "Bot token, such as 123456:ABC..."});
+    const v = await ask({type: "secret", max: 100, q: "Let's create my bot with @BotFather, Telegram's own bot for making bots:", qv: "t48", later: "Set it up later",
+      extra: botFatherOpen,
+      list: ["Open @BotFather (button above, or scan the code with your phone) and tap Start.", "Send /newbot.",
+        `Send a name for me, such as ${dname()}.`, `Send a username for me. It must end in bot, such as ${fold(dname()).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "my"}_home_bot.`,
+        "BotFather answers \"Done! Congratulations\" with a token, a line like 123456789:AAH... Copy that whole line and paste it here."],
+      placeholder: "Bot token, such as 123456789:AAH..."});
     if (v === null) return tgLater();
     bubble("Token pasted", "you");
     const r = await tgPost({step: "token", token: v});
