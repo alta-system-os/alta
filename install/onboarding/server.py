@@ -310,6 +310,53 @@ class Telegram:
         except (OSError, ValueError):
             return {}
 
+    # What "Done, check" says for each problem, with the fix (Telegram's own menus, Mac and phone alike).
+    EDIT = "tap the group's name at the top, then Edit (on Android, the pencil)"
+
+    def check_group(self):
+        """The latest group the bot is in, checked in the order the owner sets it up: in the group, Topics on, admin,
+        Manage topics, a hello from the owner. -> (http code, reply); each problem is named with its fix."""
+        upd = self.call('getUpdates', allowed_updates='["message","my_chat_member"]')
+        if not upd.get('ok'):
+            return 422, {'error': "Telegram didn't answer. Check your connection, then try again."}
+        moved, chats = {}, []   # a group with Topics turned on becomes a supergroup with a new id
+        for u in upd.get('result') or []:
+            m = u.get('message') or {}
+            if m.get('migrate_to_chat_id'):
+                moved[(m.get('chat') or {}).get('id')] = m['migrate_to_chat_id']
+            c = m.get('chat') or (u.get('my_chat_member') or {}).get('chat') or {}
+            if c.get('type') in ('group', 'supergroup'):
+                chats.append(c.get('id'))
+        if not chats:
+            return 422, {'error': f"I'm not in a group yet. Add @{self.bot} to your group as a member, then check again.", 'fix': 'add'}
+        gid = chats[-1]
+        for _ in range(3):
+            gid = moved.get(gid, gid)
+        chat = self.call('getChat', chat_id=gid).get('result') or {}
+        mem = self.call('getChatMember', chat_id=gid, user_id=self.bot_id).get('result') or {}
+        title = re.sub(r'[\x00-\x1f\x7f]', '', str(chat.get('title') or ''))[:80]
+        where = f' "{title}"' if title else ''
+        if not chat or mem.get('status') in (None, 'left', 'kicked'):
+            return 422, {'error': f"I'm not in{where or ' your group'} anymore. Add @{self.bot} to the group again, then check.", 'fix': 'add'}
+        if not chat.get('is_forum'):
+            return 422, {'error': f"Topics are off in{where or ' the group'}. To turn them on: {self.EDIT}, then switch on Topics. Then check again.", 'fix': 'topics'}
+        if mem.get('status') == 'member' or mem.get('status') == 'restricted':
+            return 422, {'error': f"I'm in{where}, but not an admin yet. {self.EDIT.capitalize()}, then Administrators, Add Admin, choose @{self.bot}, keep Manage Topics on, and Save.", 'fix': 'admin'}
+        if mem.get('status') == 'administrator' and not mem.get('can_manage_topics'):
+            return 422, {'error': f"I'm an admin, but without Manage Topics. {self.EDIT.capitalize()}, then Administrators, tap @{self.bot}, switch on Manage Topics, and Save.", 'fix': 'rights'}
+        self.group, self.title = gid, title
+        self.sender = None
+        for u in upd.get('result') or []:
+            m = u.get('message') or {}
+            f = m.get('from') or {}
+            if (m.get('chat') or {}).get('id') in (gid, *[k for k, v in moved.items() if v == gid]) and not f.get('is_bot') and isinstance(f.get('id'), int):
+                self.sender = f
+        if not self.sender:
+            return 200, {'title': self.title, 'sender': None}
+        name = ' '.join(x for x in (self.sender.get('first_name'), self.sender.get('last_name')) if x)
+        return 200, {'title': self.title, 'sender': {'name': re.sub(r'[\x00-\x1f\x7f]', '', name)[:80],
+                                                     'username': str(self.sender.get('username') or '')[:32]}}
+
     def step(self, body):
         """-> (http code, reply). Steps: token, group, owner (yes/no), cancel."""
         if not self.path:
@@ -334,35 +381,7 @@ class Telegram:
             if not self.token:
                 return 409, {'error': 'Paste your bot token first.'}
             if st == 'group':
-                upd = self.call('getUpdates', allowed_updates='["message","my_chat_member"]')
-                if not upd.get('ok'):
-                    return 422, {'error': "Telegram didn't answer. Check your connection, then try again."}
-                seen = []
-                for u in upd.get('result') or []:
-                    c = (u.get('message') or {}).get('chat') or (u.get('my_chat_member') or {}).get('chat') or {}
-                    if c.get('type') == 'supergroup' and c.get('id') not in seen:
-                        seen.append(c.get('id'))
-                if not seen:
-                    return 422, {'error': f'No group seen yet. Add @{self.bot} to your group, then send a message there.'}
-                gid = seen[-1]   # the latest one the bot saw
-                chat = self.call('getChat', chat_id=gid).get('result') or {}
-                if not chat.get('is_forum'):
-                    return 422, {'error': "Topics are off in that group. Turn them on in the group's settings, then check again."}
-                mem = self.call('getChatMember', chat_id=gid, user_id=self.bot_id).get('result') or {}
-                if not (mem.get('status') == 'creator' or (mem.get('status') == 'administrator' and mem.get('can_manage_topics'))):
-                    return 422, {'error': f"@{self.bot} isn't an admin with Manage topics yet. Fix it in the group, then check again."}
-                self.group, self.title = gid, re.sub(r'[\x00-\x1f\x7f]', '', str(chat.get('title') or ''))[:80]
-                self.sender = None
-                for u in upd.get('result') or []:
-                    m = u.get('message') or {}
-                    f = m.get('from') or {}
-                    if (m.get('chat') or {}).get('id') == gid and not f.get('is_bot') and isinstance(f.get('id'), int):
-                        self.sender = f
-                if not self.sender:
-                    return 200, {'title': self.title, 'sender': None}
-                name = ' '.join(x for x in (self.sender.get('first_name'), self.sender.get('last_name')) if x)
-                return 200, {'title': self.title, 'sender': {'name': re.sub(r'[\x00-\x1f\x7f]', '', name)[:80],
-                                                             'username': str(self.sender.get('username') or '')[:32]}}
+                return self.check_group()
             if st == 'owner':
                 if not self.group or not self.sender:
                     return 409, {'error': 'Check the group first.'}

@@ -25,11 +25,13 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     const send = (code, o) => { res.writeHead(code, {'Content-Type': 'application/json'}); res.end(JSON.stringify(o)); };
     if (tok !== GOOD) return send(401, {ok: false, description: 'Unauthorized'});
     if (method === 'getMe') return send(200, {ok: true, result: {id: 42, is_bot: true, username: 'nova_home_bot'}});
-    if (method === 'getUpdates') return send(200, {ok: true, result: ++updates < 2 ? [] : [
+    // "Done, check" five times: not in a group, Topics off, not an admin, no Manage Topics, no hello; then all set
+    if (method === 'getUpdates') return send(200, {ok: true, result: ++updates < 2 ? [] : updates < 6 ? [
+      {my_chat_member: {chat: {id: -1001234, type: 'supergroup', title: 'Nova HQ'}}}] : [
       {my_chat_member: {chat: {id: -1001234, type: 'supergroup', title: 'Nova HQ'}}},
       {message: {chat: {id: -1001234, type: 'supergroup'}, from: {id: 777, is_bot: false, first_name: 'Maya', username: 'maya_l'}, text: 'hello'}}]});
-    if (method === 'getChat') return send(200, {ok: true, result: {id: -1001234, title: 'Nova HQ', is_forum: true}});
-    if (method === 'getChatMember') return send(200, {ok: true, result: {status: 'administrator', can_manage_topics: true}});
+    if (method === 'getChat') return send(200, {ok: true, result: {id: -1001234, title: 'Nova HQ', is_forum: updates > 2}});
+    if (method === 'getChatMember') return send(200, {ok: true, result: updates < 4 ? {status: 'member'} : {status: 'administrator', can_manage_topics: updates > 4}});
     send(404, {ok: false}); }); });
   await new Promise(r => tg.listen(0, '127.0.0.1', r));
   const TG_API = 'http://127.0.0.1:' + tg.address().port;
@@ -88,9 +90,17 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
         await p.click('#ask input'); await p.type('123456:' + 'B'.repeat(35)); await p.click('#ask form .go');
         await p.until('[...document.querySelectorAll("#stream .note")].some(n => /refused that token/.test(n.textContent))', 8000, 'refused token');
         await ready(); await p.click('#ask input'); await p.type(GOOD); await p.click('#ask form .go'); }],
-      [/^In Telegram:$/, async () => { await p.click('#ask .go');
-        await p.until('[...document.querySelectorAll("#stream .note")].some(n => /No group seen yet/.test(n.textContent))', 8000, 'no group yet');
-        await ready(); shots.push(await p.shot('meet-telegram-group')); await p.click('#ask .go'); }],
+      [/^In Telegram, on your Mac or your phone:$/, async () => {
+        if (await p.ev('document.querySelectorAll("#ask ol li").length') !== 4) throw Error('group steps');
+        // each check names the problem and lights up the step that fixes it
+        for (const [re, lit] of [[/not in a group yet/, 0], [/Topics are off in "Nova HQ".*Edit.*switch on Topics/, 1], [/not an admin yet.*Add Admin/, 2],
+                                 [/without Manage Topics.*switch on Manage Topics/, 2], [/All set in "Nova HQ".*send hello/, 3]]){
+          await p.click('#ask .row .go');
+          await p.until(`[...document.querySelectorAll("#stream .note")].some(n => ${re}.test(n.textContent))`, 8000, String(re));
+          await ready();
+          if (await p.ev('[...document.querySelectorAll("#ask ol li")].findIndex(l => l.classList.contains("lit"))') !== lit) throw Error('lit step for ' + re);
+          if (lit === 1) shots.push(await p.shot('meet-telegram-topics-off')); }
+        await p.click('#ask .row .go'); }],
       [/Nova HQ.*Maya \(@maya_l\).*Is this you/, () => opt(1)],
       [/past ChatGPT/, () => opt(1)],
       [/how to export them/, async () => { if (!/Data controls/.test(await p.ev('document.querySelector("#ask ol").textContent'))) throw Error('export steps');

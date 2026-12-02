@@ -123,7 +123,7 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t47 | Then let's do it now. On Telegram, I'm a bot of your own: you create it, and only you can talk to me there. |
 | t48 | Let's create my bot. Open BotFather, with the button or the code, and tap Start. Send slash newbot, then a name for me, then a username ending in bot. BotFather answers with a token: copy it, and paste it here. |
 | t49 | Got it, that's me. Now a group for us, with one topic for each of the team. |
-| t50 | In Telegram, create a group and turn on Topics. Add me as an admin who can manage topics, send a hello there, then tell me to check. |
+| t50 | In Telegram, four steps. Make a new group and add me. Turn on Topics: tap the group's name, then Edit, and switch on Topics. Then, in Administrators, add me as an admin, with Manage Topics on. Last, say hello in the group, and tell me to check. If something's missing, I'll tell you which step. |
 | t51 | That's it. Once the install has set me up there, scan the code at the end and I'm on your phone. |
 | t52 | No problem. Ask me any time, and we'll set it up together. |
 | t53 | Then let's add your key now, so I can map your notes from day one. |
