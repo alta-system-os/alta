@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Bridge: one pass every minute, forwards allowlisted alta-event journal records to the local Inngest Event API (journal first).
+     Template of the Alta Inngest spike (tools/inngest-spike): scripts/install.sh --apply renders {{OWNER_HOME}} into
+     ~/Library/LaunchAgents/ai.altasystem.inngest-bridge.plist and bootstraps it; scripts/install.sh --uninstall --apply removes it. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>ai.altasystem.inngest-bridge</string>
+  <key>ProgramArguments</key><array>
+    <string>/opt/homebrew/bin/python3</string><string>-I</string>
+    <string>{{OWNER_HOME}}/.local/bin/inngest-bridge.py</string><string>run</string>
+  </array>
+  <key>StartInterval</key><integer>60</integer>
+  <key>RunAtLoad</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>LowPriorityIO</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>{{OWNER_HOME}}/.local/share/inngest-spike/logs/inngest-bridge.log</string>
+  <key>StandardErrorPath</key><string>{{OWNER_HOME}}/.local/share/inngest-spike/logs/inngest-bridge.log</string>
+</dict></plist>

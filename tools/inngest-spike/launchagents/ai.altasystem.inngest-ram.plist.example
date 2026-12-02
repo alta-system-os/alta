@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- RAM probe: every 15 min, RSS of the inngest server and the worker plus mem_free_pct to ~/.local/share/inngest-spike/ram.csv.
+     Template of the Alta Inngest spike (tools/inngest-spike): scripts/install.sh --apply renders {{OWNER_HOME}} into
+     ~/Library/LaunchAgents/ai.altasystem.inngest-ram.plist and bootstraps it; scripts/install.sh --uninstall --apply removes it. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>ai.altasystem.inngest-ram</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/zsh</string>
+    <string>{{OWNER_HOME}}/.local/bin/inngest-ram.sh</string><string>sample</string>
+  </array>
+  <key>StartInterval</key><integer>900</integer>
+  <key>RunAtLoad</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>LowPriorityIO</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>{{OWNER_HOME}}/.local/share/inngest-spike/logs/inngest-ram.log</string>
+  <key>StandardErrorPath</key><string>{{OWNER_HOME}}/.local/share/inngest-spike/logs/inngest-ram.log</string>
+</dict></plist>

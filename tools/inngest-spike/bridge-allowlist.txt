@@ -1,0 +1,5 @@
+# Alta event types the bridge forwards to the local Inngest server (one per line; everything else stays journal only).
+# Override with INNGEST_BRIDGE_ALLOWLIST=<file>.
+system.ping
+spike.ritual_started
+spike.owner_answered

@@ -1,0 +1,37 @@
+#!/bin/zsh
+# inngest-spike-server: start the local Inngest server (self-hosted `inngest start`) for the Alta Inngest spike.
+# Loopback only (HTTP 8288, connect gateway 8289), SQLite + queue snapshots under ~/.local/share/inngest/,
+# 16 queue workers by default (the queue skips every scan below its minimum of free workers: 4 starves it). Keys come from the Keychain (service alta-inngest, accounts event-key / signing-key) and are
+# passed through the environment (INNGEST_EVENT_KEY / INNGEST_SIGNING_KEY), never on the command line, never printed.
+# Run by the LaunchAgent ai.altasystem.inngest (see launchagents/); INNGEST_SPIKE_BIN overrides the binary (tests).
+set -euo pipefail
+BIN=${INNGEST_SPIKE_BIN:-$HOME/.local/share/inngest-spike/bin/inngest}
+DATA=${INNGEST_SPIKE_DATA:-$HOME/.local/share/inngest}
+WORKERS=${INNGEST_SPIKE_QUEUE_WORKERS:-$(cat ${INNGEST_SPIKE_STATE:-$HOME/.local/share/inngest-spike}/queue-workers 2>/dev/null || print 16)}
+STATE=${INNGEST_SPIKE_STATE:-$HOME/.local/share/inngest-spike}
+MODE=$(cat $STATE/mode 2>/dev/null || print connect)   # serve: sync the worker at 127.0.0.1:3939
+SDK=(); [[ $MODE == serve ]] && SDK=(--sdk-url http://127.0.0.1:3939/api/inngest --poll-interval 60)
+SHIM=${INNGEST_SPIKE_SHIM:-$HOME/.local/share/inngest-spike/bin/loopback-bind.dylib}
+[[ -f $SHIM ]] || { print -u2 "FAIL loopback shim missing at $SHIM (run scripts/install.sh --apply)"; exit 1; }
+[[ -x $BIN ]] || { print -u2 "FAIL inngest binary missing at $BIN (run scripts/install.sh --apply)"; exit 1; }
+source ${0:A:h}/inngest-spike-keys.zsh
+key() { spike_key $1; }
+INNGEST_EVENT_KEY=$(key event-key) || { print -u2 "FAIL no event-key in the $(spike_keystore) store"; exit 1; }
+INNGEST_SIGNING_KEY=$(key signing-key) || { print -u2 "FAIL no signing-key in the $(spike_keystore) store"; exit 1; }
+export INNGEST_EVENT_KEY INNGEST_SIGNING_KEY
+mkdir -p -m 700 $DATA
+cd $DATA
+# The connect gateway (8289) and gRPC servers (50052/50053) bind the wildcard address whatever --host says:
+# the shim rewrites those binds to 127.0.0.1 (shim/loopback-bind.c).
+export DYLD_INSERT_LIBRARIES=$SHIM
+# No telemetry: the CLI otherwise sends usage events to inn.gs (Inngest cloud Event API, pkg/api/tel) and checks
+# for updates. DO_NOT_TRACK is the CLI's own switch for both (tel.Disabled, update.disabled). check.sh FAILs on any
+# non-loopback socket of the spike processes.
+export DO_NOT_TRACK=1
+exec $BIN start \
+  --host 127.0.0.1 --port 8288 \
+  --connect-gateway-port 8289 \
+  --connect-gateway-grpc-ip 127.0.0.1 --connect-executor-grpc-ip 127.0.0.1 \
+  --sqlite-dir $DATA \
+  --queue-workers $WORKERS \
+  $SDK --log-level $(cat $STATE/log-level 2>/dev/null || print ${INNGEST_SPIKE_LOG_LEVEL:-warn})

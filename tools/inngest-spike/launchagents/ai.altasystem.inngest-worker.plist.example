@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Spike worker: TypeScript functions spike-ritual and spike-ping (Inngest SDK v4, connect mode, loopback).
+     Template of the Alta Inngest spike (tools/inngest-spike): scripts/install.sh --apply renders {{OWNER_HOME}} into
+     ~/Library/LaunchAgents/ai.altasystem.inngest-worker.plist and bootstraps it; scripts/install.sh --uninstall --apply removes it. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>ai.altasystem.inngest-worker</string>
+  <key>ProgramArguments</key><array>
+    <string>{{OWNER_HOME}}/.local/bin/inngest-spike-worker</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>Nice</key><integer>5</integer>
+  <key>ProcessType</key><string>Standard</string>
+  <key>StandardOutPath</key><string>{{OWNER_HOME}}/.local/share/inngest-spike/logs/inngest-worker.log</string>
+  <key>StandardErrorPath</key><string>{{OWNER_HOME}}/.local/share/inngest-spike/logs/inngest-worker.log</string>
+</dict></plist>

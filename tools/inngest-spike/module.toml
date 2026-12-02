@@ -1,0 +1,37 @@
+schema = 1
+id = "inngest-spike"            # = folder tools/inngest-spike/ of alta-system-os
+kind = "tool"
+version = "0.1.0"
+status = "draft"                # a one-machine spike (design: architecture/inngest-vs-openclaw.md), opt-in, removable
+summary = "Local self-hosted Inngest server + journal bridge + one TypeScript spike worker + RAM probe, loopback only"
+
+[workflows]                     # none
+
+[packages]                      # none
+
+[requires]
+bins = [
+  { name = "python3", how = "/opt/homebrew/bin/python3 >= 3.11 (bridge, stdlib only)" },
+  { name = "node", how = "/opt/homebrew/bin/node >= 22.18 (runs the worker's .ts by type stripping)" },
+  { name = "npm", how = "with node; used once by install --apply (npm ci of the locked worker deps)" },
+  { name = "trash", how = "Homebrew trash (uninstall, temp cleanup)" },
+]
+optional = [
+  { name = "alta-event", how = "Engine events module; writes the journal the bridge reads" },
+]
+paths = [
+  { name = "~/.local/share/events/journal-YYYY-MM.jsonl", how = "alta-event journal (read only)" },
+]
+accounts = [
+  { name = "Keychain alta-inngest/event-key, alta-inngest/signing-key", how = "created by install --apply (openssl rand -hex 32)" },
+]
+external = [
+  { name = "Inngest CLI 1.53.0", how = "github.com/inngest/inngest release, sha256 pinned; SSPL-1.0 with DOSP to Apache-2.0 (SOURCE.md)" },
+  { name = "inngest (npm) 4.27.0", how = "TypeScript SDK, Apache-2.0, locked in worker/package-lock.json" },
+]
+
+[install]
+script = "scripts/install.sh"   # plan by default; --apply installs and loads; --uninstall [--purge] --apply removes
+check = "scripts/check.sh"      # read-only, offline
+check_args = ["--install-only"]
+selftest = "tests/selftest.sh"  # temp HOME, fake journal, fake Event API on 127.0.0.1
