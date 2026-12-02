@@ -189,6 +189,15 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     await p2.click('#team .mate:nth-child(3)');
     if (!await p2.ev('[...document.querySelectorAll("#log .msg")].some(m => m.textContent === "Move my 3pm")')) throw Error('history lost');
     console.log('PASS restart: the app opens on the dashboard, chat history kept');
+    await p2.ev('connBase = {claude: false, codex: false, google: false, telegram: false}; connSeen = []; SYS.connected = {gmail: true, calendar: true}; connCheck()');
+    if (await p2.ev('document.getElementById("conn").hidden')) throw Error('no connected screen when Google came through');
+    if (!/is connected to Google/.test(await p2.ev('document.getElementById("connTitle").textContent'))) throw Error('connected title');
+    shots.push(await p2.shot('connected-google'));
+    await p2.click('#connTry .chip');
+    if (!await p2.ev('document.getElementById("conn").hidden') || !/calendar today/.test(await p2.ev('document.getElementById("text").value'))) throw Error('try chip did not prefill the chat');
+    await p2.ev('connCheck()'); if (!await p2.ev('document.getElementById("conn").hidden')) throw Error('connected screen shown twice');
+    await p2.ev('document.getElementById("text").value = ""');
+    console.log('PASS connected: Google coming through shows its screen once, a first question goes to the chat box');
 
     // ---- 6. waiting while the install runs: a tip tied to the step, a question to keep for the chat
     server.kill(); await sleep(200);

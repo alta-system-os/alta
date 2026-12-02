@@ -147,6 +147,7 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t71 | Talk to me the way you'd talk to a person. Tell me what's on your mind: I'll remember it, and sort it tonight. |
 | t72 | If you ask me the same thing three times, the Architect will offer to build a tool for it. You decide. |
 | t73 | Each morning, the Operator can send you a short briefing: what's on today, and what needs you. |
+| t74 | That's connected. Here's something to try first. |
 
 ## Beats
 

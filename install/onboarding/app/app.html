@@ -113,6 +113,20 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
 .wtry{font-size:12.5px;text-align:left}.wnav{display:flex;justify-content:space-between;margin-top:6px}
 .wbar{height:3px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:12px}.wbar i{display:block;height:100%;width:0;background:var(--gold);transition:width .8s}
 .wmeta{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--soft);margin-top:6px}
+#conn{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:24px;background:radial-gradient(60% 50% at 50% 30%,rgba(var(--c),.22),transparent 70%),radial-gradient(50% 40% at 15% 100%,#f0cf8a22,transparent 70%),#05060acc;backdrop-filter:blur(6px)}
+#conn[hidden]{display:none}#conn .cbox{width:min(560px,100%);text-align:center}
+#conn .corb{position:relative;width:84px;height:84px;margin:0 auto 18px;border-radius:50%;background:radial-gradient(circle at 40% 38%,#fff 0,rgb(var(--c)) 30%,rgba(var(--c),.18) 68%,transparent 72%);box-shadow:0 0 60px rgba(var(--c),.55);animation:cpulse 2.4s ease-in-out infinite}
+#conn .corb b{position:absolute;right:2px;bottom:2px;width:26px;height:26px;border-radius:50%;background:#2fa66a;border:3px solid #0b0c10;display:grid;place-items:center;font-size:13px;color:#fff}
+@keyframes cpulse{50%{box-shadow:0 0 90px rgba(var(--c),.8)}}
+#conn h2{font-weight:400;font-size:32px;letter-spacing:-.02em;margin:0 0 6px}#conn h2 em{font-style:normal;color:var(--gold)}#conn .csub{color:var(--soft);margin:0 0 22px}
+#conn .cchat{text-align:left;border:1px solid var(--line);border-radius:14px;background:#0b0c10e6;overflow:hidden;margin-bottom:12px}
+#conn .cbar{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--dim)}
+#conn .cbar i{width:9px;height:9px;border-radius:50%;background:#ffffff22}#conn .cbar span{margin-left:auto;margin-right:auto}
+#conn .clog{padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-height:120px;font-size:13.5px}
+#conn .clog p{margin:0;max-width:85%;padding:7px 11px;border-radius:12px}#conn .clog .u{align-self:flex-end;background:#ffffff14}#conn .clog .d{background:rgba(var(--c),.14);color:var(--ink)}
+#conn .ctry{text-align:left;border:1px solid var(--line);border-radius:14px;background:#0b0c10e6;padding:12px 14px;margin-bottom:16px}
+#conn .ctry b{font-weight:500;font-size:13.5px}#conn .ctry div{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#conn .cfoot{display:flex;justify-content:center;gap:10px}
 .recap{list-style:none;padding:0;display:flex;flex-direction:column;gap:10px;margin:4px 0 22px}
 .recap li{display:grid;grid-template-columns:22px 92px 1fr;align-items:center;gap:10px;font-size:13.5px}
 .recap li b{font-weight:500;color:var(--ink)}.recap li span{color:var(--soft)}.recap .orb{width:18px;height:18px}
@@ -173,6 +187,11 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
   <div class="sheet-foot"><button class="ghost" id="again">Meet the team again</button><button class="primary" id="close">Done</button></div>
 </div></div>
 
+<div id="conn" hidden role="dialog" aria-labelledby="connTitle"><div class="cbox"><div class="corb"><b>✓</b></div>
+  <h2 id="connTitle"></h2><p class="csub" id="connSub"></p>
+  <div class="cchat"><div class="cbar"><i></i><i></i><i></i><span id="connWho"></span></div><div class="clog" id="connLog"></div></div>
+  <div class="ctry"><b>Try it now</b><div id="connTry"></div></div>
+  <div class="cfoot"><button class="later" id="connClose">Closing in 15 seconds</button></div></div></div>
 <div id="claudeGuide" hidden role="dialog" aria-labelledby="cgTitle"><h3 id="cgTitle">Connect Claude in the Terminal window</h3>
   <p id="cgSub">A Terminal window just opened with Claude Code. About two minutes:</p><ol><li>Pick a look for Claude Code (any theme) and press Enter.</li><li>Choose "Claude account with subscription" (Pro or Max).</li><li>Your browser opens: sign in to Claude, then click Authorize.</li><li>In the Terminal window: press Enter through the notes, and answer Yes to trust the folder.</li><li>When the &gt; prompt appears, you're signed in: type /exit, then close that window.</li></ol>
   <p class="done" id="cgDone">You'll know it worked: the install moves on by itself and this card goes away.</p><button id="cgClose" type="button">Got it</button></div>
@@ -772,6 +791,7 @@ $("film").onclick = () => { location.href = APP ? "/welcome.html" : "../journey/
 /* ---------- start ---------- */
 async function probe(){ const before = JSON.stringify([SYS.agents, SYS.chat, SYS.telegram, SYS.probed]);
   try { SYS = await get("/api/system"); } catch {}
+  connCheck();
   if (!$("home").hidden){ renderNext();   // the chat is redrawn only when the team itself changed (no jump while reading)
     if (JSON.stringify([SYS.agents, SYS.chat, SYS.telegram, SYS.probed]) !== before){ renderTeam(); renderTelegram(); openChat(current); } }
   // the window opens before the install has set OpenClaw and the agents up: keep looking until they are there; after
@@ -779,6 +799,43 @@ async function probe(){ const before = JSON.stringify([SYS.agents, SYS.chat, SYS
   const waiting = SYS.chat === "off" || !Object.values(SYS.agents || {}).every(Boolean);
   clearTimeout(probeT); probeT = setTimeout(probe, !SYS.probed ? 2500 : waiting ? 15000 : 30000); }
 let probeT = 0;
+
+// A connection that just came through (Claude, Codex, Google, Telegram): one screen in the universe's colours, once,
+// with what it now lets the Daemon do and a first question to try. Seen ones are remembered on this Mac.
+const CONNECT = {
+  claude: {title: "Claude", rgb: [217,119,87], sub: n => `${n} now thinks with Claude. Your memory and your secrets stay on this Mac.`,
+    demo: n => [["What can you do for me this week?", `I can sort your notes, plan your days and draft replies. Want to start with this week?`]],
+    tries: ["What can you do for me this week?", "What do you remember about me?"]},
+  codex: {title: "ChatGPT", rgb: [120,200,170], sub: n => `${n} now thinks with Codex, through your ChatGPT account. Your memory stays on this Mac.`,
+    demo: n => [["What can you do for me this week?", `I can sort your notes, plan your days and draft replies. Where do we start?`]],
+    tries: ["What can you do for me this week?", "What do you remember about me?"]},
+  google: {title: "Google", rgb: [111,182,255], sub: n => `${n} can now read your mail and your calendar. Nothing is sent without your yes.`,
+    demo: n => [["What's on my calendar today?", "Two meetings: 10:00 with Léa, 15:30 the design review. Your afternoon is free after 16:30."],
+                ["Any mail that needs me?", "Three. The quote from Atelier Rive is the urgent one: they need an answer by tonight."]],
+    tries: ["What's on my calendar today?", "Which mail needs me today?"]},
+  telegram: {title: "Telegram", rgb: [111,182,255], sub: n => `You can now talk to ${n} from your phone. Each of the four has its own topic.`,
+    demo: n => [["Remind me to call the accountant tomorrow at 9", "Done. Tomorrow at 09:00, I'll message you here."]],
+    tries: ["Send me a hello on Telegram", "How do the topics work?"]}};
+let connSeen = []; try { connSeen = JSON.parse(localStorage.getItem("alta-connected") || "[]"); } catch {}
+let connBase = null, connT = 0;
+const connNow = () => { const C = SYS.connected || {}; return {claude: !!C.claude, codex: !!C.codex, google: !!(C.gmail && C.calendar), telegram: !!SYS.telegram}; };
+function connCheck(){ if (!SYS.probed) return; const now = connNow();
+  if (!connBase){ connBase = now; for (const k in now) if (now[k] && !connSeen.includes(k)) connSeen.push(k); return; }
+  for (const k in now) if (now[k] && !connBase[k] && !connSeen.includes(k)){ connBase = now; return celebrate(k); }
+  connBase = now; }
+function celebrate(k){ const c = CONNECT[k], box = $("conn"), n = dname(); if (!c) return;
+  connSeen.push(k); try { localStorage.setItem("alta-connected", JSON.stringify(connSeen)); } catch {}
+  box.style.setProperty("--c", c.rgb.join(",")); $("connTitle").replaceChildren(el("em", "", n), document.createTextNode(" is connected to " + c.title));
+  $("connSub").textContent = c.sub(n); $("connWho").textContent = "For example, with " + n; const log = $("connLog"); log.replaceChildren();
+  const lines = c.demo(n).flat(); lines.forEach((t, i) => setTimeout(() => { if (!box.hidden) log.appendChild(el("p", (i % 2 ? "d" : "u") + " fade", t)); }, FAST ? 0 : 500 + i*900));
+  const tr = $("connTry"); tr.replaceChildren(...c.tries.map(t => { const b = el("button", "chip", t); b.onclick = () => connClose(t); return b; }));
+  box.hidden = false; speak("t74");
+  let left = 15; const cl = $("connClose"); clearInterval(connT);
+  const tick = () => { cl.textContent = left > 0 ? `Closing in ${left} seconds` : "Close"; if (left-- <= 0) connClose(); };
+  tick(); connT = setInterval(tick, 1000); box.onpointerenter = () => { clearInterval(connT); cl.textContent = "Close"; }; }
+function connClose(prompt){ clearInterval(connT); $("conn").hidden = true;
+  if (!prompt) return; if (!$("home").hidden){ $("text").value = prompt; $("text").focus(); } else afterPrompt = prompt; }
+$("connClose").onclick = () => connClose();
 function voiceLabel(){ $("voiceBtn").textContent = voiceOn ? "Voice on" : "Voice off"; $("voiceBtn").setAttribute("aria-pressed", String(voiceOn)); }
 $("voiceBtn").onclick = () => { voiceOn = !voiceOn; if (!voiceOn) stopVoice(); try { localStorage.setItem("alta-voice", voiceOn ? "on" : "off"); } catch {} voiceLabel(); };
 voiceLabel();

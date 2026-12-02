@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connected · Alta</title>
+<!-- The browser page an OAuth callback shows once a sign-in comes through (alta-google connect, and any later one).
+     Same look as Alta.app's "is connected" screen. Query: ?service=google&name=<Daemon name>. No remote assets. -->
+<style>
+:root{--ink:#f3f1ec;--soft:#d9d6cf;--dim:#8d8a84;--gold:#f0cf8a;--line:#ffffff1a;--c:111,182,255}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#05060a;color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif}
+body{min-height:100vh;display:grid;place-items:center;padding:28px;background:radial-gradient(60% 45% at 50% 22%,rgba(var(--c),.22),transparent 70%),radial-gradient(50% 40% at 12% 100%,#f0cf8a26,transparent 70%),#05060a}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;background-image:radial-gradient(1px 1px at 20% 30%,#fff8,transparent),radial-gradient(1px 1px at 70% 15%,#fff6,transparent),radial-gradient(1px 1px at 85% 60%,#fff5,transparent),radial-gradient(1px 1px at 35% 80%,#fff6,transparent),radial-gradient(1px 1px at 55% 45%,#fff4,transparent)}
+main{width:min(560px,100%);text-align:center;position:relative}
+.orb{position:relative;width:84px;height:84px;margin:0 auto 18px;border-radius:50%;background:radial-gradient(circle at 40% 38%,#fff 0,rgb(var(--c)) 30%,rgba(var(--c),.18) 68%,transparent 72%);box-shadow:0 0 60px rgba(var(--c),.55);animation:p 2.4s ease-in-out infinite}
+.orb b{position:absolute;right:2px;bottom:2px;width:26px;height:26px;border-radius:50%;background:#2fa66a;border:3px solid #05060a;display:grid;place-items:center;font-size:13px;color:#fff}
+@keyframes p{50%{box-shadow:0 0 90px rgba(var(--c),.8)}}
+h1{font-weight:400;font-size:32px;letter-spacing:-.02em;margin:0 0 6px}h1 em{font-style:normal;color:var(--gold)}.sub{color:var(--soft);margin:0 0 24px}
+.card{text-align:left;border:1px solid var(--line);border-radius:14px;background:#0b0c10e6;overflow:hidden;margin-bottom:12px}
+.bar{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--dim)}
+.bar i{width:9px;height:9px;border-radius:50%;background:#ffffff22}.bar span{margin:0 auto}
+.log{padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
+.log p{margin:0;max-width:85%;padding:7px 11px;border-radius:12px;opacity:0;animation:in .4s forwards}.log .u{align-self:flex-end;background:#ffffff14}.log .d{background:rgba(var(--c),.14)}
+@keyframes in{to{opacity:1}}
+.back{display:flex;gap:12px;align-items:flex-start;padding:14px}.back .ic{flex:none;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:rgba(240,207,138,.12);color:var(--gold)}
+.back b{font-weight:500}.back small{display:block;color:var(--dim);font-size:13px;margin-top:2px}
+.pill{display:inline-block;margin-top:10px;padding:8px 16px;border-radius:999px;border:1px solid var(--line);color:var(--dim);font-size:13px}
+@media (prefers-reduced-motion:reduce){.orb,.log p{animation:none;opacity:1}}
+</style></head>
+<body><main>
+  <div class="orb"><b>✓</b></div>
+  <h1 id="t">You're connected</h1>
+  <p class="sub" id="s">The sign-in came through.</p>
+  <div class="card"><div class="bar"><i></i><i></i><i></i><span id="who">For example</span></div><div class="log" id="log"></div></div>
+  <div class="card back"><div class="ic">◐</div><div><b>Go back to Alta</b><small>You can close this window. Alta has your first question ready.</small></div></div>
+  <span class="pill" id="pill">Closing in 10 seconds</span>
+</main>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search), service = (q.get("service") || "").toLowerCase();
+  const name = (q.get("name") || "").replace(/[^\p{L}\p{N} '._-]/gu, "").slice(0, 24) || "Your Daemon";
+  const S = {
+    google: {title: "Google", rgb: "111,182,255", sub: "can now read your mail and your calendar. Nothing is sent without your yes.",
+      demo: ["What's on my calendar today?", "Two meetings: 10:00 with Léa, 15:30 the design review. Free after 16:30.",
+             "Any mail that needs me?", "Three. The quote from Atelier Rive is the urgent one."]}};
+  const c = S[service], t = document.getElementById("t");
+  if (c){ document.documentElement.style.setProperty("--c", c.rgb);
+    t.textContent = ""; const em = document.createElement("em"); em.textContent = name; t.append(em, " is connected to " + c.title);
+    document.getElementById("s").textContent = name + " " + c.sub; document.getElementById("who").textContent = "For example, with " + name;
+    c.demo.forEach((line, i) => { const p = document.createElement("p"); p.className = i % 2 ? "d" : "u"; p.textContent = line;
+      p.style.animationDelay = (0.4 + i * 0.8) + "s"; document.getElementById("log").appendChild(p); }); }
+  else document.querySelector(".card").remove();
+  let left = 10; const pill = document.getElementById("pill");
+  const tick = setInterval(() => { left--; if (left > 0) { pill.textContent = `Closing in ${left} seconds`; return; }
+    clearInterval(tick); window.close(); pill.textContent = "You can close this window"; }, 1000);
+})();
+</script>
+</body></html>
