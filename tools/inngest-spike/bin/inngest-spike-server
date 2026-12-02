@@ -14,9 +14,10 @@ SDK=(); [[ $MODE == serve ]] && SDK=(--sdk-url http://127.0.0.1:3939/api/inngest
 SHIM=${INNGEST_SPIKE_SHIM:-$HOME/.local/share/inngest-spike/bin/loopback-bind.dylib}
 [[ -f $SHIM ]] || { print -u2 "FAIL loopback shim missing at $SHIM (run scripts/install.sh --apply)"; exit 1; }
 [[ -x $BIN ]] || { print -u2 "FAIL inngest binary missing at $BIN (run scripts/install.sh --apply)"; exit 1; }
-key() { /usr/bin/security find-generic-password -s alta-inngest -a $1 -w 2>/dev/null; }
-INNGEST_EVENT_KEY=$(key event-key) || { print -u2 "FAIL no event-key in Keychain (service alta-inngest)"; exit 1; }
-INNGEST_SIGNING_KEY=$(key signing-key) || { print -u2 "FAIL no signing-key in Keychain (service alta-inngest)"; exit 1; }
+source ${0:A:h}/inngest-spike-keys.zsh
+key() { spike_key $1; }
+INNGEST_EVENT_KEY=$(key event-key) || { print -u2 "FAIL no event-key in the $(spike_keystore) store"; exit 1; }
+INNGEST_SIGNING_KEY=$(key signing-key) || { print -u2 "FAIL no signing-key in the $(spike_keystore) store"; exit 1; }
 export INNGEST_EVENT_KEY INNGEST_SIGNING_KEY
 mkdir -p -m 700 $DATA
 cd $DATA

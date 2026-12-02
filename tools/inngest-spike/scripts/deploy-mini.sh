@@ -1,5 +1,5 @@
 #!/bin/zsh
-# scripts/deploy-mini.sh [--host H] [--apply] [--uninstall [--purge]]      (tool inngest-spike; run from the main Mac)
+# scripts/deploy-mini.sh [--host H] [--apply] [--keystore keychain|file] [--uninstall [--purge]]      (tool inngest-spike; run from the main Mac)
 #
 # Deploys the spike to the test Mac (default host: cedric-mac-mini, an ~/.ssh/config alias) and installs it THERE.
 # Never installs anything on the machine it runs from; never touches Tailscale or SSH settings.
@@ -15,11 +15,12 @@
 # Then, on the host: ~/alta_system/inngest-spike/scripts/spike-demo.sh start|answer|ping|runs, inngest-ram.sh summary.
 set -euo pipefail
 ROOT=${0:A:h:h}
-HOST=cedric-mac-mini APPLY=0 UNINSTALL=0 PURGE=0
+HOST=cedric-mac-mini APPLY=0 UNINSTALL=0 PURGE=0 KEYSTORE=keychain
 while (( $# )); do
   case $1 in
     --host) shift; HOST=${1:?--host needs a name} ;;
     --apply) APPLY=1 ;;
+    --keystore) shift; KEYSTORE=${1:?--keystore keychain|file} ;;
     --uninstall) UNINSTALL=1 ;;
     --purge) PURGE=1 ;;
     -h|--help) sed -n '2,16p' $0; exit 0 ;;
@@ -58,13 +59,16 @@ print "OK prerequisites on $HOST"
 
 rz "cd $REMOTE && zsh tests/selftest.sh" | tail -3
 
-if ! rz 'security show-keychain-info ~/Library/Keychains/login.keychain-db' >/dev/null 2>&1; then
+if [[ $KEYSTORE == file ]]; then
+  print "OK file key store on $HOST (~/.config/alta/inngest-spike/keys.env, 700/600)"
+elif ! rz 'security show-keychain-info ~/Library/Keychains/login.keychain-db' >/dev/null 2>&1; then
   print "FAIL the login Keychain on $HOST is locked for this SSH session: unlock it there (log in, or security unlock-keychain), then rerun"
   exit 1
+else
+  print "OK Keychain unlocked on $HOST"
 fi
-print "OK Keychain unlocked on $HOST"
 
-rz "cd $REMOTE && zsh scripts/install.sh --apply"
+rz "cd $REMOTE && zsh scripts/install.sh --keystore $KEYSTORE --apply"
 sleep 15
 rz "cd $REMOTE && zsh scripts/check.sh --live"
 print "OK deployed on $HOST (dashboard on the host: http://127.0.0.1:8288; from here: ssh -L 8288:127.0.0.1:8288 $HOST)"

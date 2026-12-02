@@ -30,8 +30,13 @@ for l in $ROOT/launchagents/*.plist.example; do plutil -lint -s $l && ok "${l:t}
 if (( ! INSTALL_ONLY )); then
   v=$($STATE/bin/inngest version 2>/dev/null)
   [[ $v == $VERSION* ]] && ok "inngest $v" || fail "inngest $VERSION not installed at $STATE/bin/inngest (got: ${v:-none})"
+  source $ROOT/bin/inngest-spike-keys.zsh
+  if [[ $(spike_keystore) == file ]]; then
+    m=$(stat -f %Lp $SPIKE_KEYS_ENV 2>/dev/null); dm=$(stat -f %Lp ${SPIKE_KEYS_ENV:h} 2>/dev/null)
+    [[ $m == 600 && $dm == 700 ]] && ok "file key store modes 600/700" || fail "file key store modes $m/$dm (want 600/700)"
+  fi
   for acct in event-key signing-key; do
-    security find-generic-password -s alta-inngest -a $acct >/dev/null 2>&1 && ok "Keychain alta-inngest/$acct" || fail "Keychain alta-inngest/$acct missing"
+    spike_has_key $acct && ok "key $acct ($(spike_keystore) store)" || fail "key $acct missing ($(spike_keystore) store)"
   done
   for c in inngest-spike-server inngest-spike-worker inngest-bridge.py inngest-ram.sh; do
     [[ -L $HOME/.local/bin/$c && -e $HOME/.local/bin/$c ]] && ok "link $c" || fail "link ~/.local/bin/$c missing"

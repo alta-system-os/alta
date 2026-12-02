@@ -1,5 +1,5 @@
 #!/bin/zsh
-# scripts/install.sh [--apply] [--uninstall [--purge]] [--link-dir DIR]     (tool inngest-spike, opt-in, removable)
+# scripts/install.sh [--apply] [--keystore keychain|file] [--uninstall [--purge]] [--link-dir DIR]     (tool inngest-spike, opt-in, removable)
 #
 # Without --apply: a plan (what would happen), nothing written.
 # --apply, install (idempotent):
@@ -11,6 +11,8 @@
 #   4. Links in ~/.local/bin: inngest-spike-server, inngest-spike-worker, inngest-bridge.py, inngest-ram.sh.
 #   5. LaunchAgents ai.altasystem.inngest{,-worker,-bridge,-ram}: rendered from launchagents/*.plist.example into
 #      ~/Library/LaunchAgents, then bootstrapped (booted out first when already loaded).
+# --keystore file: keys in ~/.config/alta/inngest-spike/keys.env (dir 700, file 600) instead of the Keychain, for a Mac
+#   whose login Keychain is locked to SSH sessions. The wrappers then find that file and use it (bin/inngest-spike-keys.zsh).
 # --uninstall --apply: boot out and trash the four LaunchAgents, remove the four links. Data stays
 #   (~/.local/share/inngest, ~/.local/share/inngest-spike, Keychain items) unless --purge: then both folders go to
 #   the Trash and the two Keychain items are deleted.
@@ -35,12 +37,14 @@ while (( $# )); do
     --apply) APPLY=1 ;;
     --uninstall) UNINSTALL=1 ;;
     --purge) PURGE=1 ;;
+    --keystore) shift; case ${1:-} in keychain|file) export INNGEST_SPIKE_KEYSTORE=$1 ;; *) print -u2 "install.sh: --keystore keychain|file"; exit 2 ;; esac ;;
     --link-dir) shift; LINKDIR=${1:?--link-dir needs a path} ;;
-    -h|--help) sed -n '2,19p' $0; exit 0 ;;
+    -h|--help) sed -n "2,21p" $0; exit 0 ;;
     *) print -u2 "install.sh: unknown argument $1"; exit 2 ;;
   esac
   shift
 done
+source $ROOT/bin/inngest-spike-keys.zsh
 (( PURGE && ! UNINSTALL )) && { print -u2 "install.sh: --purge goes with --uninstall"; exit 2; }
 run() { if (( APPLY )); then "$@"; else print "  would run: ${(q-)@}"; fi }
 DOM=gui/$(id -u)
@@ -57,6 +61,7 @@ if (( UNINSTALL )); then
   done
   if (( PURGE )); then
     for d in $STATE $DATA; do [[ -e $d ]] && { print "TRASH $d"; run trash $d; }; done
+    [[ -f $SPIKE_KEYS_ENV ]] && { print "TRASH file key store ${SPIKE_KEYS_ENV:h}"; run trash ${SPIKE_KEYS_ENV:h}; }
     for acct in event-key signing-key; do
       if security find-generic-password -s alta-inngest -a $acct >/dev/null 2>&1; then
         print "DELETE Keychain alta-inngest/$acct"; run security delete-generic-password -s alta-inngest -a $acct >/dev/null
@@ -103,7 +108,19 @@ if [[ -x $BIN && $(codesign -dv $BIN 2>&1) == *"(runtime)"* ]]; then
   print "RESIGN $BIN ad hoc (drop hardened runtime for the shim)"; run codesign -s - -f $BIN
 fi
 
-# 2. Keychain
+# 2. Keys
+if [[ $(spike_keystore) == file ]]; then
+  for acct in event-key signing-key; do
+    if spike_has_key $acct; then print "KEEP file key store $acct"; continue; fi
+    print "CREATE file key store $acct in $SPIKE_KEYS_ENV (openssl rand -hex 32; dir 700, file 600)"
+    if (( APPLY )); then
+      mkdir -p ${SPIKE_KEYS_ENV:h} && chmod 700 ${SPIKE_KEYS_ENV:h}
+      ( umask 077; print -r -- "$acct=$(openssl rand -hex 32)" >> $SPIKE_KEYS_ENV )
+      chmod 600 $SPIKE_KEYS_ENV
+      spike_has_key $acct || { print "FAIL file key store write $acct"; exit 1; }
+    fi
+  done
+else
 for acct in event-key signing-key; do
   if security find-generic-password -s alta-inngest -a $acct >/dev/null 2>&1; then
     print "KEEP Keychain alta-inngest/$acct"
@@ -115,6 +132,7 @@ for acct in event-key signing-key; do
     fi
   fi
 done
+fi
 
 # 3. Worker
 print "SYNC worker -> $STATE/worker (npm ci --omit=dev --ignore-scripts)"

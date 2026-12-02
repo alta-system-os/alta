@@ -65,7 +65,8 @@ case ${1:-} in
     else emit_demo system.ping '{"note":"inngest spike probe"}'; $PY -I $BRIDGE run --journal-dir $DJ; fi ;;
   runs)
     n=${2:-5}
-    K=$(/usr/bin/security find-generic-password -s alta-inngest -a signing-key -w)
+    source $ROOT/bin/inngest-spike-keys.zsh
+    K=$(spike_key signing-key)
     curl -fsS -m 10 -K - "http://127.0.0.1:8288/v1/events?limit=$n" <<<"header = \"Authorization: Bearer $K\"" > $STATE/.events.json
     for iid in $($PY -I -c 'import json,sys; [print(e["internal_id"]) for e in json.load(open(sys.argv[1]))["data"]]' $STATE/.events.json); do
       curl -fsS -m 10 -K - "http://127.0.0.1:8288/v1/events/$iid/runs" <<<"header = \"Authorization: Bearer $K\""

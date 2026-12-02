@@ -111,6 +111,20 @@ t "ram sample" '[[ $out == "OK sample inngest=100.0MB worker=50.0MB free=42%" ]]
 out=$(zsh $ROOT/inngest-ram.sh summary)
 t "ram summary" '[[ $out == *"inngest_rss_mb: median 100.0 p95 100.0 max 100.0"* && $out == *"OK summary" ]]'
 
+# file key store (fallback when the login Keychain is locked to SSH)
+mkdir -p -m 700 $HOME/.config/alta/inngest-spike
+( umask 077; print "event-key=test-key\nsigning-key=abc" > $HOME/.config/alta/inngest-spike/keys.env )
+ev 00000000000000000000000000000008 system.ping >> $J
+out=$(env -u INNGEST_EVENT_KEY $PY -I $B run 2>&1)
+t "bridge reads the event key from the file store" '[[ $out == "OK forwarded 1 skipped 0" ]]'
+t "the file store is found by default when keys.env exists" 'source $ROOT/bin/inngest-spike-keys.zsh; [[ $(spike_keystore) == file && $(spike_key signing-key) == abc ]]'
+t "INNGEST_SPIKE_KEYSTORE=keychain overrides the file" 'source $ROOT/bin/inngest-spike-keys.zsh; [[ $(INNGEST_SPIKE_KEYSTORE=keychain spike_keystore) == keychain ]]'
+out=$(zsh $ROOT/scripts/install.sh --keystore file --link-dir $T/bin 2>&1)
+t "install plan with --keystore file keeps the existing file keys" '[[ $out == *"KEEP file key store event-key"* && $out != *Keychain* ]]'
+trash $HOME/.config/alta/inngest-spike
+out=$(zsh $ROOT/scripts/install.sh --keystore file --link-dir $T/bin 2>&1)
+t "install plan with --keystore file would create, writes nothing" '[[ $out == *"CREATE file key store signing-key"* && ! -e $HOME/.config/alta/inngest-spike ]]'
+
 # install.sh plan: nothing written; check.sh structural
 out=$(zsh $ROOT/scripts/install.sh --link-dir $T/bin 2>&1); rc=$?
 t "install.sh plan writes nothing" '[[ $rc == 0 && $out == *"OK plan"* && ! -e $T/bin && ! -e $INNGEST_SPIKE_STATE/bin && ! -d $HOME/Library/LaunchAgents ]]'

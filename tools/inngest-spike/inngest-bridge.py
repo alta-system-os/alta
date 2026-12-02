@@ -15,7 +15,8 @@ complete lines. Every other record (route records, other types) is skipped: noth
 
 Environment: ALTA_EVENTS_DIR (journal), INNGEST_SPIKE_STATE (state dir), INNGEST_BRIDGE_ALLOWLIST (file, one type per
 line, # comments), INNGEST_EVENT_API (default http://127.0.0.1:8288, loopback only), INNGEST_EVENT_KEY (tests; else
-Keychain service alta-inngest account event-key). The key is never printed.
+the key store: INNGEST_SPIKE_KEYSTORE=keychain|file, unset = file when ~/.config/alta/inngest-spike/keys.env exists,
+else Keychain service alta-inngest account event-key). The key is never printed.
 Last line: `OK ...` or `FAIL <reason>`. Exit 0 OK, 1 FAIL, 2 usage.
 """
 import argparse
@@ -76,6 +77,17 @@ def event_key():
     k = os.environ.get("INNGEST_EVENT_KEY")
     if k:
         return k
+    kenv = os.environ.get("INNGEST_SPIKE_KEYS_ENV") or os.path.join(HOME, ".config", "alta", "inngest-spike", "keys.env")
+    store = os.environ.get("INNGEST_SPIKE_KEYSTORE") or ("file" if os.path.exists(kenv) else "keychain")
+    if store == "file":
+        try:
+            with open(kenv, encoding="utf-8") as f:
+                for ln in f:
+                    if ln.startswith("event-key=") and ln.strip() != "event-key=":
+                        return ln.strip().split("=", 1)[1]
+        except OSError:
+            pass
+        raise Fail(f"no event-key in the file key store {kenv}; run scripts/install.sh --keystore file --apply")
     r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", "alta-inngest", "-a", "event-key", "-w"],
                        capture_output=True, text=True, timeout=20)
     if r.returncode != 0 or not r.stdout.strip():

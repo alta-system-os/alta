@@ -7,8 +7,8 @@ set -euo pipefail
 STATE=${INNGEST_SPIKE_STATE:-$HOME/.local/share/inngest-spike}
 NODE=${INNGEST_SPIKE_NODE:-/opt/homebrew/bin/node}
 [[ -f $STATE/worker/src/main.ts ]] || { print -u2 "FAIL worker not installed at $STATE/worker (run scripts/install.sh --apply)"; exit 1; }
-INNGEST_SIGNING_KEY=$(/usr/bin/security find-generic-password -s alta-inngest -a signing-key -w 2>/dev/null) \
-  || { print -u2 "FAIL no signing-key in Keychain (service alta-inngest)"; exit 1; }
+source ${0:A:h}/inngest-spike-keys.zsh
+INNGEST_SIGNING_KEY=$(spike_key signing-key) || { print -u2 "FAIL no signing-key in the $(spike_keystore) store"; exit 1; }
 export INNGEST_SIGNING_KEY
 export INNGEST_DEV=0
 export INNGEST_BASE_URL=http://127.0.0.1:8288
