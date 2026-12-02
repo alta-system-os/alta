@@ -28,7 +28,7 @@ SKILLS=(rhythms rhythm-planning rhythm-checkin rhythm-scorecard rhythm-cleanup r
 for s in $SKILLS; do
   m=$ROOT/skills/$s/SKILL.md
   [[ -f $m ]] || { say FAIL "skills/$s/SKILL.md missing"; continue; }
-  head=$(sed -n '1,/^---$/{/^---$/!p}' <(tail -n +2 $m))
+  head=$(awk 'NR == 1 && $0 == "---" { f = 1; next } f && $0 == "---" { exit } f' $m)   # frontmatter; BSD and GNU awk
   keys=$(print -r -- $head | sed -nE 's/^([a-z_]+):.*/\1/p' | tr '\n' ' ')
   [[ $keys == "name description " ]] && say OK "$s: frontmatter name, description" || say FAIL "$s: frontmatter keys '$keys'"
   [[ $(print -r -- $head | sed -n 's/^name: *//p') == $s ]] || say FAIL "$s: name is not the folder name"
