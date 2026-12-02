@@ -3350,6 +3350,10 @@ def s3_postgres(opts, ctx):
                 return "fail"
             R.line("OK", w, f"{pgf} data folder created (initdb)")
         rc, out, err = run([brew, "services", "start", pgf], env=brew_env(), timeout=120)
+        if rc != 0:
+            # a service launchd still holds in an error state (it crashed when its data folder went: cedric-mac-mini
+            # 2026-12-02) makes `start` exit 1 and never runs it; `restart` unloads and loads it again
+            rc, out, err = run([brew, "services", "restart", pgf], env=brew_env(), timeout=120)
         if not pg_wait():
             R.line("FAIL", w, f"brew services start {pgf} (exit {rc}): Postgres does not answer on "
                    f"{PG_HOST}:{PG_PORT} within {os.environ.get('ALTA_BOOTSTRAP_PG_WAIT', '60')}s; look with "
@@ -4947,7 +4951,10 @@ if "--cask" not in a:
         print(json.dumps([{"name": f, "status": "started" if st.get("running") and f == st["service"]
                            and not st.get("service_hidden") else "none"}
                           for f in st.get("installed", []) if f.startswith("postgresql")]))
-    elif a[:2] == ["services", "start"]:
+    elif a[:2] == ["services", "start"] and st.get("errored"):
+        rc = 1   # loaded in launchd with an error: start refuses until a restart
+    elif a[:2] in (["services", "start"], ["services", "restart"]):
+        st.pop("errored", None)
         if a[2] != st["service"]:   # another major: its own data folder, initdb'd empty
             st.update({"service": a[2], "db": False, "vector": False, "tables": 0, "other_dbs": []})
         if not st.get("never_starts"): st["running"] = True
@@ -5986,6 +5993,16 @@ def selftest():
       re.search(r"^  OK    S3 postgres +postgresql@18 data folder created \(initdb\)", out, re.M)
       and os.path.isfile(os.path.join(_pgd, "PG_VERSION"))
       and _br[:2] == [["postinstall", "postgresql@18"], ["services", "start"]], out[-500:] + str(_br))
+
+    # the service still loaded in launchd with an error after it crashed (data folder gone): start exits 1, restart runs it
+    h, s = s3_home("pg-errored", pg={"installed": ["postgresql@18", "pgvector"], "running": False, "db": False,
+                                     "vector": False, "errored": True})
+    rc, out = s3_run("apply", h, s)
+    _br = [b["argv"][:2] for b in json.load(open(s + ".pg"))["brew"] if b["argv"][:1] == ["services"]
+           and b["argv"][1:2] != ["list"]]
+    t("S3 postgres, service errored in launchd: apply restarts it after start exits 1, then goes on",
+      _br[:2] == [["services", "start"], ["services", "restart"]]
+      and not re.search(r"^  FAIL  S3 postgres", out, re.M), out[-500:] + str(_br))
 
     # fresh Mac: no Postgres, no brain
     h, s = s3_home("native-fresh", pg={"installed": [], "running": False, "db": False, "vector": False}, brain=False)
