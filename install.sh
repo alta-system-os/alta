@@ -177,7 +177,7 @@ TTY_OK=0; if ( : </dev/tty ) 2>/dev/null && [ -w /dev/tty ]; then TTY_OK=1; fi
 # Default: the current approved release of Alta System OS. ALTA_ENGINE_SHA
 # overrides it with another approved commit; ALTA_ENGINE_SHA= (set and empty) installs the Engine's default branch
 # unpinned (Alta System's own tests). SKIP_BOOTSTRAP=1 without ALTA_ENGINE_SHA stops before the Engine: no pin then.
-ENGINE_SHA_RELEASE="1746e49d903ae3eba80988b419b5a5bb5be673bc"
+ENGINE_SHA_RELEASE="a3b7dd017ad75619cc3a33ce7dc958e2b9c6b647"
 ENGINE_SHA="${ALTA_ENGINE_SHA-$ENGINE_SHA_RELEASE}"
 if [ "${SKIP_BOOTSTRAP:-0}" = 1 ] && [ -z "${ALTA_ENGINE_SHA+x}" ]; then ENGINE_SHA=""; fi
 ALTA_REPO="${ALTA_REPO:-alta-system-os/alta}"
