@@ -100,7 +100,7 @@ check = "scripts/check.sh"
 [packages.google]                        # bundled; Gmail and Calendar over MCP for any model
 repo = "alta-system/packages/google"     # logical package id, not a clone target
 path = "packages/google"                 # bundled in alta-system-os/alta; never cloned
-tag = "v0.2.0"
-commit = "17920582c66a2990a214e248631b5e7f4f1a00b5"
+tag = "v0.2.1"
+commit = "1e02fcf50bb62192add544c33303d17b64b5fd62"
 install = "scripts/install.sh"
 check = "scripts/check.sh"
