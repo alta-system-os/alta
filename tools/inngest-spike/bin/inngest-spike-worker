@@ -1,0 +1,20 @@
+#!/bin/zsh
+# inngest-spike-worker: run the TypeScript spike worker (Inngest SDK v4, connect mode) against the local server.
+# The worker code is copied by scripts/install.sh --apply to ~/.local/share/inngest-spike/worker (with its locked
+# node_modules); node runs the .ts directly (type stripping). The signing key is read from the Keychain into the
+# environment only. Loopback only: INNGEST_BASE_URL and the connect gateway are 127.0.0.1.
+set -euo pipefail
+STATE=${INNGEST_SPIKE_STATE:-$HOME/.local/share/inngest-spike}
+NODE=${INNGEST_SPIKE_NODE:-/opt/homebrew/bin/node}
+[[ -f $STATE/worker/src/main.ts ]] || { print -u2 "FAIL worker not installed at $STATE/worker (run scripts/install.sh --apply)"; exit 1; }
+INNGEST_SIGNING_KEY=$(/usr/bin/security find-generic-password -s alta-inngest -a signing-key -w 2>/dev/null) \
+  || { print -u2 "FAIL no signing-key in Keychain (service alta-inngest)"; exit 1; }
+export INNGEST_SIGNING_KEY
+export INNGEST_DEV=0
+export INNGEST_BASE_URL=http://127.0.0.1:8288
+export INNGEST_CONNECT_GATEWAY_URL=ws://127.0.0.1:8289/v0/connect
+export INNGEST_SPIKE_STATE=$STATE
+# connect (default) or serve: from $STATE/mode (one word), so the LaunchAgent needs no edit.
+export INNGEST_SPIKE_MODE=$(cat $STATE/mode 2>/dev/null || print connect)
+cd $STATE/worker
+exec $NODE --disable-warning=ExperimentalWarning src/main.ts

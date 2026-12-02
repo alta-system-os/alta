@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Local Inngest server: inngest start on 127.0.0.1:8288 (gateway 8289), SQLite in ~/.local/share/inngest, 4 queue workers, keys from the Keychain (bin/inngest-spike-server).
+     Template of the Alta Inngest spike (tools/inngest-spike): scripts/install.sh --apply renders {{OWNER_HOME}} into
+     ~/Library/LaunchAgents/ai.altasystem.inngest.plist and bootstraps it; scripts/install.sh --uninstall --apply removes it. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>ai.altasystem.inngest</string>
+  <key>ProgramArguments</key><array>
+    <string>{{OWNER_HOME}}/.local/bin/inngest-spike-server</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>Nice</key><integer>10</integer>
+  <key>LowPriorityIO</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>{{OWNER_HOME}}/.local/share/inngest-spike/logs/inngest.log</string>
+  <key>StandardErrorPath</key><string>{{OWNER_HOME}}/.local/share/inngest-spike/logs/inngest.log</string>
+</dict></plist>

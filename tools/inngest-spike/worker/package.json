@@ -1,0 +1,11 @@
+{
+  "name": "alta-inngest-spike-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Alta System Inngest spike worker (connect mode, loopback only)",
+  "engines": { "node": ">=22.18" },
+  "dependencies": {
+    "inngest": "4.27.0"
+  }
+}
