@@ -1,0 +1,28 @@
+# module.toml : package alta-system/packages/google (Gmail and Google Calendar for every agent, whatever the model).
+# Standalone: Python 3 standard library only, no OpenClaw needed to run. OAuth "Desktop app" client with a loopback
+# redirect and PKCE; the refresh token in the macOS Keychain (service ai.altasystem.google). install.sh registers the
+# MCP server with OpenClaw, Claude Code and Codex when they are present.
+schema = 1
+id = "google"
+kind = "package"
+version = "0.1.0"
+description = "Gmail and Google Calendar over MCP for any agent: read mail, write drafts (never sent), read and add events (nobody invited)."
+
+[files]
+command = "alta-google"           # connect | status | disconnect | mail | events | mcp
+client_example = "config/client.json.example"
+
+[provides]
+mcp = "alta-google mcp"           # stdio; tools: google_status gmail_search gmail_read gmail_draft calendar_events calendar_create
+
+[requires]
+bins = [ { name = "python3", how = "macOS built-in (/usr/bin/python3)" }, { name = "security", how = "macOS built-in" } ]
+accounts = [ { name = "Google", how = "alta-google connect (the onboarding's Operator step runs it)" } ]
+
+[config]
+dir = "${XDG_CONFIG_HOME:-~/.config}/alta/google"   # client.json (OAuth client, 600), account.json (address, scopes, state; no token)
+
+[install]
+script = "scripts/install.sh"
+check = "scripts/check.sh"
+selftest = "tests/selftest.sh"    # temp HOME, stub Google on loopback, file token store; no Keychain, no network

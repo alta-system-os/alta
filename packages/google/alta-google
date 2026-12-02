@@ -1,0 +1,640 @@
+#!/usr/bin/env -S /usr/bin/python3 -I
+"""alta-google: Gmail and Google Calendar for every agent, whatever the model.
+
+  alta-google connect [--client FILE] [--write] [--no-browser] [--json] [--timeout S]
+  alta-google status  [--live] [--json]
+  alta-google disconnect [--json]
+  alta-google mail    [--query Q] [--max N] [--json]      read-only, for scripts (the briefing)
+  alta-google events  [--days N] [--json]                 read-only, for scripts (the briefing)
+  alta-google mcp                                         MCP server on stdio (OpenClaw, Claude Code, Codex...)
+
+OAuth: Google "Desktop app" client, loopback redirect on 127.0.0.1 with PKCE (S256). The refresh token lives in the
+macOS Keychain (service ai.altasystem.google, account = the Google address), written through `security -i` so it never
+shows in the process list. The access token only lives in memory. Nothing goes through an Alta server.
+
+Nothing leaves without a yes: the tools read, write drafts and add events to the owner's own calendar without
+inviting anyone. Sending mail is not a tool here.
+
+Client (highest first): --client FILE (copied to the config dir), $ALTA_GOOGLE_CLIENT, <config>/client.json, the
+client bundled with this package (config/client.json). Config dir: ${XDG_CONFIG_HOME:-~/.config}/alta/google.
+Test hooks: ALTA_GOOGLE_AUTH_URL, ALTA_GOOGLE_TOKEN_URL, ALTA_GOOGLE_REVOKE_URL, ALTA_GOOGLE_API (one base for both
+APIs), ALTA_GOOGLE_STORE=<dir> (file token store instead of the Keychain; never for real use).
+Exit: 0 ok, 1 failed, 2 bad usage, 3 not connected.
+"""
+import argparse, base64, hashlib, html, json, os, re, secrets, subprocess, sys, threading, time
+import urllib.error, urllib.parse, urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+VERSION = "0.1.0"
+SERVICE = "ai.altasystem.google"
+HERE = Path(__file__).resolve().parent
+CONF = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "alta" / "google"
+AUTH_URL = os.environ.get("ALTA_GOOGLE_AUTH_URL", "https://accounts.google.com/o/oauth2/v2/auth")
+TOKEN_URL = os.environ.get("ALTA_GOOGLE_TOKEN_URL", "https://oauth2.googleapis.com/token")
+REVOKE_URL = os.environ.get("ALTA_GOOGLE_REVOKE_URL", "https://oauth2.googleapis.com/revoke")
+API = os.environ.get("ALTA_GOOGLE_API", "")
+GMAIL = (API or "https://gmail.googleapis.com") + "/gmail/v1/users/me"
+CAL = (API or "https://www.googleapis.com") + "/calendar/v3"
+G = "https://www.googleapis.com/auth/"
+SCOPES_READ = ["openid", "email", G + "gmail.readonly", G + "calendar.readonly"]
+SCOPES_WRITE = [G + "gmail.compose", G + "calendar.events"]
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}")
+TOKEN = re.compile(r"[A-Za-z0-9._/~+-]{10,2048}")
+
+
+class Fail(Exception):
+    def __init__(self, msg, code=1):
+        super().__init__(msg)
+        self.code = code
+
+
+# ---------------------------------------------------------------- files
+
+def write_private(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+
+
+def read_json(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def load_client(explicit=None):
+    """-> (client dict {id, secret}, source). Google's downloaded JSON has {"installed": {...}}."""
+    cands = []
+    if explicit:
+        cands.append((Path(explicit), "own"))
+    if os.environ.get("ALTA_GOOGLE_CLIENT"):
+        cands.append((Path(os.environ["ALTA_GOOGLE_CLIENT"]), "own"))
+    cands += [(CONF / "client.json", None), (HERE / "config" / "client.json", "alta")]
+    for p, src in cands:
+        d = read_json(p)
+        if not isinstance(d, dict):
+            if explicit and p == Path(explicit):
+                raise Fail(f"cannot read the client file {p}", 2)
+            continue
+        d = d.get("installed") or d
+        cid, sec = d.get("client_id"), d.get("client_secret", "")
+        if isinstance(cid, str) and cid.endswith(".apps.googleusercontent.com"):
+            if src is None:
+                src = (read_json(CONF / "client.json") or {}).get("_source", "own")
+            return {"id": cid, "secret": sec if isinstance(sec, str) else ""}, src
+        if explicit and p == Path(explicit):
+            raise Fail(f"{p} is not a Google Desktop OAuth client (client_id ...apps.googleusercontent.com)", 2)
+    return None, "missing"
+
+
+def account():
+    return read_json(CONF / "account.json") or {}
+
+
+# ---------------------------------------------------------------- token store
+
+def _store_dir():
+    d = os.environ.get("ALTA_GOOGLE_STORE")
+    return Path(d) if d else None
+
+
+def store_put(email, token):
+    if not EMAIL.fullmatch(email) or not TOKEN.fullmatch(token):
+        raise Fail("refusing to store an unexpected account or token shape")
+    d = _store_dir()
+    if d:
+        write_private(d / (email + ".json"), {"refresh_token": token})
+        return
+    # security -i reads the command on stdin: the token never appears in argv. Both values are checked above.
+    cmd = f'add-generic-password -U -s {SERVICE} -a "{email}" -l "Alta System Google" -w "{token}"\n'
+    r = subprocess.run(["/usr/bin/security", "-i"], input=cmd, capture_output=True, text=True, timeout=30)
+    if r.returncode != 0 or "error" in (r.stderr or "").lower():
+        raise Fail("could not save the token in the Keychain: " + (r.stderr or "").strip()[:200])
+
+
+def store_get(email):
+    if not email:
+        return None
+    d = _store_dir()
+    if d:
+        return (read_json(d / (email + ".json")) or {}).get("refresh_token")
+    r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", SERVICE, "-a", email, "-w"],
+                       capture_output=True, text=True, timeout=30)
+    t = r.stdout.strip()
+    return t if r.returncode == 0 and TOKEN.fullmatch(t) else None
+
+
+def store_del(email):
+    d = _store_dir()
+    if d:
+        try:
+            (d / (email + ".json")).unlink()
+        except OSError:
+            pass
+        return
+    subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", SERVICE, "-a", email],
+                   capture_output=True, timeout=30)
+
+
+# ---------------------------------------------------------------- http
+
+def http(method, url, data=None, headers=None, form=False, timeout=30):
+    """-> (status, parsed JSON or text). Never raises on HTTP errors; raises Fail when offline."""
+    h = dict(headers or {})
+    body = None
+    if data is not None:
+        if form:
+            body = urllib.parse.urlencode(data).encode()
+            h["Content-Type"] = "application/x-www-form-urlencoded"
+        else:
+            body = json.dumps(data).encode()
+            h["Content-Type"] = "application/json"
+    h.setdefault("User-Agent", "alta-google/" + VERSION)
+    req = urllib.request.Request(url, data=body, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            code, raw = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        code, raw = e.code, e.read()
+    except (urllib.error.URLError, OSError) as e:
+        raise Fail(f"cannot reach Google ({getattr(e, 'reason', e)})")
+    try:
+        return code, json.loads(raw or b"{}")
+    except ValueError:
+        return code, raw.decode("utf-8", "replace")
+
+
+def id_token_email(tok):
+    """The id_token comes straight from Google's token endpoint over TLS: its payload is read, not re-verified."""
+    try:
+        p = tok.split(".")[1]
+        d = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+        e = d.get("email", "")
+        return e if EMAIL.fullmatch(e) else None
+    except (IndexError, ValueError, AttributeError):
+        return None
+
+
+class Session:
+    """A refresh token turned into short-lived access tokens, in memory."""
+
+    def __init__(self):
+        self.acct = account()
+        self.email = self.acct.get("email")
+        self.token = None
+        self.until = 0
+        self.lock = threading.Lock()
+
+    def access(self, force=False):
+        with self.lock:
+            if self.token and not force and time.time() < self.until - 60:
+                return self.token
+            if not self.email:
+                raise Fail("Google is not connected. Run: alta-google connect", 3)
+            rt = store_get(self.email)
+            if not rt:
+                raise Fail("Google is not connected (no token in the Keychain). Run: alta-google connect", 3)
+            client, _ = load_client()
+            if not client:
+                raise Fail("no Google OAuth client configured. Run: alta-google connect --client <file>", 3)
+            code, d = http("POST", TOKEN_URL, {"client_id": client["id"], "client_secret": client["secret"],
+                                               "refresh_token": rt, "grant_type": "refresh_token"}, form=True)
+            if code != 200 or not isinstance(d, dict) or "access_token" not in d:
+                err = d.get("error") if isinstance(d, dict) else ""
+                if err in ("invalid_grant", "unauthorized_client", "invalid_client"):
+                    mark(state="revoked", error=err)
+                    raise Fail("Google access was revoked or expired. Run: alta-google connect", 3)
+                raise Fail(f"Google token refresh failed ({code} {err})")
+            self.token, self.until = d["access_token"], time.time() + int(d.get("expires_in", 3600))
+            if self.acct.get("state") != "ok":
+                mark(state="ok", error=None)
+                self.acct["state"] = "ok"
+            return self.token
+
+    def call(self, method, url, data=None, params=None):
+        if params:
+            url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, doseq=True)
+        for attempt in (0, 1):
+            code, d = http(method, url, data, {"Authorization": "Bearer " + self.access(force=attempt == 1)})
+            if code != 401:
+                break
+        if code == 403:
+            msg = (d.get("error", {}).get("message", "") if isinstance(d, dict) else "")
+            if "insufficient" in msg.lower() or "scope" in msg.lower():
+                raise Fail("Google did not grant this permission. Run: alta-google connect --write")
+        if code >= 400:
+            msg = d.get("error", {}).get("message", "") if isinstance(d, dict) and isinstance(d.get("error"), dict) else ""
+            raise Fail(f"Google API error {code}: {msg[:200]}")
+        return d
+
+
+def mark(**kv):
+    a = account()
+    if not a:
+        return
+    a.update(kv)
+    a["checked_at"] = int(time.time())
+    write_private(CONF / "account.json", a)
+
+
+# ---------------------------------------------------------------- connect
+
+PAGE = """<!doctype html><meta charset=utf-8><title>Alta System</title>
+<body style="font:16px -apple-system,sans-serif;background:#0b0d12;color:#e8e6e1;display:grid;place-items:center;height:90vh">
+<div style="text-align:center;max-width:28em"><h2 style="font-weight:500">{title}</h2><p style="color:#9a988f">{text}</p></div>"""
+
+
+def connect(o):
+    client, src = load_client(o.client)
+    if not client:
+        raise Fail("no Google OAuth client. Get the Desktop client JSON from Google Cloud and run: "
+                   "alta-google connect --client <file>", 2)
+    if o.client:   # keep the owner's own client next to the account
+        d = read_json(o.client)
+        d = dict(d.get("installed") or d)
+        d["_source"] = "own"
+        write_private(CONF / "client.json", {"installed": d})
+    scopes = SCOPES_READ + (SCOPES_WRITE if o.write else [])
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    state = secrets.token_urlsafe(24)
+    got = {}
+    done = threading.Event()
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            u = urllib.parse.urlparse(self.path)
+            q = urllib.parse.parse_qs(u.query)
+            if u.path != "/callback" or q.get("state", [""])[0] != state or done.is_set():
+                self.send_response(404); self.end_headers(); return
+            if "code" in q:
+                got["code"] = q["code"][0]
+                t, x = "Google is connected.", "You can close this tab and go back to Alta."
+            else:
+                got["error"] = q.get("error", ["denied"])[0]
+                t, x = "Not connected.", "Google did not give access (" + html.escape(got["error"]) + "). You can try again from Alta."
+            b = PAGE.format(title=t, text=x).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            done.set()
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    redirect = f"http://127.0.0.1:{srv.server_port}/callback"
+    url = AUTH_URL + "?" + urllib.parse.urlencode({
+        "client_id": client["id"], "redirect_uri": redirect, "response_type": "code", "scope": " ".join(scopes),
+        "access_type": "offline", "prompt": "consent", "include_granted_scopes": "true", "state": state,
+        "code_challenge": challenge, "code_challenge_method": "S256"})
+    emit(o, {"event": "open", "url": url}, "Opening Google in your browser. If nothing opens, visit:\n" + url)
+    if not o.no_browser:
+        subprocess.run(["/usr/bin/open", url], capture_output=True, timeout=30)
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": .2}, daemon=True).start()
+    ok = done.wait(o.timeout)
+    srv.shutdown(); srv.server_close()
+    if not ok:
+        raise Fail("timed out waiting for Google")
+    if "error" in got:
+        raise Fail("Google did not give access: " + got["error"])
+    code, d = http("POST", TOKEN_URL, {"client_id": client["id"], "client_secret": client["secret"], "code": got["code"],
+                                       "code_verifier": verifier, "redirect_uri": redirect,
+                                       "grant_type": "authorization_code"}, form=True)
+    if code != 200 or not isinstance(d, dict) or not d.get("refresh_token"):
+        raise Fail(f"Google refused the code ({code} {d.get('error') if isinstance(d, dict) else ''})")
+    email = id_token_email(d.get("id_token", ""))
+    if not email:
+        raise Fail("Google did not return the account address (the email permission is needed)")
+    old = account().get("email")
+    if old and old != email:
+        store_del(old)
+    store_put(email, d["refresh_token"])
+    granted = d.get("scope", " ".join(scopes)).split()
+    write_private(CONF / "account.json", {"email": email, "scopes": granted, "client": src, "client_id": client["id"],
+                                         "connected_at": int(time.time()), "checked_at": int(time.time()), "state": "ok"})
+    st = status_dict(live=False)
+    emit(o, dict(st, event="connected"), f"Connected {email}: " + ", ".join(k for k, v in st["services"].items() if v))
+    return 0
+
+
+def services(scopes):
+    s = set(scopes or [])
+    return {"gmail": G + "gmail.readonly" in s or G + "gmail.modify" in s,
+            "gmail_drafts": G + "gmail.compose" in s or G + "gmail.modify" in s,
+            "calendar": G + "calendar.readonly" in s or G + "calendar.events" in s or G + "calendar" in s,
+            "calendar_write": G + "calendar.events" in s or G + "calendar" in s}
+
+
+def status_dict(live=False):
+    """state: missing (never connected) | ok | revoked (Google refused the token) | offline (could not check) |
+    no_token (account file without a Keychain token) | no_client."""
+    a = account()
+    client, src = load_client()
+    out = {"connected": False, "email": a.get("email"), "state": "missing", "services": services(a.get("scopes")),
+           "client": src, "checked_at": a.get("checked_at"), "store": "file (test)" if _store_dir() else "keychain"}
+    if not client:
+        out["state"] = "no_client"
+        return out
+    if not a.get("email"):
+        return out
+    if not store_get(a["email"]):
+        out["state"] = "no_token"
+        return out
+    out["state"] = a.get("state") or "ok"
+    if live:
+        try:
+            Session().access(force=True)
+            out["state"], out["checked_at"] = "ok", int(time.time())
+        except Fail as e:
+            out["state"] = "revoked" if e.code == 3 else "offline"
+            out["error"] = str(e)
+    out["connected"] = out["state"] in ("ok", "offline")
+    return out
+
+
+def emit(o, obj, text):
+    print(json.dumps(obj, ensure_ascii=False) if getattr(o, "json", False) else text, flush=True)
+
+
+def disconnect(o):
+    a = account()
+    email = a.get("email")
+    revoked = False
+    if email:
+        rt = store_get(email)
+        if rt:
+            try:
+                code, _ = http("POST", REVOKE_URL, {"token": rt}, form=True)
+                revoked = code == 200
+            except Fail:
+                pass
+        store_del(email)
+    try:
+        (CONF / "account.json").unlink()
+    except OSError:
+        pass
+    emit(o, {"event": "disconnected", "email": email, "revoked": revoked},
+         f"Disconnected {email or '(nothing was connected)'}" + ("" if revoked or not email else " (Google could not be told; remove Alta at myaccount.google.com/permissions)"))
+    return 0
+
+
+# ---------------------------------------------------------------- Gmail and Calendar
+
+def _hdr(msg, name):
+    for h in (msg.get("payload") or {}).get("headers", []):
+        if h.get("name", "").lower() == name.lower():
+            return h.get("value", "")
+    return ""
+
+
+def _text(part):
+    """Plain text of a message: text/plain first, else text/html stripped."""
+    plain, htm = [], []
+
+    def walk(p):
+        mt, data = p.get("mimeType", ""), (p.get("body") or {}).get("data")
+        if data and mt in ("text/plain", "text/html"):
+            t = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", "replace")
+            (plain if mt == "text/plain" else htm).append(t)
+        for c in p.get("parts", []) or []:
+            walk(c)
+    walk(part)
+    if plain:
+        return "\n".join(plain)
+    t = re.sub(r"(?is)<(script|style).*?</\1>", " ", "\n".join(htm))
+    t = re.sub(r"(?i)<br\s*/?>|</p>|</div>", "\n", t)
+    return html.unescape(re.sub(r"<[^>]+>", " ", t))
+
+
+def gmail_search(s, query="is:unread newer_than:2d", n=10):
+    n = min(max(1, int(n)), 25)
+    d = s.call("GET", GMAIL + "/messages", params={"q": query, "maxResults": n})
+    out = []
+    for m in d.get("messages", []) or []:
+        g = s.call("GET", GMAIL + "/messages/" + urllib.parse.quote(m["id"]),
+                   params={"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]})
+        out.append({"id": g.get("id"), "thread": g.get("threadId"), "from": _hdr(g, "From"), "subject": _hdr(g, "Subject"),
+                    "date": _hdr(g, "Date"), "snippet": html.unescape(g.get("snippet", "")),
+                    "unread": "UNREAD" in (g.get("labelIds") or [])})
+    return out
+
+
+def gmail_read(s, id):
+    if not re.fullmatch(r"[A-Za-z0-9]{6,64}", str(id)):
+        raise Fail("invalid message id", 2)
+    g = s.call("GET", GMAIL + "/messages/" + id, params={"format": "full"})
+    return {"id": g.get("id"), "thread": g.get("threadId"), "from": _hdr(g, "From"), "to": _hdr(g, "To"),
+            "cc": _hdr(g, "Cc"), "subject": _hdr(g, "Subject"), "date": _hdr(g, "Date"),
+            "body": _text(g.get("payload") or {}).strip()[:20000]}
+
+
+def gmail_draft(s, to, subject, body, reply_to_id=None):
+    from email.message import EmailMessage
+    for a in re.split(r"\s*,\s*", to.strip()):
+        if not EMAIL.search(a):
+            raise Fail(f"invalid recipient: {a}", 2)
+    m = EmailMessage()
+    m["To"], m["Subject"] = to, subject
+    draft = {"message": {}}
+    if reply_to_id:
+        orig = s.call("GET", GMAIL + "/messages/" + reply_to_id,
+                      params={"format": "metadata", "metadataHeaders": ["Message-ID", "References"]})
+        mid = _hdr(orig, "Message-ID")
+        if mid:
+            m["In-Reply-To"] = mid
+            m["References"] = (_hdr(orig, "References") + " " + mid).strip()
+        draft["message"]["threadId"] = orig.get("threadId")
+    m.set_content(body)
+    draft["message"]["raw"] = base64.urlsafe_b64encode(m.as_bytes()).decode()
+    d = s.call("POST", GMAIL + "/drafts", draft)
+    return {"draft_id": d.get("id"), "sent": False,
+            "note": "Saved as a Gmail draft, not sent. The owner reviews and sends it from Gmail."}
+
+
+def _when(v, tz):
+    """'2026-12-02' -> all-day; ISO datetime -> timed."""
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        return {"date": v}
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?([+-]\d{2}:\d{2}|Z)?", v):
+        raise Fail(f"invalid date or time: {v} (use 2026-12-02 or 2026-12-02T14:00)", 2)
+    w = {"dateTime": v if len(v) > 16 else v + ":00"}
+    if not re.search(r"([+-]\d{2}:\d{2}|Z)$", v):
+        w["timeZone"] = tz
+    return w
+
+
+def local_tz():
+    try:
+        return os.path.realpath("/etc/localtime").split("zoneinfo/")[1]
+    except (IndexError, OSError):
+        return "UTC"
+
+
+def calendar_events(s, start=None, end=None, days=1, n=25):
+    import datetime as dt
+    now = dt.datetime.now().astimezone()
+    t0 = dt.datetime.fromisoformat(start).astimezone() if start else now.replace(hour=0, minute=0, second=0, microsecond=0)
+    t1 = dt.datetime.fromisoformat(end).astimezone() if end else t0 + dt.timedelta(days=max(1, min(int(days), 31)))
+    d = s.call("GET", CAL + "/calendars/primary/events", params={
+        "timeMin": t0.isoformat(), "timeMax": t1.isoformat(), "singleEvents": "true", "orderBy": "startTime",
+        "maxResults": min(max(1, int(n)), 100)})
+    out = []
+    for e in d.get("items", []) or []:
+        st, en = e.get("start", {}), e.get("end", {})
+        out.append({"id": e.get("id"), "title": e.get("summary", "(no title)"), "start": st.get("dateTime") or st.get("date"),
+                    "end": en.get("dateTime") or en.get("date"), "all_day": "date" in st, "location": e.get("location", ""),
+                    "attendees": len(e.get("attendees", []) or []), "link": e.get("hangoutLink", "")})
+    return out
+
+
+def calendar_create(s, title, start, end, description="", location=""):
+    tz = local_tz()
+    d = s.call("POST", CAL + "/calendars/primary/events?sendUpdates=none",
+               {"summary": title, "start": _when(start, tz), "end": _when(end, tz),
+                "description": description, "location": location})
+    return {"id": d.get("id"), "link": d.get("htmlLink"), "note": "Added to the owner's calendar. Nobody was invited."}
+
+
+# ---------------------------------------------------------------- MCP (stdio, JSON-RPC 2.0, one message per line)
+
+def _obj(props, req):
+    return {"type": "object", "properties": props, "required": req, "additionalProperties": False}
+
+
+TOOLS = [
+    ("google_status", "Whether Gmail and Google Calendar are connected, for which address, and which permissions were granted.",
+     _obj({}, []), lambda s, a: status_dict(live=False)),
+    ("gmail_search", "Search the owner's Gmail with Gmail search syntax (default: unread mail of the last 2 days). "
+     "Returns sender, subject, date, snippet and id. Read-only.",
+     _obj({"query": {"type": "string", "description": "Gmail search, e.g. 'is:unread newer_than:1d' or 'from:alice invoice'"},
+           "max": {"type": "integer", "minimum": 1, "maximum": 25}}, []),
+     lambda s, a: gmail_search(s, a.get("query") or "is:unread newer_than:2d", a.get("max", 10))),
+    ("gmail_read", "Read one email by id (from gmail_search): headers and plain-text body. Read-only.",
+     _obj({"id": {"type": "string"}}, ["id"]), lambda s, a: gmail_read(s, a["id"])),
+    ("gmail_draft", "Write a Gmail draft (new mail or reply). It is NOT sent: the owner reviews and sends it from Gmail. "
+     "Needs the write permission (alta-google connect --write).",
+     _obj({"to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"},
+           "reply_to_id": {"type": "string", "description": "id of the email this replies to"}}, ["to", "subject", "body"]),
+     lambda s, a: gmail_draft(s, a["to"], a["subject"], a["body"], a.get("reply_to_id"))),
+    ("calendar_events", "List events of the owner's primary Google Calendar, from today (or start) for N days. Read-only.",
+     _obj({"start": {"type": "string", "description": "ISO date or datetime; default today 00:00 local"},
+           "end": {"type": "string"}, "days": {"type": "integer", "minimum": 1, "maximum": 31},
+           "max": {"type": "integer", "minimum": 1, "maximum": 100}}, []),
+     lambda s, a: calendar_events(s, a.get("start"), a.get("end"), a.get("days", 1), a.get("max", 25))),
+    ("calendar_create", "Add an event to the owner's own calendar. Nobody is invited. Use 2026-12-02 for all-day, "
+     "2026-12-02T14:00 for a time (local time zone). Needs the write permission (alta-google connect --write).",
+     _obj({"title": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"},
+           "description": {"type": "string"}, "location": {"type": "string"}}, ["title", "start", "end"]),
+     lambda s, a: calendar_create(s, a["title"], a["start"], a["end"], a.get("description", ""), a.get("location", ""))),
+]
+
+
+def mcp(o):
+    s = Session()
+    tools = {t[0]: t for t in TOOLS}
+
+    def reply(i, result=None, error=None):
+        m = {"jsonrpc": "2.0", "id": i}
+        m["error" if error else "result"] = error or result
+        sys.stdout.write(json.dumps(m, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            reply(None, error={"code": -32700, "message": "parse error"})
+            continue
+        if not isinstance(msg, dict):
+            continue
+        i, method, p = msg.get("id"), msg.get("method"), msg.get("params") or {}
+        if i is None:   # notification (initialized, cancelled): nothing to answer
+            continue
+        if method == "initialize":
+            reply(i, {"protocolVersion": p.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}},
+                      "serverInfo": {"name": "alta-google", "version": VERSION},
+                      "instructions": "The owner's Gmail and Google Calendar. Read freely; drafts are never sent; "
+                                      "calendar events invite nobody. Anything that leaves needs the owner's yes."})
+        elif method == "ping":
+            reply(i, {})
+        elif method == "tools/list":
+            reply(i, {"tools": [{"name": n, "description": d, "inputSchema": sc} for n, d, sc, _ in TOOLS]})
+        elif method == "tools/call":
+            t = tools.get(p.get("name"))
+            if not t:
+                reply(i, error={"code": -32602, "message": "unknown tool"})
+                continue
+            try:
+                res = t[3](s, p.get("arguments") or {})
+                reply(i, {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=1)}]})
+            except Fail as e:
+                reply(i, {"content": [{"type": "text", "text": str(e)}], "isError": True})
+            except (KeyError, TypeError, ValueError) as e:
+                reply(i, {"content": [{"type": "text", "text": f"bad arguments: {e}"}], "isError": True})
+        else:
+            reply(i, error={"code": -32601, "message": "method not found"})
+    return 0
+
+
+# ---------------------------------------------------------------- main
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="alta-google", description="Gmail and Google Calendar for Alta System.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("connect"); c.add_argument("--client"); c.add_argument("--write", action="store_true")
+    c.add_argument("--no-browser", action="store_true"); c.add_argument("--json", action="store_true")
+    c.add_argument("--timeout", type=int, default=300)
+    st = sub.add_parser("status"); st.add_argument("--live", action="store_true"); st.add_argument("--json", action="store_true")
+    d = sub.add_parser("disconnect"); d.add_argument("--json", action="store_true")
+    m = sub.add_parser("mail"); m.add_argument("--query", default="is:unread newer_than:2d"); m.add_argument("--max", type=int, default=8)
+    m.add_argument("--json", action="store_true")
+    e = sub.add_parser("events"); e.add_argument("--days", type=int, default=1); e.add_argument("--json", action="store_true")
+    sub.add_parser("mcp")
+    sub.add_parser("version")
+    o = ap.parse_args(argv)
+    try:
+        if o.cmd == "connect":
+            return connect(o)
+        if o.cmd == "status":
+            s = status_dict(live=o.live)
+            sv = ", ".join(k for k, v in s["services"].items() if v) or "none"
+            emit(o, s, f"{s['state']}: {s['email'] or 'not connected'} (services: {sv}; client: {s['client']})")
+            return 0 if s["connected"] else 3
+        if o.cmd == "disconnect":
+            return disconnect(o)
+        if o.cmd == "mail":
+            r = gmail_search(Session(), o.query, o.max)
+            emit(o, r, "\n".join(f"{x['from']} | {x['subject']} | {x['snippet'][:120]}" for x in r))
+            return 0
+        if o.cmd == "events":
+            r = calendar_events(Session(), days=o.days)
+            emit(o, r, "\n".join(f"{x['start']} {x['end']} {x['title']}" for x in r))
+            return 0
+        if o.cmd == "mcp":
+            return mcp(o)
+        print("alta-google " + VERSION)
+        return 0
+    except Fail as e:
+        if getattr(o, "json", False):
+            print(json.dumps({"event": "error", "error": str(e), "code": e.code}), flush=True)
+        else:
+            print("alta-google: " + str(e), file=sys.stderr)
+        return e.code
+    except KeyboardInterrupt:
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

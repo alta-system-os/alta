@@ -1,0 +1,69 @@
+#!/bin/zsh
+# scripts/install.sh [--dry-run] [--link-dir DIR] [--no-register]   (package google)
+#
+# Idempotent. Links alta-google into the link dir (--link-dir, $ALTA_GOOGLE_LINK_DIR, ~/.local/bin), then registers
+# its MCP server (`alta-google mcp`, stdio) with each agent runtime found on the Mac, so every agent reaches Gmail and
+# Calendar whatever the model:
+#   OpenClaw     mcp.servers.alta-google   (openclaw config set: `openclaw mcp add` is refused while the Gateway runs)
+#   Claude Code  user scope                (claude mcp add -s user)
+#   Codex        [mcp_servers.alta-google] in ~/.codex/config.toml (appended, never rewritten)
+# A runtime that is missing is skipped; an entry already there is kept. Never connects an account (alta-google connect).
+# --dry-run prints the actions and writes nothing. Exit 0 = done, 1 = something failed, 2 = bad usage.
+set -euo pipefail
+ROOT=${0:A:h:h}
+MODULE=google
+CMD=alta-google
+LINKDIR=${ALTA_GOOGLE_LINK_DIR:-$HOME/.local/bin}
+DRY=0; REG=1
+while (( $# )); do
+  case $1 in
+    --dry-run) DRY=1 ;;
+    --link-dir) shift; LINKDIR=${1:?--link-dir needs a path} ;;
+    --no-register) REG=0 ;;
+    -h|--help) sed -n '2,13p' $0; exit 0 ;;
+    *) print -u2 "install.sh: unknown argument $1"; exit 2 ;;
+  esac
+  shift
+done
+run() { if (( DRY )); then print "  would run: ${(q)@}"; else "$@"; fi }
+rc=0
+src=$ROOT/$CMD; link=$LINKDIR/$CMD
+[[ -x $src ]] || { print "FAIL $src missing or not executable"; exit 1; }
+if [[ -L $link && ${link:A} == ${src:A} ]]; then print "KEEP $link -> $src"
+elif [[ -L $link ]]; then print "RELINK $link: $(readlink $link) -> $src"; run ln -sfn $src $link
+elif [[ -e $link ]]; then
+  arch=${XDG_DATA_HOME:-$HOME/.local/share}/archive/$(date +%F)/$MODULE
+  print "ARCHIVE $link (regular file) to $arch/, then LINK -> $src"
+  run mkdir -p $arch; run mv $link $arch/$CMD.$(date +%H%M%S); run ln -s $src $link
+else print "LINK $link -> $src"; run mkdir -p $LINKDIR; run ln -s $src $link
+fi
+(( REG )) || exit $rc
+
+ENTRY="{\"command\":\"$link\",\"args\":[\"mcp\"]}"
+oc=$(command -v openclaw || true); [[ -z $oc && -x $HOME/.openclaw/bin/openclaw ]] && oc=$HOME/.openclaw/bin/openclaw
+if [[ -n $oc ]]; then
+  cur=$($oc config get mcp.servers.alta-google 2>/dev/null || true)
+  if [[ $cur == *"$link"* ]]; then print "KEEP OpenClaw mcp.servers.alta-google"
+  else
+    print "REGISTER OpenClaw mcp.servers.alta-google -> $link mcp"
+    if run $oc config set mcp.servers.alta-google "$ENTRY" --strict-json >/dev/null; then run $oc mcp reload >/dev/null 2>&1 || true
+    else print "FAIL OpenClaw registration"; rc=1; fi
+  fi
+else print "SKIP OpenClaw not installed"; fi
+
+cl=$(command -v claude || true)
+if [[ -n $cl ]]; then
+  if $cl mcp get alta-google >/dev/null 2>&1; then print "KEEP Claude Code mcp alta-google"
+  else print "REGISTER Claude Code mcp alta-google (user scope)"
+    run $cl mcp add -s user alta-google -- $link mcp >/dev/null || { print "FAIL Claude Code registration"; rc=1; }
+  fi
+else print "SKIP Claude Code not installed"; fi
+
+cx=${CODEX_HOME:-$HOME/.codex}/config.toml
+if command -v codex >/dev/null 2>&1 || [[ -f $cx ]]; then
+  if [[ -f $cx ]] && grep -q '^\[mcp_servers\.alta-google\]' $cx; then print "KEEP Codex mcp_servers.alta-google"
+  else print "REGISTER Codex mcp_servers.alta-google in $cx"
+    (( DRY )) || { mkdir -p ${cx:h}; printf '\n[mcp_servers.alta-google]\ncommand = "%s"\nargs = ["mcp"]\n' $link >> $cx; }
+  fi
+else print "SKIP Codex not installed"; fi
+exit $rc
