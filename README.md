@@ -90,17 +90,24 @@ Every step checks before acting, so a re-run skips what is already done. Log:
 6. Fetches this repository at the **pinned release commit** into `~/alta_system/alta-system/engine` and verifies it.
 7. Runs `scripts/install/alta-bootstrap plan` (changes nothing, shows what it will do), then asks before `apply`, which
    sets up your own OS repository on this Mac, the Daemon, the four core agents, the brain and their schedules.
-8. Hands the last questions to your Daemon (in chat) and opens the galaxy welcome tour in your browser.
+8. Meanwhile, from the start, opens **Alta** (the app, installed in Applications): the film, then your Daemon and the
+   four agents introduce themselves and ask their few questions, then it becomes your dashboard.
 
-It does not sign you in to GitHub, Tailscale or 1Password and does not turn on FileVault: it lists those at the end.
-Telegram is optional and set up afterwards with your Daemon. Useful overrides (see the header of `install.sh`):
+It does not sign you in to Tailscale or 1Password and does not turn on FileVault: it lists what applies at the end.
+Telegram is optional: set it up in Alta during the install, or later with your Daemon. Useful overrides (see the header of `install.sh`):
 `SKIP_GUI_APPS=1`, `SKIP_OPENCLAW_APP=1`, `SKIP_OPENCLAW_SETUP=1`, `SKIP_BOOTSTRAP=1`, `ALTA_NO_WELCOME=1`,
 `ALTA_COMPUTER_NAME="My Mac"`.
 
 ## Onboarding
 
-After the install, your Daemon asks a few settings in chat (its name, your language and time zone, backup, Telegram,
-priorities), one at a time, from `install/onboarding/BOOTSTRAP.md`.
+The onboarding happens in **Alta**, while the install runs: your Daemon asks your name, language, time zone and where
+your memory lives, then each agent asks what it should take on first. Those answers reach the installer, so the Terminal
+does not ask them again, and the Daemon's first conversation starts from them (`install/onboarding/BOOTSTRAP.md`): it
+never re-asks what you already answered.
+
+After the install, Alta is your dashboard: your team, a chat with each agent, and your next steps (connect Claude,
+Gmail and Calendar, backups...). Steps already done on this Mac are checked off by themselves; mark the others Done.
+Open it again any time from Applications, Spotlight (type Alta) or Launchpad.
 
 The owner settings can also be given as a file, without a terminal:
 

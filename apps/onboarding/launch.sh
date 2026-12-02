@@ -2,7 +2,8 @@
 # Assemble the pinned upstream Electron runtime locally. No npm, DMG or Developer ID.
 #   launch.sh READY_JSON   the installer: open on its running server (the film), then the app keeps going on its own
 #   launch.sh              build and open the standalone app (its own local server; the film once, then the team)
-# ALTA_APP_DEST: where to put the bundle (default ~/Applications/Alta.app; tests use a scratch folder).
+# ALTA_APP_DEST: where to put the bundle (default /Applications/Alta.app, so Finder, Spotlight and Launchpad list it;
+# ~/Applications/Alta.app when /Applications is not writable; tests use a scratch folder).
 # ALTA_APP_NO_OPEN=1: build only. ALTA_APP_DATA (+ ALTA_APP_CHAT): a demo build that never uses ~/.config/alta.
 set -eu
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -14,7 +15,13 @@ case "$(uname -m)" in
   x86_64) ARCH=x64; SHA=9ce4b0e25ce95e743b2d8f04ebfbfd76027060ff8b47829de22334fbdbdd4cc4 ;;
   *) exit 1 ;;
 esac
-DEST="${ALTA_APP_DEST:-$HOME/Applications/Alta.app}"
+if [ -n "${ALTA_APP_DEST:-}" ]; then DEST="$ALTA_APP_DEST"
+elif [ -w /Applications ]; then DEST=/Applications/Alta.app
+else DEST="$HOME/Applications/Alta.app"; fi
+OLD=""   # an earlier Alta build in ~/Applications: moved to the Trash once the new one is in place (one Alta, not two)
+if [ -z "${ALTA_APP_DEST:-}" ] && [ "$DEST" = /Applications/Alta.app ] && [ -f "$HOME/Applications/Alta.app/Contents/Resources/alta-onboarding.marker" ]; then
+  OLD="$HOME/Applications/Alta.app"
+fi
 CACHE="$HOME/Library/Caches/alta-onboarding"
 mkdir -p "$CACHE" "$(dirname "$DEST")"
 TMP="$(mktemp -d "$CACHE/build.XXXXXX")"
@@ -82,6 +89,7 @@ if [ -e "$DEST" ]; then
   mv "$DEST" "$HOME/.Trash/Alta-onboarding-$(date +%Y%m%d-%H%M%S)-$$.app"
 fi
 mv "$APP" "$DEST"
+if [ -n "$OLD" ]; then mkdir -p "$HOME/.Trash"; mv "$OLD" "$HOME/.Trash/Alta-onboarding-$(date +%Y%m%d-%H%M%S)-$$-old.app" 2>/dev/null || :; fi
 [ "${ALTA_APP_NO_OPEN:-}" != 1 ] || exit 0
 /usr/bin/open -n "$DEST"
 [ -n "$READY" ] || exit 0

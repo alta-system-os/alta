@@ -155,6 +155,11 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     await sleep(800); shots.push(await p.shot('home'));
     await p.click('#text'); await p.type('Hello Nova'); await p.click('#send');
     await p.until('[...document.querySelectorAll("#log .msg")].some(m => /Nothing goes out in your name without your yes/.test(m.textContent))', 8000, 'demo reply');
+    // "Done" checks a step off: out of the list, onto the done line, kept in the app state
+    await p.ev('[...document.querySelectorAll("#nexts li")].find(li => /Backups/.test(li.textContent)).querySelector(".ndone").click()');
+    await p.until('[...document.querySelectorAll("#nexts b")].every(b => b.textContent !== "Backups")', 3000, 'Backups checked off');
+    if (!/Done: (Memory key, )?Backups$/.test(await p.ev('document.querySelector("#nexts .ok").textContent'))) throw Error('done line');
+    if (!read('app.json').done.includes('backups')) throw Error('done not saved: ' + JSON.stringify(read('app.json')));
     await p.click('#nexts button');
     if (!/first priority/.test(await p.ev('document.getElementById("text").value'))) throw Error('next step did not prefill the chat');
     await p.ev('document.getElementById("text").value = ""');

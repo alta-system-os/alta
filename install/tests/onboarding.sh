@@ -132,12 +132,12 @@ done
 EOF
 chmod +x "$TMP/bin/"*
 for arch in arm64 x86_64; do
-  if env HOME="$TMP/home" PATH="$TMP/bin:$PATH" TEST_ARCH="$arch" TEST_REQUEST="$TMP/request" \
+  if env HOME="$TMP/home" ALTA_APP_DEST="$TMP/home/Applications/Alta.app" PATH="$TMP/bin:$PATH" TEST_ARCH="$arch" TEST_REQUEST="$TMP/request" \
     bash apps/onboarding/launch.sh "$TMP/no-ready"; then echo 'FAIL corrupt Electron archive accepted'; exit 1; fi
   expected=arm64; [ "$arch" != x86_64 ] || expected=x64
   grep -q "electron-v45.5.0-darwin-$expected.zip" "$TMP/request"
   [ ! -e "$TMP/home/Applications/Alta.app" ]
 done
-if env HOME="$TMP/home" PATH="$TMP/bin:$PATH" TEST_ARCH=arm64 TEST_NETWORK_FAIL=1 TEST_REQUEST="$TMP/request" \
+if env HOME="$TMP/home" ALTA_APP_DEST="$TMP/home/Applications/Alta.app" PATH="$TMP/bin:$PATH" TEST_ARCH=arm64 TEST_NETWORK_FAIL=1 TEST_REQUEST="$TMP/request" \
   bash apps/onboarding/launch.sh "$TMP/no-ready"; then echo 'FAIL failed Electron download accepted'; exit 1; fi
 echo 'PASS Electron arm64/x64 pins, checksum rejection and failed-download exit (browser fallback signal)'

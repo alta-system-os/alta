@@ -724,6 +724,12 @@ def owner_phase(opts, ctx):
         return False
     # O6 model: a fresh machine has no decision cache, so the core agents' model comes from here (default: the model
     # chosen in `openclaw onboard`); skipped when the decision cache answers for every core agent
+    # The model was already chosen (Alta window or `openclaw onboard` in install.sh): the Gateway's default is that
+    # answer, recorded without asking again (clean M4 Pro run 2026-12-02: the Terminal asked for it a second time).
+    if not models_from_cache() and not ANSWERS.get("default_model") and opts["mode"] == "apply":
+        dm = os_default_model()
+        if dm:
+            ANSWERS["default_model"] = dm
     if not models_from_cache() and not owner_value(
             "O6 model", "default_model", "Model for your core agents (provider/model)", os_default_model(),
             MODEL_RE.pattern, opts, ctx):
@@ -1285,7 +1291,9 @@ def placeholder_values(aid, ctx):
             "home": HOME, "os_repo": expand(cfg.get("os_repo", f"~/alta_system/{ctx.get('group')}/core")),
             "engine": ENGINE, "language": cfg.get("language"), "timezone": cfg.get("timezone"),
             # the shared alta-system/workflows checkout (Reviewer merge gate, 2026-11-29); system.toml `workflows` overrides
-            "workflows": expand(cfg.get("workflows") or "~/alta_system/alta-system/workflows"),
+            # without a record yet: where workflows_pin() resolves it (the Engine's own workflows/ when it ships them),
+            # so agents rendered before the workflows step agree with the record it writes (no check drift after apply)
+            "workflows": expand(cfg.get("workflows") or default_workflows_path()),
             "telegram_group": "none" if telegram_skipped(cfg) else cfg.get("telegram_group"),
             "telegram_topic": "none" if telegram_skipped(cfg) else a.get("telegram_topic"),
             "agent_name": a.get("display_name") or f"{aid.capitalize()} (core)", "agent_emoji": a.get("emoji") or DEFAULT_EMOJI.get(aid),
@@ -4120,6 +4128,11 @@ def workflows_lock_entry(lock):
                 raise ValueError(f"{short(lock)}: {WORKFLOWS_REPO} entry needs a full 40-hex commit")
             return entry
     return None
+
+
+def default_workflows_path():
+    inrepo = os.path.join(ENGINE, "workflows")
+    return inrepo if os.path.isfile(os.path.join(inrepo, "workflows.toml")) else "~/alta_system/alta-system/workflows"
 
 
 def workflows_pin():

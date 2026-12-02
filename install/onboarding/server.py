@@ -190,12 +190,19 @@ def read_state(path):
         d = {}
     d = d if isinstance(d, dict) else {}
     met = d.get('met') if isinstance(d.get('met'), list) else []
+    done = d.get('done') if isinstance(d.get('done'), list) else []
     return {'film_seen': d.get('film_seen') is True, 'met': [a for a in AGENTS if a in met],
-            'onboarded': d.get('onboarded') is True}
+            'onboarded': d.get('onboarded') is True, 'done': [x for x in done if isinstance(x, str) and STEP_ID.fullmatch(x)][:20]}
+
+
+STEP_ID = re.compile(r'[a-z][a-z0-9_]{0,23}')   # a next step the owner marked done on the dashboard
 
 
 def validate_state(data):
-    if not isinstance(data, dict) or set(data) - {'film_seen', 'met', 'onboarded'}:
+    if not isinstance(data, dict) or set(data) - {'film_seen', 'met', 'onboarded', 'done'}:
+        raise ValueError('state')
+    if 'done' in data and (not isinstance(data['done'], list) or len(data['done']) > 20
+                           or any(not isinstance(x, str) or not STEP_ID.fullmatch(x) for x in data['done'])):
         raise ValueError('state')
     for k in ('film_seen', 'onboarded'):
         if k in data and not isinstance(data[k], bool):
@@ -453,6 +460,97 @@ def probe_system(info, demo):
     info['probed'] = True
 
 
+def probe_connected(info, demo):
+    """Read-only: which next steps are already done on this Mac, so the dashboard checks them off by itself.
+    Claude signed in (its Keychain item exists; the secret is never read), Codex signed in, and Gmail / Google Calendar
+    connected to Claude (its claude.ai connectors, as `claude mcp list` reports them). Nothing printed, nothing kept."""
+    if demo:
+        info['connected'] = {}
+        return
+    home = Path.home()
+    c = dict(info.get('connected') or {})
+    try:
+        c['claude'] = subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', 'Claude Code-credentials'],
+                                     capture_output=True, timeout=10).returncode == 0 \
+            or (home / '.claude' / '.credentials.json').is_file()
+    except (OSError, subprocess.SubprocessError):
+        c['claude'] = (home / '.claude' / '.credentials.json').is_file()
+    c['codex'] = (home / '.codex' / 'auth.json').is_file()
+    claude = shutil.which('claude') or next((str(p) for p in (home / '.local/bin/claude', Path('/opt/homebrew/bin/claude'))
+                                             if p.is_file()), None)
+    if c['claude'] and claude:
+        try:
+            out = subprocess.run([claude, 'mcp', 'list'], capture_output=True, text=True, timeout=60, cwd=str(home),
+                                 stdin=subprocess.DEVNULL).stdout.lower()
+            ok = [ln for ln in out.splitlines() if 'connected' in ln and 'not connected' not in ln and 'needs' not in ln]
+            c['gmail'] = any('gmail' in ln for ln in ok)
+            c['calendar'] = any('calendar' in ln for ln in ok)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    info['connected'] = c
+
+
+ROLES = {'daemon': 'the Daemon (Earth, the centre): talks with the owner, remembers, hands work to the right agent',
+         'architect': 'Architect (Wood): builds what Alta does not do yet: custom tools, automations, integrations',
+         'operator': 'Operator (Fire): runs the day: mail, calendar, tasks, the briefing, the pulse',
+         'reviewer': 'Reviewer (Metal): checks every change and update before it lands',
+         'guardian': 'Guardian (Water): secrets, backups; nothing leaves the Mac without the owner\'s yes'}
+MAC_START, MAC_END = '<!-- alta:this-mac:start -->', '<!-- alta:this-mac:end -->'
+
+
+def mac_context(info, answers):
+    """The Daemon's view of this Mac, as Alta sees it: the team, the model, what is connected and what is not, the
+    owner's next steps. Facts only, no secret, no value of any key."""
+    c, a = info.get('connected') or {}, answers or {}
+    yn = lambda v: 'yes' if v else 'no'
+    lines = [MAC_START, '## This Mac (kept current by Alta.app; read it before saying what is or is not set up)', '',
+             'Your team (OpenClaw agent ids in brackets):']
+    for x in AGENTS:
+        lines.append(f"- {ROLES[x]} [{OPENCLAW_ID[x]}]: {'set up' if (info.get('agents') or {}).get(x) else 'not set up yet'}")
+    model = a.get('model') or 'unknown'
+    lines += ['', f"Model: {model}. Claude Code signed in: {yn(c.get('claude'))}. Codex signed in: {yn(c.get('codex'))}.",
+              f"Memory embeddings: {a.get('embeddings') or 'not chosen'}.",
+              f"Telegram: {'@' + info['telegram'] if info.get('telegram') else 'not connected yet (the owner said ' + (a.get('telegram') or 'nothing') + ')'}.",
+              '', 'Gmail and Google Calendar:',
+              *(["- Connected to the owner's Claude account (claude.ai connectors): "
+                 f"Gmail {yn(c.get('gmail'))}, Calendar {yn(c.get('calendar'))}.",
+                 '- Those connectors belong to that Claude account and work in Claude and Claude Code. They are not tools',
+                 '  of this OpenClaw agent: when the owner says "I connected Gmail", that is true. Say so, and say that you',
+                 '  cannot read it yourself yet (a native Gmail and Calendar integration is coming). Never answer that it',
+                 '  is not connected.'] if c.get('gmail') or c.get('calendar') else ['- Not connected yet.']),
+              '', 'Owner\'s answers in Alta (~/.config/alta/onboarding.json): ' +
+              ', '.join(f'{k}={a[k]}' for k in ('first_priority', 'briefing', 'briefing_time', 'tablet', 'backup', 'updates',
+                                                 'onepassword', 'import_ai') if a.get(k)) + '.',
+              MAC_END]
+    return '\n'.join(lines) + '\n'
+
+
+def write_mac_context(info, answers_path):
+    """Keep the managed block in the Daemon's TOOLS.md current (OpenClaw loads TOOLS.md into every turn). Only the
+    block between the markers is ever rewritten; the rest of the file is the owner's and the Daemon's."""
+    ws = Path(os.environ.get('ALTA_DAEMON_WORKSPACE') or Path.home() / '.openclaw' / 'workspace')
+    if not ws.is_dir():
+        return
+    try:
+        answers = read_answers(answers_path)
+    except (ValueError, OSError):
+        answers = {}
+    block, f = mac_context(info, answers), ws / 'TOOLS.md'
+    try:
+        old = f.read_text() if f.is_file() else '# TOOLS.md - Local notes\n\n'
+    except OSError:
+        return
+    if MAC_START in old and MAC_END in old:
+        i, j = old.index(MAC_START), old.index(MAC_END) + len(MAC_END)
+        new = old[:i] + block.rstrip('\n') + old[j:]
+    else:
+        new = old.rstrip('\n') + '\n\n' + block
+    if new != old:
+        tmp = f.with_name('.TOOLS.md.alta')
+        tmp.write_text(new)
+        os.replace(tmp, f)
+
+
 def serve(args):
     import base64
     # Every page is one file with one inline script, pinned by its hash in the CSP. No remote assets, eval or frames.
@@ -474,6 +572,26 @@ def serve(args):
     chats = Chats(args.chats, chat_mode)
     probing = threading.Lock()
     last_probe = [time.monotonic()]
+    connecting = threading.Lock()
+    last_connected = [0.0]
+
+    def recheck_connected():
+        """Next steps (Claude, Codex, Gmail, Calendar): looked at again at most every 30 s, in the background."""
+        if time.monotonic() - last_connected[0] < float(os.environ.get('ALTA_CONNECTED_SECONDS', '30')) \
+                or not connecting.acquire(blocking=False):
+            return
+        last_connected[0] = time.monotonic()
+
+        def run():
+            try:
+                probe_connected(info, chat_mode == 'demo')
+                if chat_mode == 'openclaw' and info['probed']:
+                    write_mac_context(info, answers_path)
+            except OSError:
+                pass
+            finally:
+                connecting.release()
+        threading.Thread(target=run, daemon=True).start()
 
     def recheck():
         """The window opens early in the install, before OpenClaw and the agents exist: while chat is off or an agent
@@ -496,7 +614,7 @@ def serve(args):
     # the handoff file sits next to the installer's status file (its private temp folder); none once the app runs alone
     telegram = Telegram(args.telegram_handoff or (Path(args.status).with_name('telegram.json') if args.status else None))
     embkey = EmbeddingsKey(args.embeddings_handoff or (Path(args.status).with_name('embeddings.json') if args.status else None))
-    info = {'agents': {}, 'telegram': None, 'probed': False}
+    info = {'agents': {}, 'telegram': None, 'probed': False, 'connected': {}}
     threading.Thread(target=probe_system, args=(info, chat_mode == 'demo'), daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
@@ -566,13 +684,15 @@ def serve(args):
                 self.reply(200, json.dumps(read_state(state_path)).encode())
             elif url.path == '/api/system':
                 recheck()
+                recheck_connected()
                 # What the dashboard shows about this Mac: which agents exist, how chat replies are made, Telegram.
                 self.reply(200, json.dumps({'agents': info['agents'], 'probed': info['probed'], 'chat': chat_mode,
                                             'telegram': info.get('telegram'), 'installing': bool(args.status),
                                             'mac': mac_defaults(),
                                             'telegram_setup': bool(telegram.path) and not (args.done and read_done(args.done)),
                                             'embeddings_setup': bool(embkey.path) and not (args.done and read_done(args.done)),
-                                            'embeddings_key': embkey.given}).encode())
+                                            'embeddings_key': embkey.given,
+                                            'connected': info.get('connected') or {}}).encode())
             elif url.path == '/api/chats':
                 self.reply(200, json.dumps(chats.snapshot()).encode())
             elif VOICE.fullmatch(url.path):
@@ -698,7 +818,7 @@ def serve(args):
 
 def read_state_dict(st):
     return {'film_seen': bool(st.get('film_seen')), 'met': [a for a in AGENTS if a in st.get('met', [])],
-            'onboarded': bool(st.get('onboarded'))}
+            'onboarded': bool(st.get('onboarded')), 'done': list(st.get('done') or [])[:20]}
 
 
 if __name__ == '__main__':

@@ -96,6 +96,8 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
 .next:first-child{border-top:0}
 .next b{font-weight:400;font-size:14px}.next small{color:var(--dim);font-size:12.5px}
 .next button{all:unset;cursor:pointer;align-self:flex-start;font-size:12.5px;color:var(--gold);border-bottom:1px solid #f0cf8a44}
+.next .nrow{display:flex;gap:14px;align-items:baseline}.next button.ndone{color:var(--dim);border-bottom-color:#ffffff22}
+.next.ok small{color:#e8c27a99}
 .qr{display:flex;gap:12px;align-items:center;padding:6px 16px 16px}.qr img{width:92px;height:92px;border-radius:10px;background:#fff;padding:5px}
 .qr small{color:var(--soft);font-size:13px}
 #chat{position:fixed;right:22px;top:74px;bottom:22px;width:min(420px,36vw);display:flex;flex-direction:column}
@@ -618,27 +620,34 @@ function renderTeam(){ const box = $("team"); box.replaceChildren();
     const d = el("div"); d.append(el("b", "", label(t)), el("small", "", t.id === "daemon" ? "Daemon · Earth" : t.el + " · " + t.role));
     const ok = SYS.agents[t.id], s = el("span", "st" + (ok ? " on" : ""), !SYS.probed ? "…" : ok ? "awake" : "not set up yet");
     b.append(el("div", "orb"), d, s); b.onclick = () => openChat(t.id); box.appendChild(b); } }
-// Next steps, from what the owner said: each one a sentence the Daemon can act on.
-function renderNext(){ const n = dname(), items = [];
-  if (A.first_priority) items.push(["First project", A.first_priority, `Let's start on my first priority: ${A.first_priority}.`]);
-  if (A.briefing === "yes") items.push(["Morning briefing", `Every morning at ${A.briefing_time || "07:00"}${A.briefing_topics ? ": " + A.briefing_topics.toLowerCase() : ""}.`,
+// Next steps, from what the owner said: each one a sentence the Daemon can act on. What this Mac shows is already done
+// (Claude or Codex signed in, Gmail and Calendar connected, the memory key) is checked off by itself; the owner can
+// check off the rest ("Done"), kept in the app state. Done steps go to one line at the bottom, not the list.
+function renderNext(){ const n = dname(), items = [], C = SYS.connected || {}, D = S.done || [];
+  if (A.first_priority) items.push(["first", "First project", A.first_priority, `Let's start on my first priority: ${A.first_priority}.`]);
+  if (A.briefing === "yes") items.push(["briefing", "Morning briefing", `Every morning at ${A.briefing_time || "07:00"}${A.briefing_topics ? ": " + A.briefing_topics.toLowerCase() : ""}.`,
     `Set up my morning briefing at ${A.briefing_time || "07:00"}${A.briefing_topics ? ", covering " + A.briefing_topics.toLowerCase() : ""}.`]);
-  if (A.model === "claude") items.push(["Connect Claude", "Sign in once, in Terminal. Claude Code keeps its key in the Keychain.", null, "Open Claude in Terminal",
+  if (A.model === "claude") items.push(["claude", "Connect Claude", "Sign in once, in Terminal. Claude Code keeps its key in the Keychain.", null, "Open Claude in Terminal",
     async b => { try { const r = await fetch("/api/open", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to: "claude"})});
-      b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; if (r.ok){ guideFor("claude"); claudeGuide(true, true); } } catch { b.textContent = "Run 'claude' in Terminal"; } }]);
-  else if (A.model === "codex") items.push(["Connect Codex", "Sign in once; the key stays in the Keychain.", "Help me connect Codex."]);
-  if (A.briefing === "yes" && A.model === "claude") items.push(["Mail and calendar", "Connect Gmail and Google Calendar in Claude, once, for your briefing.", null, "Open Claude connectors",
-    async b => { try { await post("/api/open", {to: "connectors"}); b.textContent = "Opened in your browser"; } catch { b.textContent = "claude.ai, Settings, Connectors"; } }]);
-  if (A.embeddings === "cloud" && !SYS.embeddings_key) items.push(["Memory key", "Add your OpenAI or Voyage key, so I can map your notes.", "Help me add my key for memory embeddings."]);
-  if (A.onepassword === "yes") items.push(["1Password", "Sign in, then turn on its CLI integration (Settings, Developer).", "Help me connect 1Password."]);
-  if (A.import_ai === "yes") items.push(["Bring your history", "Export from ChatGPT or Claude (Settings, then Export data), then tell me it's in Downloads.", "Help me import my past ChatGPT and Claude conversations."]);
-  if (A.tablet === "remarkable" || A.tablet === "ipad") items.push([A.tablet === "ipad" ? "iPad notes" : "reMarkable notes", "Your handwriting, turned into tasks.", `Connect my ${A.tablet === "ipad" ? "iPad" : "reMarkable"} notes.`]);
-  if (A.backup === "drive" || A.backup === "cloud") items.push(["Backups", A.backup === "drive" ? "On an external drive." : "Encrypted, in your cloud.", `Set up my backups ${A.backup === "drive" ? "on an external drive" : "in my cloud, encrypted"}.`]);
-  if (!items.length) items.push(["Tell " + n + " what you need", "Anything: a client to follow up, a week to plan.", "What can you do for me this week?"]);
+      b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; if (r.ok){ guideFor("claude"); claudeGuide(true, true); } } catch { b.textContent = "Run 'claude' in Terminal"; } }, C.claude]);
+  else if (A.model === "codex") items.push(["codex", "Connect Codex", "Sign in once; the key stays in the Keychain.", "Help me connect Codex.", null, null, C.codex]);
+  if (A.briefing === "yes" && A.model === "claude") items.push(["google", "Mail and calendar", "Connect Gmail and Google Calendar in Claude, once, for your briefing.", null, "Open Claude connectors",
+    async b => { try { await post("/api/open", {to: "connectors"}); b.textContent = "Opened in your browser"; } catch { b.textContent = "claude.ai, Settings, Connectors"; } }, C.gmail && C.calendar]);
+  if (A.embeddings === "cloud") items.push(["memory_key", "Memory key", "Add your OpenAI or Voyage key, so I can map your notes.", "Help me add my key for memory embeddings.", null, null, !!SYS.embeddings_key]);
+  if (A.onepassword === "yes") items.push(["onepassword", "1Password", "Sign in, then turn on its CLI integration (Settings, Developer).", "Help me connect 1Password."]);
+  if (A.import_ai === "yes") items.push(["import", "Bring your history", "Export from ChatGPT or Claude (Settings, then Export data), then tell me it's in Downloads.", "Help me import my past ChatGPT and Claude conversations."]);
+  if (A.tablet === "remarkable" || A.tablet === "ipad") items.push(["tablet", A.tablet === "ipad" ? "iPad notes" : "reMarkable notes", "Your handwriting, turned into tasks.", `Connect my ${A.tablet === "ipad" ? "iPad" : "reMarkable"} notes.`]);
+  if (A.backup === "drive" || A.backup === "cloud") items.push(["backups", "Backups", A.backup === "drive" ? "On an external drive." : "Encrypted, in your cloud.", `Set up my backups ${A.backup === "drive" ? "on an external drive" : "in my cloud, encrypted"}.`]);
+  const todo = items.filter(it => !it[6] && !D.includes(it[0])), done = items.filter(it => it[6] || D.includes(it[0]));
+  if (!todo.length) todo.push(["ask", "Tell " + n + " what you need", "Anything: a client to follow up, a week to plan.", "What can you do for me this week?"]);
   $("nextTitle").textContent = "Next, with " + n; const ul = $("nexts"); ul.replaceChildren();
-  for (const [t, d, prompt, label, act] of items){ const li = el("li", "next"), b = el("button", "", label || "Set up with " + n);
+  for (const [id, t, d, prompt, label, act] of todo){ const li = el("li", "next"), row = el("div", "nrow"), b = el("button", "", label || "Set up with " + n);
     b.onclick = act ? () => act(b) : () => { openChat("daemon"); $("text").value = prompt; $("text").focus(); grow(); };
-    li.append(el("b", "", t), el("small", "", d), b); ul.appendChild(li); } }
+    row.appendChild(b);
+    if (id !== "ask"){ const x = el("button", "ndone", "Done"); x.title = "Already done: check it off";
+      x.onclick = async () => { await saveState({done: [...new Set([...(S.done || []), id])]}); renderNext(); }; row.appendChild(x); }
+    li.append(el("b", "", t), el("small", "", d), row); ul.appendChild(li); }
+  if (done.length){ const li = el("li", "next ok"); li.append(el("small", "", "✓ Done: " + done.map(it => it[1]).join(", "))); ul.appendChild(li); } }
 function renderTelegram(){ const on = A.telegram === "yes" && SYS.telegram; $("tgCard").hidden = !on; if (!on) return;
   if (!$("tgQr").src) $("tgQr").src = "/api/telegram-qr.svg"; $("tgText").textContent = `Scan to talk to ${dname()} from your phone, as @${SYS.telegram}.`; }
 function openChat(id){ current = id; const t = byId(id); tint($("chat"), t); focusOn(id);
@@ -689,10 +698,14 @@ $("again").onclick = () => { $("sheet").hidden = true; meet(ORDER); };
 $("film").onclick = () => { location.href = APP ? "/welcome.html" : "../journey/index.html"; };
 
 /* ---------- start ---------- */
-async function probe(){ try { SYS = await get("/api/system"); } catch {} if (!$("home").hidden){ renderTeam(); renderTelegram(); openChat(current); }
-  // the window opens before the install has set OpenClaw and the agents up: keep looking until they are there
+async function probe(){ const before = JSON.stringify([SYS.agents, SYS.chat, SYS.telegram, SYS.probed]);
+  try { SYS = await get("/api/system"); } catch {}
+  if (!$("home").hidden){ renderNext();   // the chat is redrawn only when the team itself changed (no jump while reading)
+    if (JSON.stringify([SYS.agents, SYS.chat, SYS.telegram, SYS.probed]) !== before){ renderTeam(); renderTelegram(); openChat(current); } }
+  // the window opens before the install has set OpenClaw and the agents up: keep looking until they are there; after
+  // that, every 30 s while the dashboard is open, so a step done elsewhere (Claude signed in, Gmail connected) checks off
   const waiting = SYS.chat === "off" || !Object.values(SYS.agents || {}).every(Boolean);
-  clearTimeout(probeT); if (!SYS.probed || waiting) probeT = setTimeout(probe, SYS.probed ? 15000 : 2500); }
+  clearTimeout(probeT); probeT = setTimeout(probe, !SYS.probed ? 2500 : waiting ? 15000 : 30000); }
 let probeT = 0;
 function voiceLabel(){ $("voiceBtn").textContent = voiceOn ? "Voice on" : "Voice off"; $("voiceBtn").setAttribute("aria-pressed", String(voiceOn)); }
 $("voiceBtn").onclick = () => { voiceOn = !voiceOn; if (!voiceOn) stopVoice(); try { localStorage.setItem("alta-voice", voiceOn ? "on" : "off"); } catch {} voiceLabel(); };

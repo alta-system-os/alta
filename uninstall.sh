@@ -63,9 +63,14 @@ if command -v openclaw >/dev/null 2>&1; then
   else note "OpenClaw Gateway service: nothing to remove"; fi
 fi
 
-# 2. Settings
+# 2. Settings, and the Alta app (only Alta's own build: it carries alta-onboarding.marker)
 echo "== Settings"
 to_trash "$HOME/.config/alta"
+for app in /Applications/Alta.app "$HOME/Applications/Alta.app"; do
+  [ -f "$app/Contents/Resources/alta-onboarding.marker" ] || continue
+  [ "$DRY" = 1 ] || /usr/bin/pkill -f "$app/Contents/MacOS/" 2>/dev/null || true
+  to_trash "$app"
+done
 if grep -qF "# >>> alta-system >>>" "$HOME/.zprofile" 2>/dev/null; then
   if [ "$DRY" = 1 ]; then echo "  would remove the alta-system block from ~/.zprofile"
   else cp "$HOME/.zprofile" "$HOME/.zprofile.before-alta-uninstall"

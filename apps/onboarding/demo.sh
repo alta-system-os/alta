@@ -5,7 +5,7 @@
 #   --fast: the install "finishes" after 40 s instead of 4 min.  --fail: it ends with 2 checks to fix.
 #   --live: the dashboard chats with your real OpenClaw agents (default: demo replies, nothing is sent to them).
 # Answers, app state and chats go to a temporary folder, never to ~/.config/alta. The demo app is built in
-# ~/Library/Caches/alta-onboarding/demo/Alta.app, so your ~/Applications/Alta.app is left alone.
+# ~/Library/Caches/alta-onboarding/demo/Alta.app, so your installed Alta.app is left alone.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 STEP_S=30; OK=true; FAILS=0; CHAT=demo

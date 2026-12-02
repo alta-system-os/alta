@@ -91,7 +91,8 @@ RELEASE=$(sed -n 's/^ENGINE_SHA_RELEASE="\([0-9a-f]\{40\}\)"$/\1/p' "$SRC")
 [ -n "$RELEASE" ] || { echo "flow: ENGINE_SHA_RELEASE not found in install.sh"; exit 1; }
 run_case() {
   local name="$1" input="$2"; shift 2
-  local h="$TMP/home-$name"; mkdir -p "$h"
+  local h="$TMP/home-$name" p; mkdir -p "$h"
+  for p in "$@"; do [ "$p" != "$name" ] || { echo "run_case $name: a part cannot share the case name (it would read its own output)" >&2; exit 2; }; done
   { cat "$TMP/prelude.sh"; for p in "$@"; do cat "$TMP/$p.sh"; done
     echo 'echo "RESULT owner=${OWNER:-} group=${OWNER_GROUP:-} company=${ALTA_BOOTSTRAP_COMPANY:-}"'; } > "$TMP/$name.sh"
   # the pty drops what arrives before the child set it up: feed the answers after a short delay
@@ -303,6 +304,8 @@ printf '%s\n' "$oa" | grep -q -- "--cwd \"\$d\"" && printf '%s\n' "$oa" | grep -
 cat > "$TMP/rbin/openclaw" <<'EOF'
 #!/bin/bash
 echo "openclaw $* cwd=$PWD" >> "$HOME/oc.calls"
+if [ "${FAKE_OC_BUSY:-0}" -gt 0 ] && [ "$(grep -c 'agent exec' "$HOME/oc.calls")" -le "$FAKE_OC_BUSY" ]; then
+  echo '{"ok":false,"final":"","error":{"message":"state is undergoing offline maintenance by sqlite-maintenance process 1; retry when it finishes"}}'; exit 0; fi
 [ "${FAKE_OC_FINAL:-}" ] && printf '{"final":"%s","ok":true}\n' "$FAKE_OC_FINAL"; exit 0
 EOF
 chmod +x "$TMP/rbin/openclaw"
@@ -312,6 +315,11 @@ has oaok 'ANSWERS' && has oaok 'CACHED' && [ "$(grep -c . "$TMP/home-oaok/oc.cal
   && ok "oc_answers: smoke-ok -> answers, cached (one call), not run from \$HOME" || { bad "oc_answers ok"; show oaok; cat "$TMP/home-oaok/oc.calls"; }
 CASE_ENV="$RPATH FAKE_OC_FINAL=nope" run_case oano '' oapart
 has oano 'SILENT' && ok "oc_answers: wrong answer -> not answering" || { bad "oc_answers no"; show oano; }
+# clean run 2026-12-02: the Gateway just restarted, its state database is in maintenance for a few seconds
+{ echo 'sleep() { :; }'; echo "$oa"; echo 'oc_answers && echo ANSWERS || echo SILENT'; } > "$TMP/oabusypart.sh"
+CASE_ENV="$RPATH FAKE_OC_FINAL=smoke-ok FAKE_OC_BUSY=2" run_case oabusy '' oabusypart
+has oabusy 'ANSWERS' && [ "$(grep -c . "$TMP/home-oabusy/oc.calls")" = 3 ] \
+  && ok "oc_answers: Gateway state in maintenance -> waits and retries, then answers (no setup reopened)" || { bad "oc_answers busy"; show oabusy; }
 
 # --- rehearsal 2026-11-29: claude_answers wants the word OK, not the letters (an expired-token error holds "ok") ---
 { slice 'bounded() {' 'claude_ready() {'
