@@ -428,7 +428,8 @@ class EmbeddingsKey:
 
 
 def probe_system(info, demo):
-    """Read-only, once, in the background: which core agents exist, the Telegram bot's public username."""
+    """Read-only, in the background: which core agents exist, the Telegram bot's public username. Runs at start and
+    again while something is missing (see Recheck): the window opens before the installer has set OpenClaw up."""
     if demo:
         info.update(agents={a: True for a in AGENTS}, probed=True)
         return
@@ -471,6 +472,27 @@ def serve(args):
     voice_dir = Path(args.page).resolve().parent / 'voice'
     chat_mode = args.chat or ('openclaw' if openclaw() else 'off')
     chats = Chats(args.chats, chat_mode)
+    probing = threading.Lock()
+    last_probe = [time.monotonic()]
+
+    def recheck():
+        """The window opens early in the install, before OpenClaw and the agents exist: while chat is off or an agent
+        is missing, look again (at most every 15 s, in the background) so the dashboard wakes up once they are there."""
+        nonlocal chat_mode
+        if args.chat or (chat_mode == 'openclaw' and info['probed'] and all(info['agents'].values())):
+            return
+        if time.monotonic() - last_probe[0] < float(os.environ.get('ALTA_RECHECK_SECONDS', '15')) or not probing.acquire(blocking=False):
+            return
+        last_probe[0] = time.monotonic()
+        if chat_mode == 'off' and openclaw():
+            chat_mode = chats.mode = 'openclaw'
+
+        def run():
+            try:
+                probe_system(info, False)
+            finally:
+                probing.release()
+        threading.Thread(target=run, daemon=True).start()
     # the handoff file sits next to the installer's status file (its private temp folder); none once the app runs alone
     telegram = Telegram(args.telegram_handoff or (Path(args.status).with_name('telegram.json') if args.status else None))
     embkey = EmbeddingsKey(args.embeddings_handoff or (Path(args.status).with_name('embeddings.json') if args.status else None))
@@ -543,6 +565,7 @@ def serve(args):
             elif url.path == '/api/state':
                 self.reply(200, json.dumps(read_state(state_path)).encode())
             elif url.path == '/api/system':
+                recheck()
                 # What the dashboard shows about this Mac: which agents exist, how chat replies are made, Telegram.
                 self.reply(200, json.dumps({'agents': info['agents'], 'probed': info['probed'], 'chat': chat_mode,
                                             'telegram': info.get('telegram'), 'installing': bool(args.status),

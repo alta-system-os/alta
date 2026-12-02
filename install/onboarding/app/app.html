@@ -589,7 +589,7 @@ async function finale(){ view.focus = -1; tween({flow: 1, beam: 0}, 1600); const
   for (;;){ let s; try { s = await get("/api/status"); } catch { break; }
     if (s.done){ if (s.done.ok) set(" is awake.", "The install is finished. Your team is in place.");
       else set(" is almost awake.", `The install finished with ${s.done.fails || "some"} check${s.done.fails === 1 ? "" : "s"} to look at. ${n} will help you with ${s.done.fails === 1 ? "it" : "them"}.`);
-      if (s.done.telegram) SYS.telegram = s.done.telegram; break; }
+      if (s.done.telegram) SYS.telegram = s.done.telegram; probe(); break; }
     set(" is waking up.", (s.status || "Installing your system").trim() + "…"); await sleep(1500); }
   go.disabled = false; go.textContent = "Open your universe"; }
 
@@ -690,7 +690,10 @@ $("film").onclick = () => { location.href = APP ? "/welcome.html" : "../journey/
 
 /* ---------- start ---------- */
 async function probe(){ try { SYS = await get("/api/system"); } catch {} if (!$("home").hidden){ renderTeam(); renderTelegram(); openChat(current); }
-  if (!SYS.probed) setTimeout(probe, 2500); }
+  // the window opens before the install has set OpenClaw and the agents up: keep looking until they are there
+  const waiting = SYS.chat === "off" || !Object.values(SYS.agents || {}).every(Boolean);
+  clearTimeout(probeT); if (!SYS.probed || waiting) probeT = setTimeout(probe, SYS.probed ? 15000 : 2500); }
+let probeT = 0;
 function voiceLabel(){ $("voiceBtn").textContent = voiceOn ? "Voice on" : "Voice off"; $("voiceBtn").setAttribute("aria-pressed", String(voiceOn)); }
 $("voiceBtn").onclick = () => { voiceOn = !voiceOn; if (!voiceOn) stopVoice(); try { localStorage.setItem("alta-voice", voiceOn ? "on" : "off"); } catch {} voiceLabel(); };
 voiceLabel();
