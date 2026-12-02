@@ -45,11 +45,21 @@ tools/inngest-spike/scripts/install.sh --uninstall --purge --apply
 
 From the main Mac: `scripts/deploy-mini.sh --uninstall --purge --apply`.
 
-## Findings so far (2026-12-02, first run on the main Mac before the target moved to the mini)
-- Server, worker (connect), bridge and RAM probe started; the app synced with both functions; the bridge forwarded
-  a real `system.ping` and Inngest stored it under the Alta id.
-- The run stayed `Scheduled` for over a minute and did not execute (connect mode, log level warn). To settle on the
-  mini: `echo info > ~/.local/share/inngest-spike/log-level`, restart, read `logs/inngest.log`; if connect routing is
-  the cause, switch to serve mode.
-- `--host` does not cover the connect gateway and gRPC servers (wildcard binds): fixed locally by the loopback shim.
-- `group.experiment()` on self-hosted: not yet observed (depends on the run executing).
+## Findings (2026-12-02, test Mac `cedric-mac-mini`, Inngest 1.53.0, SDK 4.27.0)
+- **Works self-hosted:** `step.waitForEvent` (48 h timeout, `if` match on `ritual_id`) and `group.experiment`
+  (weighted 50/50). Runs r3 to r8: a wait resumed only on the answer for its own ritual (an answer for `r99` woke
+  nobody); variants seen: bullets ×2, prose ×3 (plus r8). Both worker modes work (connect and serve).
+- **Runs stuck in `Scheduled`, two causes, both fixed:**
+  1. `--queue-workers 4`: the executor skips every queue scan while free workers are below its minimum
+     (trace log: `all workers busy, early exiting scan`). Default now 16 (`$STATE/queue-workers` overrides).
+  2. LaunchAgent `ProcessType Background` + `LowPriorityIO` on the server and worker: Background QoS throttles
+     timers. Now `Standard`, `Nice 5` (the bridge and the RAM probe stay Background).
+- The REST API (`/v1/events/<id>/runs`) reports a run waiting in `waitForEvent` as `Completed`: the run files under
+  `$STATE/runs/` (written by the last step) are the reliable signal.
+- Queue state lives in the embedded Redis (snapshots to SQLite): a run queued just before a restart can be lost.
+- `--host` does not cover the connect gateway and gRPC servers (wildcard binds): fixed by the loopback shim; every
+  listener checked on 127.0.0.1 only (8288, 8289, 50052, 50053, embedded Redis).
+- The server opens outbound HTTPS connections to an AWS host (probably telemetry or an update check, not verified); to look at before
+  any real use (`DO_NOT_TRACK`, egress rule).
+- RAM, first samples (idle, light load): server ~100 to 121 MB RSS, worker ~101 to 110 MB RSS; the probe keeps
+  sampling every 15 min (`inngest-ram.sh summary --days 7`).
