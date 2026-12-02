@@ -1079,6 +1079,22 @@ tg_into_openclaw() {
   sleep 3   # config hot reload starts the channel
   openclaw channels status --channel telegram --probe 2>/dev/null | sed -n '1,6p' | sed 's/^/   /'
 }
+# Set up in the Alta window (bot checked, group with Topics, bot admin, you confirmed): read once, then deleted
+tg_from_window() {
+  TG_TOKEN="$(jq -r '.token // empty' "$TG_HANDOFF" 2>/dev/null)"; TG_GROUP="$(jq -r '.group // empty' "$TG_HANDOFF" 2>/dev/null)"
+  TG_OWNER_ID="$(jq -r '.owner_id // empty' "$TG_HANDOFF" 2>/dev/null)"; rm -f "$TG_HANDOFF"
+  case "$TG_OWNER_ID" in ""|*[!0-9]*) TG_OWNER_ID="" ;; esac
+  me=""; case "$TG_GROUP" in -100[0-9]*) [ -z "$TG_TOKEN" ] || me="$(tg_call getMe)" ;; esac
+  if [ "$(printf '%s' "$me" | jq -r '.ok // false' 2>/dev/null)" = true ]; then
+    TG_BOT_ID="$(printf '%s' "$me" | jq -r '.result.id')"; TG_BOT="$(printf '%s' "$me" | jq -r '.result.username')"
+    TG_SKIP=0; ok "bot @$TG_BOT and group $TG_GROUP, set up in the Alta window"
+    tg_into_openclaw
+  else
+    TG_TOKEN=""; TG_GROUP=""; TG_SKIP=1
+    warn "the Telegram setup from the Alta window did not check out: your agent sets Telegram up with you later"
+  fi
+}
+TG_PENDING=0
 if [ "${SKIP_OPENCLAW_SETUP:-0}" != "1" ] && command -v openclaw >/dev/null 2>&1; then
   step "Telegram (your agents' chat)"
   # The Alta window asks Telegram among the setup questions: wait for them (or Enter here), so its answer counts
@@ -1089,19 +1105,12 @@ if [ "${SKIP_OPENCLAW_SETUP:-0}" != "1" ] && command -v openclaw >/dev/null 2>&1
   elif [ -n "$(cfg_get telegram_group)" ] && openclaw config get channels.telegram.botToken >/dev/null 2>&1; then
     TG_GROUP="$(cfg_get telegram_group)"; ok "bot configured, group $TG_GROUP (topics: alta-bootstrap)"
   elif [ -n "$TG_HANDOFF" ] && [ -s "$TG_HANDOFF" ]; then
-    # Set up in the Alta window (bot checked, group with Topics, bot admin, you confirmed): read once, then deleted
-    TG_TOKEN="$(jq -r '.token // empty' "$TG_HANDOFF" 2>/dev/null)"; TG_GROUP="$(jq -r '.group // empty' "$TG_HANDOFF" 2>/dev/null)"
-    TG_OWNER_ID="$(jq -r '.owner_id // empty' "$TG_HANDOFF" 2>/dev/null)"; rm -f "$TG_HANDOFF"
-    case "$TG_OWNER_ID" in ""|*[!0-9]*) TG_OWNER_ID="" ;; esac
-    me=""; case "$TG_GROUP" in -100[0-9]*) [ -z "$TG_TOKEN" ] || me="$(tg_call getMe)" ;; esac
-    if [ "$(printf '%s' "$me" | jq -r '.ok // false' 2>/dev/null)" = true ]; then
-      TG_BOT_ID="$(printf '%s' "$me" | jq -r '.result.id')"; TG_BOT="$(printf '%s' "$me" | jq -r '.result.username')"
-      ok "bot @$TG_BOT and group $TG_GROUP, set up in the Alta window"
-      tg_into_openclaw
-    else
-      TG_TOKEN=""; TG_GROUP=""; TG_SKIP=1
-      warn "the Telegram setup from the Alta window did not check out: your agent sets Telegram up with you later"
-    fi
+    tg_from_window
+  elif [ "${WELCOME_STARTED:-0}" = 1 ] && [ "$(answers_get telegram)" = yes ]; then
+    # Said yes in the Alta window, the bot and group not finished there yet: read after the window's setup questions
+    # (step "Your setup"), before alta-bootstrap creates the topics. Clean M4 run on cedric-mac-mini, 2026-12-02: the
+    # window's handoff landed a few seconds after this step had already settled on "later", and was never read.
+    TG_SKIP=1; TG_PENDING=1; ok "you're setting Telegram up in the Alta window: picked up after your setup answers"
   elif [ "$(answers_get telegram)" = later ]; then
     TG_SKIP=1; ok "later (your answer in the journey): your agent sets Telegram up with you when you ask"
   elif [ "${ALTA_TELEGRAM:-later}" != ask ]; then
@@ -1267,7 +1276,6 @@ elif [ ! -r /dev/tty ]; then
   warn "no terminal for alta-bootstrap: run '$PY $BOOTSTRAP plan' in a Terminal window"
 else
   # Telegram answers for O7 (recorded in system.toml); the token goes to apply only, in its env, for O8
-  if [ "$TG_SKIP" = 1 ]; then export ALTA_TELEGRAM=skip; elif [ -n "$TG_GROUP" ]; then export ALTA_TELEGRAM_GROUP="$TG_GROUP"; fi
   # The setup questions (your name, language, time zone, memory, 1Password) are asked in the Alta window, by your Daemon,
   # before it asks what to build; they reach alta-bootstrap as an answers file (0600, removed after). Without the window,
   # or if you press Enter here, alta-bootstrap asks them in this Terminal as before.
@@ -1278,6 +1286,12 @@ else
       && "$(answers_python)" -I -c "$SETUP_PYCODE" "$ANSWERS_FILE" "$(id -un)" >"$SETUP_ANSWERS" 2>/dev/null \
       || { rm -f "$SETUP_ANSWERS"; SETUP_ANSWERS=""; warn "could not read your answers from the Alta window: answer here instead"; }
   fi
+  # The bot and group finished in the Alta window after the Telegram step: picked up now, before the topics
+  if [ "${TG_PENDING:-0}" = 1 ]; then
+    if [ -n "$TG_HANDOFF" ] && [ -s "$TG_HANDOFF" ]; then tg_from_window
+    else ok "Telegram not finished in the Alta window: your agent sets it up with you after the install"; fi
+  fi
+  if [ "$TG_SKIP" = 1 ]; then export ALTA_TELEGRAM=skip; elif [ -n "$TG_GROUP" ]; then export ALTA_TELEGRAM_GROUP="$TG_GROUP"; fi
   if [ -n "$SETUP_ANSWERS" ]; then
     BOOT_ARGS+=(--answers "$SETUP_ANSWERS")
     ok "your answers from the Alta window ($(answers_get owner_name), $(answers_get language), $(answers_get timezone), memory $(answers_get embeddings))"
