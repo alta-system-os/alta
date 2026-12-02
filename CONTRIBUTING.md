@@ -16,6 +16,7 @@ Thanks for helping. Alta System OS is young; small, focused changes land fastest
    ```sh
    python3.13 scripts/install/alta-bootstrap selftest
    python3.13 -m unittest discover -s views/galaxy/tests
+   python3.13 -m unittest discover -s tests -p 'test_alta_rhythm.py'
    bash install/tests/flow.sh && bash install/tests/engine-pin.sh && bash install/tests/pipe-safe.sh
    ```
 

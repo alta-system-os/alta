@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How your system keeps time · Alta</title>
+<style>
+/* VOICE   a calm engineer explaining the clockwork, then a curious friend telling where it comes from
+   IDEA    one long night sky: each rhythm is a section, from the hour to the year, the agents, the rules
+   RULE    tech first in every section; the inspiration (organ clock, five phases, lunar month, Holling, Shmita) after
+           it, in the gold aside, hidden with "Tech only"
+   COLOUR  galaxy night #08090A, ink #E6E7EA, the five element colours as the only hues, sun #F3D7A6 for "now"
+   TYPE    system sans (SF Pro / Inter), tabular figures for dates
+   LAYOUT  laptop: text left, live diagram right; phone: text, then the diagram */
+:root{color-scheme:dark;--bg:#08090A;--bg2:#0D0E10;--ink:#E6E7EA;--ink2:#B4B8C0;--muted:#8A8F98;--faint:#5B5F67;
+  --line:rgba(255,255,255,.08);--card:rgba(17,18,21,.78);--sun:#F3D7A6;--wood:#7CC58A;--fire:#E0705A;--earth:#D2A35C;
+  --metal:#E6E8EE;--water:#6FA8DC;--font:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 var(--font);overflow-x:clip}
+a{color:inherit}
+.hero{position:relative;min-height:min(100vh,980px);display:grid;align-items:end;overflow:hidden;
+  background:radial-gradient(ellipse at 70% 40%,#141720 0%,#08090A 62%)}
+.hero canvas{position:absolute;inset:0;width:100%;height:100%}
+.hero .in{position:relative;max-width:1180px;width:100%;margin:0 auto;padding:0 28px 56px}
+.kicker{margin:0 0 10px;color:var(--sun);font-size:14px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+h1{margin:0;font-size:clamp(40px,6.4vw,76px);line-height:1.02;letter-spacing:-.03em;font-weight:680;max-width:12ch}
+.lede{margin:18px 0 0;max-width:46ch;font-size:clamp(17px,1.6vw,20px);color:var(--ink2)}
+.live{margin:22px 0 0;display:flex;flex-wrap:wrap;gap:8px}
+.live span{padding:6px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:14px;
+  color:var(--ink2);font-variant-numeric:tabular-nums;backdrop-filter:blur(8px)}
+.live span b{color:var(--ink);font-weight:600}
+.live span.now{color:var(--sun);border-color:rgba(243,215,166,.35)}
+.bar{position:sticky;top:0;z-index:5;background:rgba(8,9,10,.86);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.bar .in{max-width:1180px;margin:0 auto;padding:10px 28px;display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none}
+.bar .in::-webkit-scrollbar{display:none}
+.bar a{flex:none;padding:6px 12px;border-radius:999px;font-size:14px;color:var(--muted);text-decoration:none}
+.bar a:hover{color:var(--ink)}
+.bar a.on{color:var(--ink);background:rgba(255,255,255,.07)}
+.bar .sp{flex:1}
+.tog{flex:none;display:flex;border:1px solid var(--line);border-radius:999px;padding:2px}
+.tog button{min-height:32px;padding:0 12px;border:0;border-radius:999px;background:none;color:var(--muted);font:500 13px var(--font);cursor:pointer}
+.tog button[aria-pressed=true]{background:rgba(243,215,166,.12);color:var(--sun)}
+.bar a:focus-visible,.tog button:focus-visible,.cards button:focus-visible,.foot a:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
+main{max-width:1180px;margin:0 auto;padding:0 28px}
+.sec{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:56px;align-items:center;padding:96px 0;border-bottom:1px solid var(--line)}
+.sec:last-child{border-bottom:0}
+.sec.flip .txt{order:2}
+.tag{margin:0 0 6px;font-size:13.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.tag i{font-style:normal;color:var(--sun)}
+h2{margin:0;font-size:clamp(30px,3.6vw,44px);line-height:1.08;letter-spacing:-.02em;font-weight:660}
+.txt>p{color:var(--ink2);margin:14px 0 0}
+.txt>p strong{color:var(--ink);font-weight:600}
+.facts{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:8px}
+.facts li{display:grid;grid-template-columns:118px minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+.facts li b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.facts li span{color:var(--ink2)}
+.insp{margin-top:22px;padding:14px 16px;border-left:2px solid rgba(243,215,166,.5);background:rgba(243,215,166,.035);border-radius:0 10px 10px 0}
+.insp h3{margin:0 0 4px;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--sun)}
+.insp p{margin:6px 0 0;font-size:15px;color:var(--ink2)}
+.insp p em{color:var(--ink);font-style:normal}
+body.tech .insp,body.tech .iv{display:none!important}
+.vis{position:relative}
+.vis svg{display:block;width:100%;height:auto;overflow:visible}
+.vis .note{margin:8px 0 0;font-size:13px;color:var(--faint);text-align:center}
+svg text{font-family:var(--font)}
+.wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.wk div{padding:14px 8px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.02);text-align:center;min-height:150px;
+  display:flex;flex-direction:column;gap:6px}
+.wk div.on{border-color:rgba(243,215,166,.55);background:rgba(243,215,166,.06)}
+.wk small{color:var(--muted);font-size:12.5px}
+.wk b{font-size:15px;font-weight:620;line-height:1.2}
+.wk em{font-style:normal;font-size:12.5px;color:var(--ink2);line-height:1.35}
+.wk .iv{margin-top:auto;font-size:12px;font-weight:600}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:22px}
+.cards button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;justify-content:flex-start;text-align:left;padding:14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.02)}
+.cards button:hover,.cards button.on{background:rgba(255,255,255,.05)}
+.cards b{display:block;font-size:16px}
+.cards small{display:block;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.cards span{display:block;margin-top:6px;color:var(--ink2);font-size:14px;line-height:1.45}
+.rit{margin-top:12px;padding:16px;border-radius:12px;border:1px solid var(--line);background:var(--bg2)}
+.rit h3{margin:0;font-size:19px}
+.rit .meta{color:var(--muted);font-size:13.5px;margin-top:2px}
+.rit p{margin:8px 0 0;color:var(--ink2);font-size:15px}
+.rit dl{display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px 12px;margin:12px 0 0;font-size:14.5px}
+.rit dt{color:var(--muted)}.rit dd{margin:0;color:var(--ink2)}
+.lv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:22px}
+.lv div{padding:16px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.02)}
+.lv b{display:block;font-size:22px;letter-spacing:-.01em}
+.lv strong{display:block;margin-top:2px;font-size:15px}
+.lv span{display:block;margin-top:8px;color:var(--ink2);font-size:14px;line-height:1.45}
+.ctl{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:6px}
+.ctl li{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:14.5px}
+.ctl li b{font-weight:600}
+.ctl li span{color:var(--ink2)}
+.foot{max-width:1180px;margin:0 auto;padding:56px 28px 80px;color:var(--muted);font-size:14px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:40px;border-top:1px solid var(--line)}
+.foot h3{margin:0 0 8px;color:var(--ink);font-size:15px}
+.foot p{margin:6px 0}
+.foot nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.foot nav a{padding:8px 14px;border-radius:999px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-size:14px}
+.foot nav a:hover{background:rgba(255,255,255,.05)}
+.reveal{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s ease}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}}
+@media (max-width:900px){
+  .sec{grid-template-columns:minmax(0,1fr);gap:28px;padding:64px 0}
+  .sec.flip .txt{order:0}
+  .foot{grid-template-columns:minmax(0,1fr)}
+  .wk{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .lv{grid-template-columns:minmax(0,1fr)}
+  .hero .in{padding-bottom:40px}
+}
+@media (max-width:520px){
+  main,.hero .in,.bar .in,.foot{padding-left:18px;padding-right:18px}
+  .cards{grid-template-columns:minmax(0,1fr)}
+  .facts li,.ctl li{grid-template-columns:minmax(0,1fr);gap:2px}
+  .wk{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+</style>
+</head>
+<body>
+<header class="hero" id="top">
+  <canvas id="hero" aria-hidden="true"></canvas>
+  <div class="in">
+    <p class="kicker">How it works</p>
+    <h1>Your system keeps time.</h1>
+    <p class="lede">Six rhythms, from the hour to the year. Each one has a job. At every turn your Daemon looks at what happened, proposes what comes next, and asks you.</p>
+    <div class="live" id="live"></div>
+  </div>
+</header>
+
+<div class="bar"><div class="in">
+  <a href="#pulse">Pulse</a><a href="#day">Day</a><a href="#week">Week</a><a href="#cycle">Cycle</a><a href="#quarter">Quarter</a><a href="#year">Year</a><a href="#agents">Agents</a><a href="#rules">Rules</a>
+  <span class="sp"></span>
+  <div class="tog" role="group" aria-label="What to show"><button id="tTech" aria-pressed="false">Tech only</button><button id="tInsp" aria-pressed="true">With inspirations</button></div>
+</div></div>
+
+<main>
+  <section class="sec reveal" id="pulse">
+    <div class="txt">
+      <p class="tag">Every hour</p>
+      <h2>The pulse</h2>
+      <p>Every hour a small program checks the machine: free memory, disk, failed automations, background services, the Gateway, heavy jobs running at the same time. <strong>No AI model, no cost.</strong></p>
+      <p>It writes one line to a log. A new anomaly wakes the Operator; nothing else does.</p>
+      <ul class="facts" id="pulseFacts"></ul>
+      <aside class="insp"><h3>Where it comes from</h3><p>A heartbeat: the fastest rhythm, and the only one that never pauses. Like a pulse taken at the wrist, it is measured, never interpreted.</p></aside>
+    </div>
+    <div class="vis"><svg id="vPulse" viewBox="0 0 640 300" role="img" aria-label="The last hourly checks"></svg><p class="note" id="pulseNote"></p></div>
+  </section>
+
+  <section class="sec flip reveal" id="day">
+    <div class="txt">
+      <p class="tag">Every day · <i id="dayNow"></i></p>
+      <h2>A 24-hour clock of jobs</h2>
+      <p>The day is cut into twelve slots of two hours, each with a job. <strong>Heavy work runs in the night window</strong> (00:30 to 05:30): backups, consolidation, the long jobs. Mornings take in, midday executes, afternoons look after queues and reserves, evenings check security and coordinate.</p>
+      <p>The pulse checks the slot's own thing each hour, so a problem is looked for when it is most likely.</p>
+      <aside class="insp"><h3>Where it comes from</h3><p><em>The Chinese organ clock.</em> Traditional Chinese medicine gives each two-hour slot to an organ: Liver from 01:00 to 03:00, Lung until 05:00, Stomach from 07:00, Heart at midday, Kidney in the early evening. Alta borrows the order of the day (repair at night, take in at dawn, peak at midday, store in the evening), not the medicine.</p></aside>
+    </div>
+    <div class="vis"><svg id="vDay" viewBox="0 0 600 600" role="img" aria-label="The 24-hour clock of jobs"></svg></div>
+  </section>
+
+  <section class="sec reveal" id="week">
+    <div class="txt">
+      <p class="tag">Every week</p>
+      <h2>One focus per day</h2>
+      <p>Monday opens the building slots. Tuesday ships what was planned, with no structural change. Wednesday looks after memory, Thursday audits, Friday runs the restore test. <strong>The weekend is low load</strong>, and on Sunday the agents build nothing on their own (you still can); the weekly review runs at night.</p>
+      <aside class="insp"><h3>Where it comes from</h3><p><em>The five phases (Wu Xing).</em> Chinese thought describes change in five phases, Wood, Fire, Earth, Metal and Water, each feeding the next. They run Monday to Friday in that generating order, then two days without a phase. The quiet Sunday also echoes the Sabbath.</p></aside>
+    </div>
+    <div class="vis"><div class="wk" id="vWeek"></div></div>
+  </section>
+
+  <section class="sec flip reveal" id="cycle">
+    <div class="txt">
+      <p class="tag">Every ~29.5 days · <i id="cycNow"></i></p>
+      <h2>The cycle: four checkpoints</h2>
+      <p>Every cycle has four short rituals. Your Daemon leads each one: it reads the system and the other agents' work, writes a note, opens cards for what needs you, and asks <strong>one question</strong>.</p>
+      <div class="cards" id="cards"></div>
+      <div class="rit" id="rit"></div>
+      <aside class="insp"><h3>Where it comes from</h3><p><em>The lunar month.</em> The four checkpoints fall on the four main phases of the Moon, computed to the minute: new moon, first quarter, full moon, last quarter.</p><p><em>Holling's adaptive cycle.</em> The ecologist C. S. Holling saw forests, fisheries and economies move through four phases: growth (r), conservation (K), release (&Omega;) and reorganisation (&alpha;). Planning is &alpha;, the check-in is r, the scorecard is K, the cleanup is &Omega;. The Moon gives the dates; Holling gives the meaning.</p></aside>
+    </div>
+    <div class="vis"><svg id="vCycle" viewBox="0 0 600 600" role="img" aria-label="The cycle and its four checkpoints"></svg><svg id="vHolling" class="iv" viewBox="0 0 600 190" role="img" aria-label="Holling's adaptive cycle"></svg></div>
+  </section>
+
+  <section class="sec reveal" id="quarter">
+    <div class="txt">
+      <p class="tag">Every quarter · <i id="qNow"></i></p>
+      <h2>A mode for each quarter</h2>
+      <p>Each quarter suggests a system mode: <strong>build</strong>, <strong>launch</strong>, <strong>debug</strong> or <strong>rest</strong>. The mode decides what may start and how many building slots are open. The last <span id="ed">18</span> days of every quarter are a <strong>stability window</strong> (mode prod): run, monitor, nothing new.</p>
+      <p>At each turn the quarterly review looks back, checks budgets, limits and retirement dates, and proposes the next mode. <strong>You choose.</strong></p>
+      <ul class="facts" id="modes"></ul>
+      <aside class="insp"><h3>Where it comes from</h3><p><em>The seasons of the five phases.</em> Spring is Wood (growth), summer Fire (outward), autumn Metal (cut and sort), winter Water (rest). Earth, the centre, holds the 18 days before each season. Alta starts its quarters at the equinoxes and solstices; the traditional Chinese calendar starts its seasons about six weeks earlier. Alta keeps the idea, not the exact calendar.</p><p><em>The Shmita.</em> In the Torah every seventh year the fields rest and debts are released. The quarterly review is a small Shmita: a pause to re-check the invariants.</p></aside>
+    </div>
+    <div class="vis"><svg id="vQuarter" viewBox="0 0 600 600" role="img" aria-label="The year in four quarters"></svg></div>
+  </section>
+
+  <section class="sec flip reveal" id="year">
+    <div class="txt">
+      <p class="tag">Every year · <i id="yNow"></i></p>
+      <h2>The charter review</h2>
+      <p>Once a year the rules are weighed. The rules that held all year are proposed into the charter; the hypotheses that failed are proposed for removal. Every principle in Alta is a hypothesis with a measure (H1 to H9), and <strong>a principle that fails its test is dropped</strong>.</p>
+      <aside class="insp"><h3>Where it comes from</h3><p><em>The winter solstice</em>, the longest night of the year, when the days start to grow again. In the five phases winter is Water: rest, and the seed of what comes next.</p></aside>
+    </div>
+    <div class="vis"><svg id="vYear" viewBox="0 0 640 260" role="img" aria-label="One year of cycles"></svg></div>
+  </section>
+
+  <section class="sec reveal" id="agents">
+    <div class="txt">
+      <p class="tag">Who does what</p>
+      <h2>Five functions, one Daemon</h2>
+      <p>Every system needs five functions: <strong>build</strong> new things, <strong>run</strong> them, keep the <strong>state</strong>, <strong>audit</strong> and prune, hold <strong>reserves</strong>. Each has a core agent. Each feeds the next, and each one keeps another in check with a measurable limit.</p>
+      <p>Your Daemon sits at the centre: it talks to you, leads every ritual and reads the others' work.</p>
+      <ul class="ctl" id="ctl"></ul>
+      <aside class="insp"><h3>Where it comes from</h3><p><em>The Wu Xing diagram.</em> Around the circle each phase feeds the next: Wood feeds Fire, Fire makes Earth, Earth bears Metal, Metal carries Water, Water feeds Wood. Across the star each phase restrains another: Metal cuts Wood, Water quenches Fire, Earth dams Water, Fire melts Metal, Wood parts Earth. In Alta each phase is a function and each restraint is a check.</p></aside>
+    </div>
+    <div class="vis"><svg id="vAgents" viewBox="0 0 600 600" role="img" aria-label="The five functions around the Daemon"></svg></div>
+  </section>
+
+  <section class="sec flip reveal" id="rules">
+    <div class="txt">
+      <p class="tag">The rules</p>
+      <h2>Rituals propose. You decide.</h2>
+      <p>A ritual changes nothing in your system. It writes a note, opens cards for what needs you, and asks one question. What happens next depends on how hard it is to undo.</p>
+      <aside class="insp"><h3>Where it comes from</h3><p>Holling again: <em>endings you choose cost less than endings you suffer.</em> That is why the cleanup proposes small, reversible endings every cycle instead of waiting for a crisis.</p></aside>
+    </div>
+    <div class="vis"><div class="lv">
+      <div><b style="color:var(--wood)">A0</b><strong>Automatic</strong><span>Undone with one command: a retry, a restart, a rename back. Done and logged in the daily report.</span></div>
+      <div><b style="color:var(--earth)">A1</b><strong>Announced</strong><span>Hard to undo but not your data: retiring a module, changing a schedule. Archived first, never deleted, and only with your yes.</span></div>
+      <div><b style="color:var(--fire)">A2</b><strong>Never automatic</strong><span>Your data, money, other people, publishing, secrets. Proposed only; it waits for you, however long.</span></div>
+    </div></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div>
+    <h3>Where the dates come from</h3>
+    <p id="src"></p>
+    <p>Alta borrows structures, not beliefs. Each rhythm is a schedule with a job; the traditions explain why the schedule has that shape.</p>
+    <nav id="links"><a href="rhythms.html">Open the live clock</a><a href="index.html" id="toGalaxy">Open the Galaxy</a><a href="/app.html" id="back">Back to the dashboard</a></nav>
+  </div>
+  <div>
+    <h3>Read more</h3>
+    <p>C. S. Holling, <em>Resilience and Stability of Ecological Systems</em> (1973); L. Gunderson and C. S. Holling, <em>Panarchy</em> (2002).</p>
+    <p>J. Meeus, <em>Astronomical Algorithms</em> (1998), chapters 27 and 49.</p>
+    <p>The five phases (Wu Xing) and the organ clock of traditional Chinese medicine; the Shmita, Leviticus 25.</p>
+  </div>
+</footer>
+
+<script>
+/*DATA-START*/const SKY = __DATA__;/*DATA-END*/
+/* The galaxy page: /galaxy.html on the dashboard's local server (it lists its pages in /api/pulse), else index.html
+   next to this file (alta-map build). */
+function galaxyLink(a) {
+  if (!a || location.protocol === 'file:') return;
+  fetch('/api/pulse').then(r => r.ok ? r.json() : null).then(d => { if (d && d.pages && d.pages.galaxy) a.href = '/galaxy.html'; })
+    .catch(() => {});
+}
+{
+'use strict';
+const $ = id => document.getElementById(id);
+const EL = { Wood: '#7CC58A', Fire: '#E0705A', Earth: '#D2A35C', Metal: '#E6E8EE', Water: '#6FA8DC' };
+const SUN = '#F3D7A6', INK = '#E6E7EA', INK2 = '#B4B8C0', MUTED = '#8A8F98', FAINT = '#5B5F67', LINE = 'rgba(255,255,255,.08)';
+const TAU = Math.PI * 2, TOP = -Math.PI / 2, RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const OFF = (SKY.tz_offset_min || 0) * 60, SOUTH = SKY.now.hemisphere === 'south';
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const EV = SKY.events.slice().sort((a, b) => a.at - b.at), MOONS = EV.filter(e => e.kind === 'moon');
+const SOLAR = SKY.solar.slice().sort((a, b) => a.at - b.at);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cap1 = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+const pad = n => String(n).padStart(2, '0');
+const L = t => new Date((t + OFF) * 1000);
+const fmtTime = t => { const d = L(t); return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); };
+const fmtShort = t => { const d = L(t); return d.getUTCDate() + ' ' + MON[d.getUTCMonth()]; };
+const fmtDay = t => { const d = L(t); return WD[(d.getUTCDay() + 6) % 7] + ' ' + d.getUTCDate() + ' ' + MON[d.getUTCMonth()]; };
+const until = dt => { if (dt < 0) return 'passed'; const d = Math.floor(dt / 86400), h = Math.floor(dt % 86400 / 3600), m = Math.floor(dt % 3600 / 60); return d ? `in ${d} d ${h} h` : h ? `in ${h} h ${pad(m)} min` : `in ${m} min`; };
+const HOLL = { alpha: 'α', r: 'r', K: 'K', omega: 'Ω' };
+const T0 = SKY.now.unix, load = performance.now() / 1000, now = () => T0 + (performance.now() / 1000 - load);
+const NS = 'http://www.w3.org/2000/svg';
+function S(tag, attrs, parent, txt) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (txt !== undefined) e.textContent = txt;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const P = (cx, cy, r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+function arcPath(cx, cy, r, a0, a1) {
+  const [x0, y0] = P(cx, cy, r, a0), [x1, y1] = P(cx, cy, r, a1), big = (a1 - a0) % TAU > Math.PI ? 1 : 0;
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${big} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+function moonPath(cx, cy, r, k, waxing) {   // the lit part of the Moon, k = illuminated fraction
+  if (k < 0.01) return '';
+  const flip = waxing === SOUTH, rx = Math.abs(1 - 2 * k) * r, side = flip ? 0 : 1;
+  return `M${cx} ${cy - r} A${r} ${r} 0 0 ${side} ${cx} ${cy + r} A${rx.toFixed(2)} ${r} 0 0 ${(k < 0.5) === !flip ? 1 : 0} ${cx} ${cy - r}Z`;
+}
+function around(list, t, pred) { let p = null, n = null; for (const e of list) { if (pred && !pred(e)) continue; if (e.at <= t) p = e; else { n = e; break; } } return [p, n]; }
+function state(t) {
+  const [pn, nn] = around(MOONS, t, e => e.phase === 'new'), len = pn && nn ? (nn.at - pn.at) / 86400 : 29.53;
+  const day = pn ? (t - pn.at) / 86400 : 0;
+  const [ps, ns] = around(SOLAR, t), [pw, nw] = around(SOLAR, t, e => e.season === 'winter');
+  const season = ps ? ps.season : 'winter', info = SKY.seasons[season], earth = ns ? t >= ns.at - SKY.earth_days * 86400 : false;
+  const loc = (t + OFF) / 86400, dayFrac = loc - Math.floor(loc), wd = ((Math.floor(loc) + 3) % 7 + 7) % 7, hr = dayFrac * 24;
+  const slot = SKY.meridian.find(s => s.start === 23 ? (hr >= 23 || hr < 1) : hr >= s.start && hr < s.start + 2);
+  return { t, pn, nn, len, day, ps, ns, pw, nw, season, info, earth, dayFrac, wd, slot, weekday: SKY.weekdays[wd],
+           mode: earth ? SKY.earth.mode : info.mode, nextRit: EV.find(e => e.at > t && e.rituals.length) };
+}
+
+/* ---------- tech only / with inspirations */
+let INSP = true; try { INSP = localStorage.getItem('alta-universe-insp') !== 'off'; } catch (e) {}
+if (/[?&]tech=1\b/.test(location.search)) INSP = false;
+function setInsp(on) {
+  INSP = on; document.body.classList.toggle('tech', !on);
+  $('tInsp').setAttribute('aria-pressed', String(on)); $('tTech').setAttribute('aria-pressed', String(!on));
+  try { localStorage.setItem('alta-universe-insp', on ? 'on' : 'off'); } catch (e) {}
+  drawAll();
+}
+$('tInsp').onclick = () => setInsp(true); $('tTech').onclick = () => setInsp(false);
+
+/* ---------- hero: the clockwork, six rings turning at their own speed around the Daemon */
+const hc = $('hero'), hx = hc.getContext('2d');
+let HW = 0, HH = 0, DPR = 1, stars = null;
+function heroSize() {
+  DPR = Math.min(devicePixelRatio || 1, 2); HW = hc.clientWidth; HH = hc.clientHeight;
+  hc.width = Math.round(HW * DPR); hc.height = Math.round(HH * DPR); hx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  stars = []; let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < Math.round(HW * HH / 2400); i++) stars.push([rnd() * HW, rnd() * HH, rnd() * 0.5 + 0.08, rnd() < 0.93 ? 0.6 : 1.2, rnd() * TAU]);
+}
+const HRINGS = [   // label, period in seconds, colour, fraction of the radius
+  ['hour', 3600, EL.Fire, 0.2], ['day', 86400, SUN, 0.33], ['week', 7 * 86400, EL.Wood, 0.47],
+  ['cycle', 29.530589 * 86400, '#ECE6E1', 0.63], ['quarter', 365.2422 * 86400 / 4, EL.Earth, 0.79], ['year', 365.2422 * 86400, EL.Water, 0.95]];
+function hero() {
+  const t = performance.now() / 1000, w = HW, h = HH, narrow = w < 700;
+  hx.clearRect(0, 0, w, h);
+  for (const [x, y, a, r, ph] of stars) { hx.globalAlpha = a * a * (RM ? 1 : 0.75 + 0.25 * Math.sin(t * 0.6 + ph)); hx.fillStyle = INK; hx.beginPath(); hx.arc(x, y, r, 0, TAU); hx.fill(); }
+  hx.globalAlpha = 1;
+  const R = narrow ? Math.min(w * 0.62, h * 0.36) : Math.min(h * 0.44, w * 0.3), cx = narrow ? w * 0.62 : w * 0.72, cy = narrow ? h * 0.3 : h * 0.46;
+  const sim = now() + (RM ? 0 : (t - load) * 0) ;
+  HRINGS.forEach(([lb, per, col, f], i) => {
+    const r = R * f, speed = RM ? 0 : (0.9 / (i + 1.3)), phase = ((sim % per) / per) * TAU, a = TOP + phase + t * speed * 0.12;
+    hx.beginPath(); hx.arc(cx, cy, r, 0, TAU); hx.strokeStyle = 'rgba(255,255,255,.07)'; hx.lineWidth = 1; hx.stroke();
+    hx.beginPath(); hx.arc(cx, cy, r, a - 0.5, a); hx.strokeStyle = col; hx.globalAlpha = 0.5; hx.lineWidth = 2; hx.stroke(); hx.globalAlpha = 1;
+    const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a), g = hx.createRadialGradient(x, y, 0, x, y, 16);
+    g.addColorStop(0, col + 'aa'); g.addColorStop(1, col + '00'); hx.fillStyle = g; hx.beginPath(); hx.arc(x, y, 16, 0, TAU); hx.fill();
+    hx.fillStyle = col; hx.beginPath(); hx.arc(x, y, 3.2, 0, TAU); hx.fill();
+    if (!narrow) { hx.font = `500 12px ${getComputedStyle(document.body).fontFamily}`; hx.textAlign = 'right'; hx.lineWidth = 4; hx.strokeStyle = 'rgba(8,9,10,.9)';
+      const lx = cx + r * Math.cos(-2.62) - 8, ly = cy + r * Math.sin(-2.62) + 4; hx.strokeText(lb, lx, ly); hx.fillStyle = 'rgba(138,143,152,.9)'; hx.fillText(lb, lx, ly); }
+  });
+  const b = RM ? 0 : Math.exp(-(((t % 1.15) - 0.08) ** 2) / 0.0018) + 0.55 * Math.exp(-(((t % 1.15) - 0.32) ** 2) / 0.0022), cr = R * 0.085 * (1 + 0.07 * b);
+  const cg = hx.createRadialGradient(cx, cy, 0, cx, cy, cr * 3.4); cg.addColorStop(0, `rgba(243,215,166,${0.3 + 0.25 * b})`); cg.addColorStop(1, 'rgba(243,215,166,0)');
+  hx.fillStyle = cg; hx.beginPath(); hx.arc(cx, cy, cr * 3.4, 0, TAU); hx.fill();
+  hx.fillStyle = EL.Earth; hx.beginPath(); hx.arc(cx, cy, cr, 0, TAU); hx.fill(); hx.fillStyle = SUN; hx.beginPath(); hx.arc(cx, cy, cr * 0.62, 0, TAU); hx.fill();
+  if (!document.hidden && heroVisible) requestAnimationFrame(hero); else setTimeout(() => requestAnimationFrame(hero), 400);
+}
+let heroVisible = true;
+new IntersectionObserver(es => { heroVisible = es[0].isIntersecting; }).observe($('top'));
+
+/* ---------- live strip */
+function live() {
+  const st = state(now()), q = st.ns ? st.ns : null;
+  $('live').innerHTML = [
+    `<span class="now"><b>${fmtDay(st.t)} ${fmtTime(st.t)}</b></span>`,
+    `<span>${esc(st.slot.role)}</span>`,
+    `<span><b>${esc(st.weekday.focus || 'rest')}</b> day</span>`,
+    `<span>cycle day <b>${st.day.toFixed(1)}</b> of ${st.len.toFixed(1)}</span>`,
+    `<span><b>${esc(st.mode)}</b>${st.earth ? ' · stability window' : ' quarter'}</span>`,
+    st.nextRit ? `<span>next: <b>${esc(st.nextRit.title)}</b> ${until(st.nextRit.at - st.t)}</span>` : ''].join('');
+  $('dayNow').textContent = `now ${st.slot.slot}, ${st.slot.role}`;
+  $('cycNow').textContent = `day ${st.day.toFixed(1)} of ${st.len.toFixed(1)}`;
+  $('qNow').textContent = `${st.info.mode}, ${Math.round((st.ps && st.ns ? (st.t - st.ps.at) / (st.ns.at - st.ps.at) : 0) * 100)}%`;
+  $('yNow').textContent = `${Math.round((st.pw && st.nw ? (st.t - st.pw.at) / (st.nw.at - st.pw.at) : 0) * 100)}% of the year`;
+}
+
+/* ---------- 1. pulse */
+function drawPulse() {
+  const svg = $('vPulse'); svg.replaceChildren();
+  const P0 = (SKY.pulse || []).slice(-24), real = P0.length > 0;
+  const beats = real ? P0 : Array.from({ length: 24 }, (_, i) => ({ anomalies: i === 15 ? 1 : 0, warnings: i === 9 ? 1 : 0 }));
+  S('line', { x1: 20, y1: 150, x2: 620, y2: 150, stroke: LINE }, svg);
+  let d = 'M20 150', x = 20; const step = 600 / beats.length;
+  beats.forEach((b, i) => {
+    const amp = b.anomalies ? 92 : b.warnings ? 64 : 48, x0 = x + step * 0.35;
+    d += ` L${x0.toFixed(1)} 150 L${(x0 + step * 0.07).toFixed(1)} ${150 - amp * 0.25} L${(x0 + step * 0.14).toFixed(1)} 150 L${(x0 + step * 0.22).toFixed(1)} ${150 - amp} L${(x0 + step * 0.3).toFixed(1)} ${150 + amp * 0.42} L${(x0 + step * 0.38).toFixed(1)} 150`;
+    x += step;
+    const col = b.anomalies ? '#E5604A' : b.warnings ? '#E0A54A' : EL.Wood;
+    S('circle', { cx: (x0 + step * 0.22).toFixed(1), cy: 150 - amp - 10, r: 3, fill: col, opacity: b.anomalies || b.warnings ? 1 : 0.55 }, svg);
+  });
+  d += ' L620 150';
+  const path = S('path', { d, fill: 'none', stroke: SUN, 'stroke-width': 1.6, 'stroke-linejoin': 'round', opacity: 0.9 }, svg);
+  if (!RM) { const len = 4000; path.setAttribute('stroke-dasharray', len); path.setAttribute('stroke-dashoffset', len); path.style.transition = 'stroke-dashoffset 2.4s ease'; pulseIO.observe(svg); svg._p = path; }
+  S('text', { x: 20, y: 280, fill: FAINT, 'font-size': 13 }, svg, real ? '24 hours ago' : '24 h');
+  S('text', { x: 620, y: 280, fill: FAINT, 'font-size': 13, 'text-anchor': 'end' }, svg, 'now');
+  const legend = [['ok', EL.Wood], ['warning', '#E0A54A'], ['anomaly: the Operator is woken', '#E5604A']];
+  let lx = 20; for (const [t, c] of legend) { S('circle', { cx: lx + 4, cy: 30, r: 4, fill: c }, svg); const tx = S('text', { x: lx + 14, y: 34, fill: MUTED, 'font-size': 13 }, svg, t); lx += 14 + t.length * 6.6 + 18; }
+  $('pulseNote').textContent = real ? `The last ${P0.length} checks of this Mac.` : 'An example day: the real one appears once the pulse runs on your Mac.';
+  const last = real ? P0[P0.length - 1] : null, bad = real ? P0.filter(p => p.anomalies).length : null;
+  $('pulseFacts').innerHTML = [
+    ['Runs', 'every hour, about one second, no model'],
+    ['Checks', 'memory, disk, automations, services, Gateway, heavy jobs'],
+    ['Wakes', 'the Operator, only on a new anomaly (deduplicated 6 h)'],
+    real ? ['Last 24 h', `${P0.length} checks, ${bad ? bad + ' with an anomaly' : 'no anomaly'}${last && last.ts ? ', last ' + fmtTime(last.ts) : ''}`] : null
+  ].filter(Boolean).map(([k, v]) => `<li><b>${esc(k)}</b><span>${esc(v)}</span></li>`).join('');
+}
+const pulseIO = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting && e.target._p) { e.target._p.setAttribute('stroke-dashoffset', 0); pulseIO.unobserve(e.target); } }, { threshold: 0.4 });
+
+/* ---------- 2. day */
+function drawDay() {
+  const svg = $('vDay'); svg.replaceChildren(); const st = state(now()), c = 300, r = 200, w = 30;
+  S('circle', { cx: c, cy: c, r: r, fill: 'none', stroke: 'rgba(255,255,255,.04)', 'stroke-width': w }, svg);
+  for (const s of SKY.meridian) {
+    const a0 = TOP + TAU * s.start / 24, a1 = a0 + TAU / 12, cur = st.slot && st.slot.slot === s.slot, mid = (a0 + a1) / 2;
+    S('path', { d: arcPath(c, c, r, a0 + 0.02, a1 - 0.02), fill: 'none', stroke: EL[s.element], 'stroke-width': w, opacity: cur ? 0.9 : 0.22 }, svg);
+    const [lx, ly] = P(c, c, r + w / 2 + 34, mid), anchor = Math.abs(Math.cos(mid)) < 0.3 ? 'middle' : Math.cos(mid) > 0 ? 'start' : 'end';
+    S('text', { x: lx.toFixed(1), y: (ly - 4).toFixed(1), fill: cur ? INK : INK2, 'font-size': 14, 'font-weight': cur ? 650 : 500, 'text-anchor': anchor }, svg, s.role.split(',')[0]);
+    S('text', { x: lx.toFixed(1), y: (ly + 13).toFixed(1), fill: FAINT, 'font-size': 12, 'text-anchor': anchor }, svg, s.slot);
+    if (INSP) { const [ox, oy] = P(c, c, r - w / 2 - 22, mid); S('text', { x: ox.toFixed(1), y: (oy + 4).toFixed(1), fill: EL[s.element], 'font-size': 11.5, 'text-anchor': 'middle', opacity: cur ? 1 : 0.7, class: 'iv' }, svg, s.organ.replace('Large intestine', 'L. intestine').replace('Small intestine', 'S. intestine').replace('Gall bladder', 'Gallbladder').replace('Triple burner', 'Triple b.')); }
+  }
+  S('path', { d: arcPath(c, c, r - w / 2 - 50 + (INSP ? 0 : 20), TOP + TAU * 0.5 / 24, TOP + TAU * 5.5 / 24), fill: 'none', stroke: EL.Water, 'stroke-width': 3, opacity: 0.6, 'stroke-linecap': 'round' }, svg);
+  const [nx, ny] = P(c, c, r - w / 2 - 66 + (INSP ? 0 : 20), TOP + TAU * 3 / 24);
+  S('text', { x: nx, y: ny, fill: EL.Water, 'font-size': 12.5, 'text-anchor': 'middle' }, svg, 'night window');
+  const a = TOP + TAU * st.dayFrac, [hx2, hy2] = P(c, c, r + w / 2 + 6, a), [hx1, hy1] = P(c, c, 40, a);
+  S('line', { x1: hx1, y1: hy1, x2: hx2, y2: hy2, stroke: SUN, 'stroke-width': 2, 'stroke-linecap': 'round' }, svg);
+  S('circle', { cx: c, cy: c, r: 34, fill: '#111317', stroke: LINE }, svg);
+  S('text', { x: c, y: c - 2, fill: INK, 'font-size': 22, 'font-weight': 650, 'text-anchor': 'middle' }, svg, fmtTime(st.t));
+  S('text', { x: c, y: c + 18, fill: MUTED, 'font-size': 12, 'text-anchor': 'middle' }, svg, 'now');
+  for (const [hh, lb] of [[0, '0h'], [6, '6h'], [12, '12h'], [18, '18h']]) { const [x, y] = P(c, c, 58, TOP + TAU * hh / 24); S('text', { x, y: y + 4, fill: FAINT, 'font-size': 11, 'text-anchor': 'middle' }, svg, lb); }
+}
+
+/* ---------- 3. week */
+function drawWeek() {
+  const st = state(now());
+  $('vWeek').innerHTML = SKY.weekdays.map((w, i) => `<div class="${i === st.wd ? 'on' : ''}"><small>${esc(w.day.slice(0, 3))}${i === st.wd ? ' · today' : ''}</small><b>${esc(cap1(w.focus || 'rest'))}</b><em>${esc(w.emphasis)}</em>${w.element ? `<span class="iv" style="color:${EL[w.element]}">${esc(w.element)}</span>` : `<span class="iv" style="color:${FAINT}">no phase</span>`}</div>`).join('');
+}
+
+/* ---------- 4. cycle */
+let pick = null;
+function drawCycle() {
+  const svg = $('vCycle'); svg.replaceChildren(); const st = state(now()), c = 300, r = 186;
+  const Q = [['new', 0], ['first-quarter', 0.25], ['full', 0.5], ['last-quarter', 0.75]];
+  S('circle', { cx: c, cy: c, r, fill: 'none', stroke: 'rgba(255,255,255,.08)', 'stroke-width': 1.5 }, svg);
+  Q.forEach(([ph, f], i) => {
+    const rid = SKY.phases[ph].ritual, col = EL[SKY.rituals[rid].element], f1 = i < 3 ? Q[i + 1][1] : 1;
+    S('path', { d: arcPath(c, c, r, TOP + TAU * f + 0.06, TOP + TAU * f1 - 0.06), fill: 'none', stroke: col, 'stroke-width': 10, opacity: 0.16, 'stroke-linecap': 'round' }, svg);
+  });
+  const fr = st.day / st.len;
+  S('path', { d: arcPath(c, c, r, TOP, TOP + TAU * Math.min(fr, 0.9999)), fill: 'none', stroke: 'rgba(236,230,225,.4)', 'stroke-width': 2.5 }, svg);
+  Q.forEach(([ph, f]) => {
+    const rid = SKY.phases[ph].ritual, R = SKY.rituals[rid], col = EL[R.element], a = TOP + TAU * f, [x, y] = P(c, c, r, a);
+    const ev = MOONS.find(e => e.phase === ph && e.at > (st.pn ? st.pn.at - 3600 : 0)), on = pick === rid;
+    const g = S('g', { style: 'cursor:pointer', tabindex: 0, role: 'button', 'aria-label': R.name }, svg);
+    S('circle', { cx: x, cy: y, r: on ? 26 : 20, fill: col, opacity: 0.14 }, g);
+    S('circle', { cx: x, cy: y, r: 7, fill: col }, g);
+    const out = 44, [lx, ly] = P(c, c, r + (f === 0.25 || f === 0.75 ? out - 14 : out - 10), a), anchor = f === 0.25 ? 'start' : f === 0.75 ? 'end' : 'middle';
+    const dy = f === 0 ? -14 : f === 0.5 ? 18 : 0;
+    S('text', { x: lx, y: ly + dy, fill: col, 'font-size': 18, 'font-weight': 650, 'text-anchor': anchor }, g, R.name);
+    S('text', { x: lx, y: ly + dy + 18, fill: MUTED, 'font-size': 12.5, 'text-anchor': anchor }, g, ev ? `${fmtDay(ev.at)}, ${fmtTime(ev.at)}` : '');
+    if (INSP) {
+      const [ix, iy] = P(c, c, r - 46, a);
+      S('path', { d: moonPath(ix, iy, 12, { new: 0, 'first-quarter': 0.5, full: 1, 'last-quarter': 0.5 }[ph], ph !== 'last-quarter') || 'M0 0', fill: '#ECE6E1', class: 'iv' }, svg);
+      S('circle', { cx: ix, cy: iy, r: 12, fill: 'none', stroke: 'rgba(236,230,225,.35)', class: 'iv' }, svg);
+      S('text', { x: ix, y: iy + 30, fill: col, 'font-size': 13, 'font-weight': 600, 'text-anchor': 'middle', class: 'iv' }, svg, HOLL[SKY.phases[ph].holling]);
+    }
+    g.onclick = () => { pick = rid; drawCycle(); ritDetail(); };
+    g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.onclick(); } };
+  });
+  const a = TOP + TAU * fr, [hx1, hy1] = P(c, c, 62, a), [hx2, hy2] = P(c, c, r - 12, a);
+  S('line', { x1: hx1, y1: hy1, x2: hx2, y2: hy2, stroke: SUN, 'stroke-width': 2, 'stroke-linecap': 'round' }, svg);
+  S('circle', { cx: hx2, cy: hy2, r: 4, fill: SUN }, svg);
+  S('circle', { cx: c, cy: c, r: 56, fill: '#111317', stroke: LINE }, svg);
+  S('text', { x: c, y: c - 4, fill: INK, 'font-size': 30, 'font-weight': 680, 'text-anchor': 'middle' }, svg, st.day.toFixed(1));
+  S('text', { x: c, y: c + 18, fill: MUTED, 'font-size': 12.5, 'text-anchor': 'middle' }, svg, `day of ${st.len.toFixed(1)}`);
+  if (st.pn && st.nn) S('text', { x: c, y: 596, fill: FAINT, 'font-size': 12.5, 'text-anchor': 'middle' }, svg, `this cycle: ${fmtShort(st.pn.at)} to ${fmtShort(st.nn.at)} · click a checkpoint`);
+  drawHolling(st);
+}
+function drawHolling(st) {
+  const svg = $('vHolling'); svg.replaceChildren(); if (!INSP) return;
+  const W = 600, cx = 300, cy = 92, ax = 190, ay = 62, pts = [];
+  for (let i = 0; i <= 200; i++) { const u = TAU * i / 200, den = 1 + Math.sin(u) ** 2; pts.push([cx + ax * Math.cos(u) / den * 1.25, cy + ay * Math.sin(u) * Math.cos(u) / den * 2.1]); }
+  S('path', { d: 'M' + pts.map(p => p.map(v => v.toFixed(1)).join(' ')).join(' L'), fill: 'none', stroke: 'rgba(243,215,166,.35)', 'stroke-width': 1.5 }, svg);
+  // phases along the loop: alpha (left lobe, bottom), r (rising through the centre), K (right lobe, top), omega (right lobe, falling)
+  const L8 = u => { const den = 1 + Math.sin(u) ** 2; return [cx + ax * Math.cos(u) / den * 1.25, cy + ay * Math.sin(u) * Math.cos(u) / den * 2.1]; };
+  const marks = [['α reorganisation', Math.PI * 0.82, EL.Water, 'Planning'], ['r growth', Math.PI * 1.25, EL.Wood, 'Check-in'], ['K conservation', Math.PI * 1.82, EL.Earth, 'Scorecard'], ['Ω release', Math.PI * 0.25, EL.Metal, 'Cleanup']];
+  for (const [t, u, col, rit] of marks) { const [x, y] = L8(u); S('circle', { cx: x, cy: y, r: 4.5, fill: col }, svg); S('text', { x: x, y: y + (y > cy ? 22 : -12), fill: col, 'font-size': 12.5, 'font-weight': 600, 'text-anchor': 'middle' }, svg, `${t} · ${rit}`); }
+  const fr = st.day / st.len, u = Math.PI * 0.82 + fr * TAU, [dx, dy] = L8(u);
+  S('circle', { cx: dx, cy: dy, r: 5, fill: SUN }, svg);
+  S('text', { x: cx, y: 184, fill: FAINT, 'font-size': 12, 'text-anchor': 'middle' }, svg, "Holling's adaptive cycle: the dot is where your cycle stands");
+}
+function ritDetail() {
+  const st = state(now()), rid = pick || SKY.phases[(MOONS.find(e => e.at > st.t) || {}).phase || 'new'].ritual, R = SKY.rituals[rid];
+  const ph = Object.keys(SKY.phases).find(k => SKY.phases[k].ritual === rid), ev = MOONS.find(e => e.phase === ph && e.at > st.t);
+  const reads = { planning: 'how the last cycle ended, the board, the ideas waiting, the building slots, dated commitments', checkin: 'the cycle\'s goals, cards moved since planning, commits and merges, the Operator\'s status, modules running clean', scorecard: 'the pulse log, the board, merged work, backups and restore tests, the Reviewer\'s reports, the hypotheses H1 to H9', cleanup: 'the scorecard, dormant modules, dead automations, stale cards, the limits that were hit or never reached' }[rid];
+  const gives = { planning: 'a note, one card with up to three goals, building-slot proposals', checkin: 'a note, a comment on the goals card, up to two template proposals', scorecard: 'a note with the H1 to H9 table and a five-line reading for you; cards only for a decision', cleanup: 'a note, up to three archive proposals with their evidence, one card for the limits' }[rid];
+  $('cards').innerHTML = ['planning', 'checkin', 'scorecard', 'cleanup'].map(k => { const x = SKY.rituals[k], p = Object.keys(SKY.phases).find(q => SKY.phases[q].ritual === k), e = MOONS.find(m => m.phase === p && m.at > st.t);
+    return `<button data-r="${k}" class="${k === rid ? 'on' : ''}"><b style="color:${EL[x.element]}">${esc(x.name)}</b><small>${e ? fmtDay(e.at) + ' · ' + until(e.at - st.t) : ''}</small><span>${esc(x.does.split('. ')[0].replace(/\.$/, ''))}.</span></button>`; }).join('');
+  $('rit').innerHTML = `<h3>${esc(R.name)}</h3><div class="meta">${esc(R.cadence)}${ev ? ' · next ' + fmtDay(ev.at) + ' at ' + fmtTime(ev.at) : ''}</div><p>${esc(R.does)}</p>
+    <dl><dt>Led by</dt><dd>the ${esc(R.agent)}; it reads the work of the ${esc(R.with.join(' and the '))}</dd><dt>Reads</dt><dd>${esc(reads)}</dd><dt>Gives</dt><dd>${esc(gives)}; one question for you</dd><dt>Skill</dt><dd>${esc(R.skill)}</dd></dl>` +
+    (INSP ? `<div class="insp"><h3>Inspiration</h3><p>${esc(cap1(R.sky))} · Holling ${HOLL[R.holling] || ''} · ${esc(R.element)}. ${esc(R.inspiration)}</p></div>` : '');
+}
+$('cards').onclick = e => { const b = e.target.closest('button[data-r]'); if (b) { pick = b.dataset.r; drawCycle(); ritDetail(); } };
+
+/* ---------- 5. quarter */
+function drawQuarter() {
+  const svg = $('vQuarter'); svg.replaceChildren(); const st = state(now()); if (!st.pw || !st.nw) return;
+  const c = 300, r = 200, w = 34, y0 = st.pw.at, span = st.nw.at - y0, A = t => TOP + TAU * (t - y0) / span;
+  const parts = SOLAR.filter(e => e.at >= y0 && e.at < st.nw.at);
+  parts.forEach((e, i) => {
+    const end = (parts[i + 1] || st.nw).at, si = SKY.seasons[e.season], col = EL[si.element], cur = st.t >= e.at && st.t < end, ef = end - SKY.earth_days * 86400;
+    S('path', { d: arcPath(c, c, r, A(e.at) + 0.01, A(ef) - 0.005), fill: 'none', stroke: col, 'stroke-width': w, opacity: cur ? 0.7 : 0.25 }, svg);
+    S('path', { d: arcPath(c, c, r, A(ef) + 0.005, A(end) - 0.01), fill: 'none', stroke: EL.Earth, 'stroke-width': w * 0.6, opacity: cur && st.earth ? 0.95 : 0.45 }, svg);
+    const mid = (A(e.at) + A(ef)) / 2, [lx, ly] = P(c, c, r + w / 2 + 36, mid), anchor = Math.abs(Math.cos(mid)) < 0.3 ? 'middle' : Math.cos(mid) > 0 ? 'start' : 'end';
+    S('text', { x: lx, y: ly - 2, fill: cur ? INK : INK2, 'font-size': 18, 'font-weight': 650, 'text-anchor': anchor }, svg, cap1(si.mode));
+    S('text', { x: lx, y: ly + 16, fill: MUTED, 'font-size': 12.5, 'text-anchor': anchor }, svg, `${fmtShort(e.at)} to ${fmtShort(end)}`);
+    if (INSP) S('text', { x: lx, y: ly + 33, fill: col, 'font-size': 12.5, 'text-anchor': anchor, class: 'iv' }, svg, `${cap1(e.season)} · ${si.element}`);
+  });
+  for (const m of MOONS) if (m.at >= y0 && m.at < st.nw.at && m.phase === 'new') { const [x, y] = P(c, c, r - w / 2 - 10, A(m.at)); S('circle', { cx: x, cy: y, r: 2.2, fill: 'rgba(236,230,225,.55)' }, svg); }
+  const [x1, y1] = P(c, c, r - w / 2 - 4, A(st.t)), [x2, y2] = P(c, c, r + w / 2 + 6, A(st.t));
+  S('line', { x1, y1, x2, y2, stroke: SUN, 'stroke-width': 3, 'stroke-linecap': 'round' }, svg);
+  S('circle', { cx: c, cy: c, r: 92, fill: '#111317', stroke: LINE }, svg);
+  S('text', { x: c, y: c - 18, fill: MUTED, 'font-size': 13, 'text-anchor': 'middle' }, svg, 'suggested now');
+  S('text', { x: c, y: c + 12, fill: INK, 'font-size': 30, 'font-weight': 680, 'text-anchor': 'middle' }, svg, st.mode);
+  S('text', { x: c, y: c + 36, fill: st.earth ? EL.Earth : MUTED, 'font-size': 12.5, 'text-anchor': 'middle' }, svg, st.earth ? 'stability window' : st.ns ? `stability from ${fmtShort(st.ns.at - SKY.earth_days * 86400)}` : '');
+  S('text', { x: c, y: 590, fill: FAINT, 'font-size': 12, 'text-anchor': 'middle' }, svg, 'the gold bands: stability windows · the small dots: each cycle starts');
+}
+function modesList() {
+  const M = SKY.modes || {}, order = ['build', 'launch', 'prod', 'debug', 'rest'];
+  $('ed').textContent = SKY.earth_days;
+  $('modes').innerHTML = order.filter(k => M[k]).map(k => `<li><b>${esc(k)}</b><span>${esc(M[k].says)}${INSP ? ` <span class="iv" style="color:${EL[M[k].element]}">· ${esc(M[k].element)}</span>` : ''}</span></li>`).join('');
+}
+
+/* ---------- 6. year */
+function drawYear() {
+  const svg = $('vYear'); svg.replaceChildren(); const st = state(now()); if (!st.pw || !st.nw) return;
+  const x0 = 30, x1 = 610, y = 120, y0 = st.pw.at, span = st.nw.at - y0, X = t => x0 + (x1 - x0) * (t - y0) / span;
+  const parts = SOLAR.filter(e => e.at >= y0 && e.at < st.nw.at);
+  parts.forEach((e, i) => { const end = (parts[i + 1] || st.nw).at, si = SKY.seasons[e.season];
+    S('rect', { x: X(e.at), y: y - 10, width: Math.max(0, X(end) - X(e.at) - 2), height: 20, rx: 4, fill: EL[si.element], opacity: 0.22 }, svg);
+    S('text', { x: (X(e.at) + X(end)) / 2, y: y + 38, fill: INK2, 'font-size': 13, 'text-anchor': 'middle' }, svg, si.mode);
+    if (INSP) S('text', { x: (X(e.at) + X(end)) / 2, y: y + 55, fill: EL[si.element], 'font-size': 11.5, 'text-anchor': 'middle', class: 'iv' }, svg, e.season); });
+  let n = 0;
+  for (const m of MOONS) if (m.at >= y0 && m.at < st.nw.at) { const cx = X(m.at), on = m.phase === 'new';
+    if (on) { n++; S('line', { x1: cx, y1: y - 26, x2: cx, y2: y - 12, stroke: 'rgba(236,230,225,.5)', 'stroke-width': 1.2 }, svg); }
+    else S('circle', { cx, cy: y - 19, r: 1.4, fill: 'rgba(236,230,225,.3)' }, svg); }
+  S('text', { x: x0, y: 40, fill: MUTED, 'font-size': 13 }, svg, `${n || Math.round(span / 86400 / 29.53)} cycles, 4 quarters, 1 charter review`);
+  for (const [t, lb, al] of [[y0, 'charter review', 'start'], [st.nw.at, 'charter review', 'end']]) {
+    S('circle', { cx: X(t), cy: y, r: 6, fill: EL.Water }, svg);
+    S('text', { x: X(t), y: y + 84, fill: EL.Water, 'font-size': 12.5, 'text-anchor': al }, svg, `${lb}, ${fmtShort(t)}`);
+  }
+  const nx = X(st.t); S('line', { x1: nx, y1: y - 34, x2: nx, y2: y + 16, stroke: SUN, 'stroke-width': 2.5 }, svg);
+  S('text', { x: nx, y: y - 42, fill: SUN, 'font-size': 12.5, 'text-anchor': nx > 520 ? 'end' : 'middle' }, svg, 'now');
+}
+
+/* ---------- 7. agents */
+const FN = [
+  ['BUILD', 'Architect', 'new modules, skills, automations', 'Wood'], ['RUN', 'Operator', 'automations and services at work', 'Fire'],
+  ['STATE', 'Memory', 'the record of truth: memory, data, inventory', 'Earth'], ['AUDIT', 'Reviewer', 'review, merge gate, pruning', 'Metal'],
+  ['RESERVE', 'Guardian', 'night, backups, free resources', 'Water']];
+const CTL = [[3, 0, 'review limits creation', 'at most 2 builds at once'], [4, 1, 'resources limit execution', 'RAM budget, one heavy job at a time'],
+  [2, 4, 'state defines what to keep', 'every running module declares its backup'], [1, 3, 'use protects from pruning', 'no archive without 30 days of usage data'],
+  [0, 2, 'novelty keeps memory alive', 'schema age and migrations, every quarter']];
+function drawAgents() {
+  const svg = $('vAgents'); svg.replaceChildren(); const c = 300, r = 190, pos = FN.map((_, i) => P(c, c, r, TOP + TAU * i / 5));
+  for (let i = 0; i < 5; i++) {   // generation: around the circle
+    const [x0, y0] = pos[i], [x1, y1] = pos[(i + 1) % 5], a = Math.atan2(y1 - y0, x1 - x0), sx = x0 + Math.cos(a) * 44, sy = y0 + Math.sin(a) * 44, ex = x1 - Math.cos(a) * 48, ey = y1 - Math.sin(a) * 48;
+    S('line', { x1: sx, y1: sy, x2: ex, y2: ey, stroke: 'rgba(255,255,255,.22)', 'stroke-width': 1.5 }, svg);
+    S('path', { d: `M${ex} ${ey} l${(-Math.cos(a - 0.45) * 9).toFixed(1)} ${(-Math.sin(a - 0.45) * 9).toFixed(1)} M${ex} ${ey} l${(-Math.cos(a + 0.45) * 9).toFixed(1)} ${(-Math.sin(a + 0.45) * 9).toFixed(1)}`, stroke: 'rgba(255,255,255,.35)', 'stroke-width': 1.5, fill: 'none' }, svg);
+  }
+  for (const [f, t] of CTL) {   // control: across the star
+    const [x0, y0] = pos[f], [x1, y1] = pos[t], a = Math.atan2(y1 - y0, x1 - x0), sx = x0 + Math.cos(a) * 46, sy = y0 + Math.sin(a) * 46, ex = x1 - Math.cos(a) * 50, ey = y1 - Math.sin(a) * 50;
+    S('line', { x1: sx, y1: sy, x2: ex, y2: ey, stroke: EL[FN[f][3]], 'stroke-width': 1.2, opacity: 0.45, 'stroke-dasharray': '4 5' }, svg);
+    S('circle', { cx: ex, cy: ey, r: 2.5, fill: EL[FN[f][3]], opacity: 0.8 }, svg);
+  }
+  FN.forEach(([fn, ag, what, el], i) => {
+    const [x, y] = pos[i], col = EL[el];
+    S('circle', { cx: x, cy: y, r: 40, fill: '#111317', stroke: col, 'stroke-width': 1.6 }, svg);
+    S('text', { x, y: y - 2, fill: col, 'font-size': 15, 'font-weight': 700, 'text-anchor': 'middle' }, svg, fn);
+    S('text', { x, y: y + 15, fill: INK2, 'font-size': 11.5, 'text-anchor': 'middle' }, svg, ag);
+    if (i === 0) S('text', { x, y: y - (INSP ? 70 : 54), fill: MUTED, 'font-size': 12, 'text-anchor': 'middle' }, svg, what);
+    else if (i === 1 || i === 4) {   // the sides: two short lines, pushed outward, clear of the arrows
+      const words = what.split(' '), half = Math.ceil(words.length / 2), ox = x + (i === 1 ? 42 : -42);
+      S('text', { x: ox, y: y + 60, fill: MUTED, 'font-size': 12, 'text-anchor': 'middle' }, svg, words.slice(0, half).join(' '));
+      S('text', { x: ox, y: y + 75, fill: MUTED, 'font-size': 12, 'text-anchor': 'middle' }, svg, words.slice(half).join(' '));
+    } else S('text', { x, y: y + 60, fill: MUTED, 'font-size': 12, 'text-anchor': 'middle' }, svg, what);
+    if (INSP) S('text', { x, y: y - 50, fill: col, 'font-size': 12.5, 'font-weight': 600, 'text-anchor': 'middle', class: 'iv' }, svg, el);
+  });
+  S('circle', { cx: c, cy: c, r: 46, fill: 'rgba(243,215,166,.12)' }, svg); S('circle', { cx: c, cy: c, r: 30, fill: EL.Earth }, svg); S('circle', { cx: c, cy: c, r: 18, fill: SUN }, svg);
+  S('text', { x: c, y: c + 66, fill: SUN, 'font-size': 15, 'font-weight': 650, 'text-anchor': 'middle' }, svg, 'Daemon');
+  S('text', { x: c, y: c + 83, fill: MUTED, 'font-size': 12, 'text-anchor': 'middle' }, svg, 'talks to you, leads the rituals');
+  $('ctl').innerHTML = CTL.map(([f, t, rule, how]) => `<li><b style="color:${EL[FN[f][3]]}">${FN[f][0]} limits ${FN[t][0]}</b><span>${esc(rule)}: ${esc(how)}${INSP ? ` <span class="iv" style="color:${MUTED}">(${FN[f][3]} restrains ${FN[t][3]})</span>` : ''}</span></li>`).join('');
+}
+
+/* ---------- footer, links, reveal, nav */
+$('src').textContent = `Computed on this machine on ${fmtDay(SKY.now.unix)} at ${fmtTime(SKY.now.unix)} (${SKY.now.tz}, ${SKY.now.hemisphere}ern hemisphere). The checkpoints fall on the four main phases of the Moon and the quarters on the equinoxes and solstices, computed with the algorithms of Jean Meeus to about a minute, with no network.`;
+if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) $('back').hidden = true;
+if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.protocol !== 'file:') $('links').hidden = true;
+galaxyLink($('toGalaxy'));
+const io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }, { threshold: 0.12 });
+document.querySelectorAll('.reveal').forEach(s => io.observe(s));
+const links = [...document.querySelectorAll('.bar a')];
+const nav = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) links.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id)); }, { rootMargin: '-45% 0px -50% 0px' });
+document.querySelectorAll('main .sec').forEach(s => nav.observe(s));
+
+function drawAll() { live(); drawPulse(); drawDay(); drawWeek(); drawCycle(); ritDetail(); drawQuarter(); modesList(); drawYear(); drawAgents(); }
+heroSize(); addEventListener('resize', heroSize);
+setInsp(INSP);
+setInterval(() => { live(); }, 1000);
+setInterval(() => { drawDay(); drawCycle(); drawQuarter(); drawYear(); }, 60000);
+requestAnimationFrame(hero);
+}
+</script>
+</body>
+</html>

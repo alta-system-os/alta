@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alta Rhythms</title>
+<style>
+/* VOICE  hushed night instrument: the pulse of one system, read at a glance
+   IDEA   an orrery: nested rings turning at their own speed around the Daemon, like the Alta galaxy
+   PICTURE the rings themselves (day, week, cycle, quarters), the checkpoints as pulsars, the Moon as the cycle's hand
+   RULE    tech first; the correspondences (organ clock, five phases, lunar phases, Holling) only with Inspirations on
+   COLOUR  galaxy night #08090A, ink #E6E7EA, the five element colours as the only hues
+   TYPE    system sans (SF Pro / Inter), tabular figures for times
+   LAYOUT  laptop: orrery left, panel right; phone: orrery first, then the panel, the timeline under the rings */
+:root{color-scheme:dark;--bg:#08090A;--bg2:#0D0E10;--ink:#E6E7EA;--ink2:#B4B8C0;--muted:#8A8F98;--faint:#5B5F67;
+  --line:rgba(255,255,255,.08);--card:rgba(17,18,21,.82);--sun:#F3D7A6;--wood:#7CC58A;--fire:#E0705A;--earth:#D2A35C;
+  --metal:#E6E8EE;--water:#6FA8DC;--font:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 var(--font);overflow-x:clip}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:100%}
+.stage{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 46%,#12141a 0%,#08090A 68%)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;cursor:default}
+.clock{position:absolute;left:20px;top:16px;pointer-events:none}
+.clock b{display:block;font-size:20px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.clock span{font-size:13px;color:var(--muted)}
+.live{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2);margin-top:4px}
+.live i{width:7px;height:7px;border-radius:50%;background:var(--wood);box-shadow:0 0 8px var(--wood)}
+.live.off i{background:var(--faint);box-shadow:none}
+.bar{position:absolute;left:16px;right:16px;bottom:14px;display:flex;align-items:center;gap:10px;padding:8px 10px;
+  background:var(--card);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(10px)}
+.bar button{flex:none;min-height:36px;min-width:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);
+  background:rgba(255,255,255,.05);color:var(--ink);font:500 13px var(--font);cursor:pointer}
+.bar button:hover{background:rgba(255,255,255,.09)}
+.bar button:focus-visible,.bar input:focus-visible,.panel button:focus-visible,.panel a:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
+.bar input[type=range]{flex:1;accent-color:var(--sun);height:36px}
+.bar .when{flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tip{position:absolute;pointer-events:none;max-width:260px;padding:8px 10px;border-radius:8px;background:var(--card);
+  border:1px solid var(--line);font-size:13px;color:var(--ink2);opacity:0;transition:opacity .12s;backdrop-filter:blur(8px)}
+.tip b{color:var(--ink);font-weight:600}
+.cap{position:absolute;left:50%;top:18px;transform:translateX(-50%);padding:8px 14px;border-radius:999px;background:var(--card);
+  border:1px solid var(--line);font-size:14px;font-weight:500;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+.panel{overflow:auto;border-left:1px solid var(--line);background:var(--bg2);padding:22px 22px 28px}
+.panel h1{margin:0;font-size:30px;line-height:1.05;letter-spacing:-.02em;font-weight:650}
+.lede{margin:8px 0 18px;color:var(--ink2);font-size:15px}
+.panel h2{margin:22px 0 8px;font-size:15px;font-weight:600;color:var(--ink)}
+.rows{display:grid;gap:2px;border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.row .k{color:var(--muted);font-size:13px;padding-top:1px}
+.row .v{font-size:14px}
+.row .v small{display:block;color:var(--muted);font-size:13px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:1px}
+ol.next{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+ol.next li{border-bottom:1px solid var(--line)}
+ol.next button{all:unset;box-sizing:border-box;display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;align-items:center;
+  width:100%;padding:10px 4px;cursor:pointer;border-radius:6px}
+ol.next button:hover,ol.next button.on{background:rgba(255,255,255,.04)}
+ol.next .t{font-size:14px;font-weight:550}
+ol.next .s{display:block;font-size:13px;color:var(--muted)}
+ol.next .c{font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.detail{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.025)}
+.detail h3{margin:0 0 4px;font-size:17px}
+.detail p{margin:6px 0;color:var(--ink2);font-size:14px}
+.detail .who{color:var(--muted);font-size:13px}
+.rule{margin-top:10px;font-size:13px;color:var(--muted)}
+details{margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
+summary{cursor:pointer;font-weight:600;font-size:15px}
+details p{color:var(--ink2);font-size:14px}
+.foot{margin-top:18px;font-size:12.5px;color:var(--faint)}
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.insp-btn{flex:none;margin-top:4px;min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);
+  background:rgba(255,255,255,.04);color:var(--ink2);font:500 13px var(--font);cursor:pointer}
+.insp-btn[aria-pressed=true]{color:var(--sun);border-color:rgba(243,215,166,.45);background:rgba(243,215,166,.08)}
+.insp{margin-top:8px;padding:8px 10px;border-left:2px solid rgba(243,215,166,.4);color:var(--muted);font-size:13px}
+.insp b{color:var(--sun);font-weight:600}
+.links{display:flex;gap:14px;margin:0 0 6px;font-size:13px}
+.links a{color:var(--ink2);text-decoration:none;border-bottom:1px solid var(--line)}
+.links a:hover{color:var(--ink)}
+@media (max-width:900px){
+  html,body{height:auto}
+  .app{grid-template-columns:minmax(0,1fr);height:auto}
+  .stage{height:min(108vw,78vh);min-height:420px}
+  .panel{border-left:0;border-top:1px solid var(--line);padding:20px 16px 28px}
+  .bar .when{display:none}
+}
+@media (prefers-reduced-motion:reduce){.tip,.cap{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="stage" id="stage">
+    <canvas id="cv" aria-label="The rhythms of the system: day, week, cycle and quarters around the Daemon"></canvas>
+    <div class="clock"><b id="clk">…</b><span id="tzl"></span><div class="live" id="live"><i></i><span id="liveT">Live</span></div></div>
+    <div class="cap" id="cap"></div>
+    <div class="tip" id="tip"></div>
+    <div class="bar">
+      <button id="bPlay" title="Play a year in 24 seconds (Space)">Play a year</button>
+      <input id="scrub" type="range" aria-label="Travel in time" step="3600">
+      <button id="bNow" title="Back to now (N)">Now</button>
+      <span class="when" id="when"></span>
+    </div>
+  </div>
+  <aside class="panel" aria-live="polite">
+    <nav class="links" id="links" hidden><a href="/app.html" id="back">Back to the dashboard</a><a href="index.html" id="toGalaxy">Open the Galaxy</a><a href="universe.html">How it works</a></nav>
+    <div class="head"><h1>Rhythms</h1><button class="insp-btn" id="bInsp" aria-pressed="false" title="Show where each rhythm comes from (I)">Inspirations</button></div>
+    <p class="lede">The checkpoints of your system. Every cycle your Daemon plans, checks, measures and cleans up, then asks you before anything changes.</p>
+    <div class="rows" id="nowRows"></div>
+    <h2>Next rituals</h2>
+    <ol class="next" id="next"></ol>
+    <div class="detail" id="detail" hidden></div>
+    <details>
+      <summary>Why fixed checkpoints</summary>
+      <p>A system that only reacts drifts. Fixed checkpoints catch the drift early: every cycle of about 29.5 days your Daemon plans, checks, measures and cleans up; every quarter it reviews the limits and proposes a mode; every year it reviews the rules.</p>
+      <p>Rituals propose, they never act: a note, cards to approve, one question. Nothing is archived or changed without your yes.</p>
+      <p>The dates come from the sky (the four main phases of the Moon, the equinoxes and the solstices), computed on your Mac to the minute, with no network. Turn on Inspirations to see the traditions behind each rhythm.</p>
+    </details>
+    <p class="foot" id="foot"></p>
+  </aside>
+</div>
+<script>
+/*DATA-START*/const SKY = __DATA__;/*DATA-END*/
+/* The galaxy page: /galaxy.html on the dashboard's local server (it lists its pages in /api/pulse), else index.html
+   next to this file (alta-map build). */
+function galaxyLink(a) {
+  if (!a || location.protocol === 'file:') return;
+  fetch('/api/pulse').then(r => r.ok ? r.json() : null).then(d => { if (d && d.pages && d.pages.galaxy) a.href = '/galaxy.html'; })
+    .catch(() => {});
+}
+{
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
+const EL = { Wood: '#7CC58A', Fire: '#E0705A', Earth: '#D2A35C', Metal: '#E6E8EE', Water: '#6FA8DC' };
+const SUN = '#F3D7A6', INK = '#E6E7EA', MUTED = '#8A8F98', FAINT = '#5B5F67', TAU = Math.PI * 2, TOP = -Math.PI / 2;
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const OFF = (SKY.tz_offset_min || 0) * 60, SOUTH = SKY.now.hemisphere === 'south';
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const EV = SKY.events.slice().sort((a, b) => a.at - b.at);
+let INSP = false; try { INSP = localStorage.getItem('alta-rhythm-insp') === 'on'; } catch (e) {}
+if (/[?&]insp=1\b/.test(location.search)) INSP = true;
+const HOLL = { alpha: '\u03b1', r: 'r', K: 'K', omega: '\u03a9' };
+const cap1 = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+const insp = h => INSP ? `<div class="insp">${h}</div>` : '';
+const MOONS = EV.filter(e => e.kind === 'moon');
+const SOLAR = SKY.solar.slice().sort((a, b) => a.at - b.at);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+const pad = n => String(n).padStart(2, '0');
+const L = t => new Date((t + OFF) * 1000);
+const fmtTime = t => { const d = L(t); return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); };
+const fmtDate = t => { const d = L(t); return WD[(d.getUTCDay() + 6) % 7] + ' ' + d.getUTCDate() + ' ' + MON[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
+const fmtShort = t => { const d = L(t); return d.getUTCDate() + ' ' + MON[d.getUTCMonth()]; };
+const dayIndex = t => Math.floor((t + OFF) / 86400);
+function until(dt) {
+  if (dt < 0) return 'passed';
+  const d = Math.floor(dt / 86400), h = Math.floor(dt % 86400 / 3600), m = Math.floor(dt % 3600 / 60);
+  return d ? `in ${d} d ${h} h` : h ? `in ${h} h ${pad(m)} min` : `in ${m} min`;
+}
+
+/* ---------- the sky at any instant (same rules as lib/alta_rhythm.py) */
+function illum(t) {
+  const T = ((t / 86400 + 2440587.5) + 69 / 86400 - 2451545) / 36525, r = x => x * Math.PI / 180;
+  const D = 297.8501921 + 445267.1114034 * T, M = 357.5291092 + 35999.0502909 * T, Mp = 134.9633964 + 477198.8675055 * T;
+  const i = 180 - D - 6.289 * Math.sin(r(Mp)) + 2.1 * Math.sin(r(M)) - 1.274 * Math.sin(r(2 * D - Mp)) - 0.658 * Math.sin(r(2 * D)) - 0.214 * Math.sin(r(2 * Mp)) - 0.11 * Math.sin(r(D));
+  return (1 + Math.cos(r(i))) / 2;
+}
+function around(list, t, pred) {
+  let p = null, n = null;
+  for (const e of list) { if (pred && !pred(e)) continue; if (e.at <= t) p = e; else { n = e; break; } }
+  return [p, n];
+}
+function state(t) {
+  const [pn, nn] = around(MOONS, t, e => e.phase === 'new');
+  const lun = pn && nn ? (t - pn.at) / (nn.at - pn.at) : 0;
+  const [ps, ns] = around(SOLAR, t);
+  const [pw, nw] = around(SOLAR, t, e => e.season === 'winter');
+  const season = ps ? ps.season : 'winter', info = SKY.seasons[season];
+  const earth = ns ? t >= ns.at - SKY.earth_days * 86400 : false;
+  const loc = (t + OFF) / 86400, dayFrac = loc - Math.floor(loc), wd = ((Math.floor(loc) + 3) % 7 + 7) % 7;
+  const hr = dayFrac * 24, slot = SKY.meridian.find(s => s.start === 23 ? (hr >= 23 || hr < 1) : hr >= s.start && hr < s.start + 2);
+  return { t, lun, pn, nn, k: illum(t), waxing: lun < 0.5, ps, ns, pw, nw, season, info, earth, dayFrac, wd, slot,
+           weekday: SKY.weekdays[wd], mode: earth ? SKY.earth.mode : info.mode };
+}
+
+/* ---------- canvas */
+let W = 0, H = 0, DPR = 1, CX = 0, CY = 0, R = 100, stars = null;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = stage.clientWidth; H = stage.clientHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const narrow = W < 560, topRes = narrow ? 70 : 20, avail = H - 66 - topRes;
+  CX = W / 2; CY = topRes + avail / 2;
+  R = Math.max(80, Math.min(W / 2 - (narrow ? 12 : 70), avail / 2 - (narrow ? 14 : 30)));
+  stars = document.createElement('canvas'); stars.width = cv.width; stars.height = cv.height;
+  const sx = stars.getContext('2d'); let s = 20251202;
+  const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < Math.round(W * H / 2600); i++) {
+    const a = rnd() * 0.5 + 0.08; sx.fillStyle = `rgba(230,231,234,${a * a})`;
+    sx.beginPath(); sx.arc(rnd() * cv.width, rnd() * cv.height, (rnd() < 0.92 ? 0.6 : 1.2) * DPR, 0, TAU); sx.fill();
+  }
+}
+const RINGS = () => ({ core: R * 0.11, day: R * 0.27, week: R * 0.42, moon: R * 0.63, season: R * 0.87, wDay: Math.max(7, R * 0.05),
+  wWeek: Math.max(6, R * 0.04), wSeason: Math.max(8, R * 0.06) });
+function arc(r, a0, a1, w, col) { ctx.beginPath(); ctx.arc(CX, CY, r, a0, a1); ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke(); }
+function circle(x, y, r, col) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = col; ctx.fill(); }
+function text(s, x, y, size, col, align, weight) {
+  ctx.font = `${weight || 500} ${size}px ${getComputedStyle(document.body).fontFamily}`; ctx.textAlign = align || 'center';
+  ctx.textBaseline = 'middle'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(8,9,10,.85)'; ctx.strokeText(s, x, y); ctx.fillStyle = col; ctx.fillText(s, x, y);
+}
+const pol = (r, a) => [CX + r * Math.cos(a), CY + r * Math.sin(a)];
+function moonDisc(x, y, r, k, waxing) {
+  circle(x, y, r, '#23262d');
+  ctx.save(); ctx.translate(x, y); if (waxing === SOUTH) ctx.scale(-1, 1);
+  ctx.beginPath(); ctx.arc(0, 0, r, TOP, Math.PI / 2, false);
+  const rx = Math.abs(1 - 2 * k) * r;
+  if (k < 0.5) ctx.ellipse(0, 0, Math.max(rx, 0.01), r, 0, Math.PI / 2, TOP, true);
+  else ctx.ellipse(0, 0, Math.max(rx, 0.01), r, 0, Math.PI / 2, Math.PI * 1.5, false);
+  ctx.fillStyle = '#ECE6E1'; ctx.fill(); ctx.restore();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(236,230,225,.25)'; ctx.stroke();
+}
+let HITS = [], flashes = {}, selected = null;
+function pulsar(x, y, col, period, phase, strong, id) {
+  const now = performance.now() / 1000, ph = RM ? 0.5 : ((now / period + phase) % 1), fl = RM ? 0.25 : Math.exp(-ph * 7);
+  const f = flashes[id] ? Math.max(0, 1 - (now - flashes[id]) / 2.2) : 0;
+  const glow = Math.min(1, fl * (strong ? 1 : 0.55) + f), ang = ph * TAU + phase * 7, bl = 7 + 12 * glow;
+  ctx.lineWidth = 1.2; ctx.strokeStyle = rgba(col, 0.25 + 0.6 * glow); ctx.beginPath();
+  ctx.moveTo(x - Math.cos(ang) * bl, y - Math.sin(ang) * bl); ctx.lineTo(x + Math.cos(ang) * bl, y + Math.sin(ang) * bl); ctx.stroke();
+  if (glow > 0.05) { const g = ctx.createRadialGradient(x, y, 0, x, y, 16 + 22 * glow); g.addColorStop(0, rgba(col, 0.45 * glow)); g.addColorStop(1, rgba(col, 0)); circle(x, y, 16 + 22 * glow, g); }
+  circle(x, y, (strong ? 3.6 : 2.8) + (selected === id ? 1.5 : 0), col);
+  if (selected === id) { ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.lineWidth = 1; ctx.strokeStyle = rgba(col, 0.8); ctx.stroke(); }
+}
+function beat(t) { if (RM) return 0; const p = t % 1.15; return Math.exp(-((p - 0.08) ** 2) / 0.0018) + 0.55 * Math.exp(-((p - 0.32) ** 2) / 0.0022); }
+
+function draw(S) {
+  const g = RINGS(); HITS = [];
+  ctx.clearRect(0, 0, W, H); ctx.drawImage(stars, 0, 0, W, H);
+  const nextRitual = EV.find(e => e.at > S.t && e.rituals.length);
+
+  /* seasons: the year from one winter solstice to the next */
+  if (S.pw && S.nw) {
+    const y0 = S.pw.at, span = S.nw.at - y0, A = t => TOP + TAU * (t - y0) / span;
+    arc(g.season, 0, TAU, g.wSeason, 'rgba(255,255,255,.04)');
+    const parts = SOLAR.filter(e => e.at >= y0 && e.at < S.nw.at);
+    parts.forEach((e, i) => {
+      const end = (parts[i + 1] || S.nw).at, col = EL[SKY.seasons[e.season].element], cur = S.t >= e.at && S.t < end;
+      arc(g.season, A(e.at) + 0.004, A(end) - 0.004, g.wSeason, rgba(col, cur ? (e.season === 'autumn' ? 0.42 : 0.55) : 0.2));
+      const ef = end - SKY.earth_days * 86400;
+      arc(g.season, A(ef), A(end) - 0.004, g.wSeason * 0.55, rgba(EL.Earth, cur && S.earth ? 0.9 : 0.35));
+      const [lx, ly] = pol(g.season - g.wSeason * 1.6, (A(e.at) + A(end)) / 2), si = SKY.seasons[e.season];
+      text(cap1(si.mode), lx, ly - (INSP ? 7 : 0), 12.5, rgba(col, cur ? 0.95 : 0.6), 'center', 600);
+      if (INSP) text(`${cap1(e.season)} · ${si.element}`, lx, ly + 8, 11, rgba(col, cur ? 0.7 : 0.45), 'center', 500);
+      HITS.push({ ring: 'season', a0: A(e.at), a1: A(end), r: g.season, w: g.wSeason * 1.4, tip: `<b>${esc(cap1(si.mode))} quarter</b> · ${fmtShort(e.at)} to ${fmtShort(end)}<br>${esc(si.work)}<br>Stability window (mode ${esc(SKY.earth.mode)}) from ${fmtShort(ef)}` + (INSP ? `<br><i>${esc(cap1(e.season))} · ${esc(si.element)}: ${esc(si.says)}; the last ${SKY.earth_days} days are ${esc(SKY.earth.says)}</i>` : '') });
+    });
+    for (const m of MOONS) if (m.at >= y0 && m.at < S.nw.at && (m.phase === 'full' || m.phase === 'new')) {
+      const [mx, my] = pol(g.season + g.wSeason * 0.95, A(m.at));
+      if (m.phase === 'full') circle(mx, my, 2.2, 'rgba(236,230,225,.75)'); else { ctx.beginPath(); ctx.arc(mx, my, 2, 0, TAU); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(236,230,225,.35)'; ctx.stroke(); }
+    }
+    for (const e of SOLAR) if (e.at >= y0 && e.at <= S.nw.at) {
+      const ev = EV.find(x => x.kind === 'season' && Math.abs(x.at - e.at) < 7200), id = ev ? ev.id : 's' + e.at;
+      const [px, py] = pol(g.season, A(e.at)), col = EL[SKY.seasons[e.season].element];
+      pulsar(px, py, e.season === 'winter' ? EL.Water : col, 5.2, (e.at % 97) / 97, nextRitual && ev && nextRitual.id === ev.id, id);
+      if (ev) HITS.push({ x: px, y: py, r: 13, ev, tip: evTip(ev) });
+    }
+    const [hx, hy] = pol(g.season, A(S.t));
+    ctx.beginPath(); ctx.moveTo(...pol(g.season - g.wSeason, A(S.t))); ctx.lineTo(...pol(g.season + g.wSeason * 1.6, A(S.t)));
+    ctx.lineWidth = 2; ctx.strokeStyle = SUN; ctx.stroke(); circle(hx, hy, 3, SUN);
+  }
+
+  /* moon: one lunation, new at the top, full at the bottom */
+  arc(g.moon, 0, TAU, 1, 'rgba(255,255,255,.09)');
+  arc(g.moon, TOP, TOP + TAU * S.lun, 2.2, 'rgba(236,230,225,.32)');
+  const Q = [['new', 0], ['first-quarter', 0.25], ['full', 0.5], ['last-quarter', 0.75]];
+  for (const [ph, f] of Q) {
+    const name = SKY.rituals[SKY.phases[ph].ritual].name;
+    const a = TOP + TAU * f, [px, py] = pol(g.moon, a);
+    const ev = EV.find(e => e.kind === 'moon' && e.phase === ph && e.at > (S.pn ? S.pn.at - 3600 : 0));
+    const id = ev ? ev.id : ph, col = EL[SKY.rituals[SKY.phases[ph].ritual].element];
+    pulsar(px, py, col, 3.1, f, nextRitual && ev && nextRitual.id === id, id);
+    const out = W < 560 ? 15 : 22, [lx, ly] = pol(g.moon + (f === 0 || f === 0.5 ? out + 4 : out), a);
+    const al = f === 0.25 ? 'left' : f === 0.75 ? 'right' : 'center';
+    const tx = f === 0.25 ? lx - 6 : f === 0.75 ? lx + 6 : lx, ty = f === 0 ? ly - 2 - (INSP ? 8 : 0) : f === 0.5 ? ly + 2 : ly;
+    text(name, tx, ty, 13, rgba(col, 0.92), al, 600);
+    if (INSP) text(SKY.phases[ph].label.toLowerCase() + (f === 0 || f === 0.5 ? ` · ${HOLL[SKY.phases[ph].holling]}` : ''), tx, ty + 15, 11, rgba(col, 0.55), al, 500);
+    if (ev) HITS.push({ x: px, y: py, r: 13, ev, tip: evTip(ev) });
+  }
+  const ma = TOP + TAU * S.lun, [mx, my] = pol(g.moon, ma), mr = Math.max(9, R * 0.045);
+  const mg = ctx.createRadialGradient(mx, my, 0, mx, my, mr * 3.4); mg.addColorStop(0, `rgba(236,230,225,${0.10 + 0.16 * S.k})`); mg.addColorStop(1, 'rgba(236,230,225,0)');
+  circle(mx, my, mr * 3.4, mg); moonDisc(mx, my, mr, S.k, S.waxing);
+  const cyc = S.nn && S.pn ? (S.nn.at - S.pn.at) / 86400 : 29.53;
+  HITS.push({ x: mx, y: my, r: mr + 6, tip: `<b>Cycle day ${(S.lun * cyc).toFixed(1)} of ${cyc.toFixed(1)}</b><br>the hand of the cycle: it reaches each checkpoint on its date` + (INSP ? `<br><i>The Moon itself, ${Math.round(S.k * 100)}% lit: the cycle is the lunar month</i>` : '') });
+
+  /* week: one element per weekday, Monday at the top */
+  for (let i = 0; i < 7; i++) {
+    const a0 = TOP + TAU * i / 7, a1 = TOP + TAU * (i + 1) / 7, w = SKY.weekdays[i], col = w.element ? EL[w.element] : MUTED, cur = i === S.wd;
+    arc(g.week, a0 + 0.02, a1 - 0.02, g.wWeek, rgba(col, cur ? 0.75 : 0.18));
+    const [lx, ly] = pol(g.week + g.wWeek * 2.1, (a0 + a1) / 2);
+    if (R > 150 || cur) text(w.day.slice(0, 3), lx, ly, 12, rgba(col, cur ? 0.95 : 0.55), 'center', cur ? 650 : 500);
+    HITS.push({ ring: 'week', a0, a1, r: g.week, w: g.wWeek * 2.4, tip: `<b>${esc(w.day)} · ${esc(w.focus || 'rest')}</b><br>${esc(w.emphasis)}` + (INSP && w.element ? `<br><i>${esc(w.element)}, one of the five phases</i>` : '') });
+  }
+  const wa = TOP + TAU * (S.wd + S.dayFrac) / 7;
+  ctx.beginPath(); ctx.moveTo(...pol(g.week - g.wWeek, wa)); ctx.lineTo(...pol(g.week + g.wWeek, wa)); ctx.lineWidth = 2; ctx.strokeStyle = SUN; ctx.stroke();
+
+  /* day: the meridian clock, midnight at the top */
+  for (const s of SKY.meridian) {
+    const a0 = TOP + TAU * (s.start / 24), a1 = a0 + TAU / 12, cur = S.slot && S.slot.slot === s.slot;
+    arc(g.day, a0 + 0.025, a1 - 0.025, g.wDay, rgba(EL[s.element], cur ? 0.85 : 0.2));
+    HITS.push({ ring: 'day', a0, a1, r: g.day, w: g.wDay * 1.6, tip: `<b>${esc(s.slot)} · ${esc(s.role)}</b>` + (s.start === 1 || s.start === 3 ? '<br>inside the night window (00:30 to 05:30)' : '') + (INSP ? `<br><i>${esc(s.organ)} · ${esc(s.element)}, in the Chinese organ clock</i>` : '') });
+  }
+  arc(g.day - g.wDay * 1.15, TOP + TAU * (0.5 / 24), TOP + TAU * (5.5 / 24), 2, 'rgba(111,168,220,.45)');
+  const da = TOP + TAU * S.dayFrac, [sx, sy] = pol(g.day, da);
+  const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, 14); sg.addColorStop(0, 'rgba(243,215,166,.6)'); sg.addColorStop(1, 'rgba(243,215,166,0)');
+  circle(sx, sy, 14, sg); circle(sx, sy, 3.4, SUN);
+  if (R > 150) { for (const [h, lb] of [[0, '0h'], [6, '6h'], [12, '12h'], [18, '18h']]) { const [x, y] = pol(g.day + g.wDay * 1.55, TOP + TAU * h / 24); text(lb, x, y, 11.5, FAINT, 'center', 500); } }
+
+  /* the Daemon at the centre, beating */
+  const b = beat(performance.now() / 1000), cr = g.core * (1 + 0.07 * b);
+  const cg = ctx.createRadialGradient(CX, CY, 0, CX, CY, cr * 3.2); cg.addColorStop(0, `rgba(243,215,166,${0.32 + 0.25 * b})`); cg.addColorStop(1, 'rgba(243,215,166,0)');
+  circle(CX, CY, cr * 3.2, cg); circle(CX, CY, cr, rgba(EL.Earth, 0.9)); circle(CX, CY, cr * 0.62, SUN);
+  text('Daemon', CX, CY + cr + 13, 12.5, rgba(SUN, 0.9), 'center', 600);
+  if (SKY.pulse && SKY.pulse.length && isLive) {   /* the real pulse: one tick per hourly pulse, now at the top */
+    const pr = g.core * 1.85, last = SKY.pulse[SKY.pulse.length - 1].ts || T0; let bad = 0;
+    for (const p of SKY.pulse) {
+      const ago = (last - (p.ts || last)) / 3600, a = TOP - TAU * ago / 48; if (ago > 47.5) continue;
+      const col = p.anomalies ? '#E5604A' : p.warnings ? '#E0A54A' : '#7CC58A'; bad += p.anomalies ? 1 : 0;
+      ctx.beginPath(); ctx.moveTo(...pol(pr - 3 - (p.anomalies ? 3 : 0), a)); ctx.lineTo(...pol(pr + 3 + (p.anomalies ? 3 : 0), a));
+      ctx.lineWidth = 2; ctx.strokeStyle = rgba(col, p.anomalies ? 0.95 : 0.55); ctx.stroke();
+    }
+    HITS.push({ ring: 'pulse', a0: TOP - TAU, a1: TOP, r: pr, w: 14, tip: `<b>Pulse</b> · the last ${SKY.pulse.length} hourly checks<br>${bad ? bad + ' with an anomaly' : 'no anomaly'}; the Operator is woken only on a new one` });
+  }
+  HITS.push({ x: CX, y: CY, r: cr + 8, tip: '<b>Daemon</b> · your main agent, at the centre<br>It leads every ritual and reads the work of the other agents.' + (INSP ? '<br><i>Earth, the centre of the five phases</i>' : '') });
+
+  for (const [r, lb] of [[g.day, 'Day'], [g.week, 'Week'], [g.moon, 'Cycle']]) {
+    const a = -2.42, [x, y] = pol(r, a); if (R > 170) text(lb, x - 6, y - 10, 11.5, MUTED, 'right', 500);
+  }
+}
+function evTip(e) {
+  const r = e.rituals.map(id => SKY.rituals[id]);
+  return `<b>${esc(e.title)}</b><br>${fmtDate(e.at)} · ${fmtTime(e.at)}` + (r.length ? '<br>' + r.map(x => esc(x.does)).join('<br>') : `<br>mode ${esc(SKY.earth.mode)}: ${esc(SKY.earth.work)}`) + (INSP ? `<br><i>${esc(cap1(e.sky))}</i>` : '');
+}
+
+/* ---------- panel */
+function moonIcon(k, waxing, size) {
+  const r = size / 2 - 1, c = size / 2, flip = waxing === SOUTH, rx = Math.abs(1 - 2 * k) * r;
+  const sweep = k < 0.5 ? 0 : 1, side = flip ? -1 : 1;
+  const lit = k <= 0.001 ? '' : k >= 0.999 ? `<circle cx="${c}" cy="${c}" r="${r}" fill="#ECE6E1"/>` :
+    `<path d="M${c} ${c - r} A${r} ${r} 0 0 ${flip ? 0 : 1} ${c} ${c + r} A${rx.toFixed(2)} ${r} 0 0 ${(sweep ^ (flip ? 1 : 0)) ? 1 : 0} ${c} ${c - r}Z" fill="#ECE6E1"/>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r}" fill="#23262d" stroke="rgba(236,230,225,.3)"/>${lit}</svg>`;
+}
+function icon(e) {
+  if (e.kind === 'moon') return moonIcon({ new: 0, 'first-quarter': 0.5, full: 1, 'last-quarter': 0.5 }[e.phase], e.phase !== 'last-quarter', 20);
+  const col = e.kind === 'earth' ? EL.Earth : EL[SKY.seasons[e.season].element];
+  return `<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="${e.kind === 'earth' ? 6 : 7}" fill="${e.kind === 'earth' ? 'none' : col}" fill-opacity=".85" stroke="${col}" stroke-width="2"/></svg>`;
+}
+function row(k, v, sub, col) { return `<div class="row"><div class="k">${k}</div><div class="v">${col ? `<span class="dot" style="background:${col}"></span>` : ''}${v}${sub ? `<small>${sub}</small>` : ''}</div></div>`; }
+let lastPanel = 0, lastKey = '';
+function panel(S, force) {
+  const now = performance.now(); if (!force && now - lastPanel < 250) return; lastPanel = now;
+  const sp = S.ps && S.ns ? (S.t - S.ps.at) / (S.ns.at - S.ps.at) : 0, cur = SKY.now.mode && SKY.now.mode.current, live = !playing && isLive;
+  const cyc = S.nn && S.pn ? (S.nn.at - S.pn.at) / 86400 : 29.53, nr = EV.find(e => e.kind === 'moon' && e.at > S.t);
+  const nxQ = S.ns ? SKY.seasons[S.ns.season].mode : '', modeV = live && cur ? `${esc(cur)} now · suggested ${esc(S.mode)}` : `suggested ${esc(S.mode)}`;
+  const C = h => INSP ? `<br><i>${h}</i>` : '';
+  $('nowRows').innerHTML =
+    row('Now', `${esc(S.slot.slot)} · ${esc(S.slot.role)}`, C(`${esc(S.slot.organ)} · ${esc(S.slot.element)}`).slice(4), EL[S.slot.element]) +
+    row('Day', `${esc(S.weekday.day)} · ${esc(S.weekday.focus || 'rest')}`, esc(S.weekday.emphasis) + (S.weekday.element ? C(esc(S.weekday.element)) : ''), S.weekday.element ? EL[S.weekday.element] : MUTED) +
+    row('Cycle', `day ${(S.lun * cyc).toFixed(1)} of ${cyc.toFixed(1)}`, (nr ? `next: ${esc(nr.title)} · ${fmtShort(nr.at)}` : '') + C(`${moonIcon(S.k, S.waxing, 13)} the lunar month, ${Math.round(S.k * 100)}% lit`), null) +
+    row('Quarter', `${esc(cap1(S.info.mode))} · ${Math.round(sp * 100)}%`, (S.earth ? `stability window: mode ${esc(SKY.earth.mode)} until ${S.ns ? fmtShort(S.ns.at) : ''}` : esc(S.info.work)) + (S.ns && !S.earth ? `<br>stability window from ${fmtShort(S.ns.at - SKY.earth_days * 86400)}, then ${esc(nxQ)}` : '') + C(`${esc(cap1(S.season))} · ${esc(S.info.element)}${S.earth ? ' · Earth interlude' : ''}`), EL[S.info.element]) +
+    row('Mode', modeV, S.earth ? esc(SKY.earth.work) : esc(S.info.work), EL[S.earth ? 'Earth' : S.info.element]);
+  const nxt = EV.filter(e => e.at > S.t && (e.rituals.length || e.kind === 'earth')).slice(0, 6), key = nxt.map(e => e.id).join() + selected + INSP;
+  if (key !== lastKey) {
+    lastKey = key;
+    $('next').innerHTML = nxt.map(e => `<li><button data-id="${esc(e.id)}" class="${selected === e.id ? 'on' : ''}">${icon(e)}<span><span class="t">${esc(e.title)}</span><span class="s">${fmtShort(e.at)} ${fmtTime(e.at)}${INSP ? ' · ' + esc(e.sky) : ''}</span></span><span class="c" data-c="${e.at}"></span></button></li>`).join('');
+  }
+  for (const c of document.querySelectorAll('[data-c]')) c.textContent = until(+c.dataset.c - S.t);
+}
+function lastRun(ids) {
+  const recs = (SKY.records || []).filter(x => ids.includes(x.ritual));
+  if (!ids.length) return '';
+  if (!recs.length) return '<p class="who">Not run yet on this Mac.</p>';
+  const x = recs[recs.length - 1];
+  return `<p class="who">Last run ${esc(x.at || '')}${x.summary ? ': ' + esc(x.summary) : ''}</p>`;
+}
+function showDetail(id) {
+  const e = EV.find(x => x.id === id); if (!e) return; selected = id; lastKey = '';
+  const r = e.rituals.map(x => [x, SKY.rituals[x]]);
+  $('detail').hidden = false;
+  $('detail').innerHTML = `<h3>${esc(e.title)}</h3>
+    <div class="who">${fmtDate(e.at)} at ${fmtTime(e.at)}${r.length ? ' · ' + esc(r[0][1].cadence) : ''}</div>` +
+    (r.length ? r.map(([k, x]) => `<p>${esc(x.does)}</p><div class="who">Led by the ${esc(x.agent)}, reads the work of the ${esc(x.with.join(' and the '))} · skill ${esc(x.skill)}</div>` +
+      insp(`<b>Inspiration</b> · ${esc(x.sky)}, ${esc(x.element)}, Holling ${HOLL[x.holling] || esc(x.holling)}<br>${esc(x.inspiration)}`)).join('') :
+      `<p>The ${SKY.earth_days} days before each quarter turns: mode ${esc(SKY.earth.mode)}, ${esc(SKY.earth.work)}.</p>` +
+      insp(`<b>Inspiration</b> · ${esc(cap1(SKY.earth.says))}: in the Chinese five-phase calendar, Earth closes every season.`)) +
+    lastRun(r.map(([k]) => k)) +
+    `<p class="rule">Rituals propose, they never act: a note, cards to approve, one question. Nothing is archived or changed without your yes.</p>`;
+}
+function setInsp(on) {
+  INSP = on; $('bInsp').setAttribute('aria-pressed', String(on)); lastKey = '';
+  try { localStorage.setItem('alta-rhythm-insp', on ? 'on' : 'off'); } catch (e) {}
+  if (selected) showDetail(selected);
+}
+
+/* ---------- time */
+const T0 = SKY.now.unix, loadT = performance.now() / 1000;
+let simT = T0, isLive = true, playing = false, lastFrame = performance.now() / 1000, prevSim = simT;
+const scrub = $('scrub'), lo = EV.length ? EV[0].at : T0 - 200 * 86400, hi = EV.length ? EV[EV.length - 1].at : T0 + 400 * 86400;
+scrub.min = Math.floor(Math.max(lo, T0 - 190 * 86400)); scrub.max = Math.floor(Math.min(hi, T0 + 395 * 86400)); scrub.value = T0;
+const SPEED = 365.2422 * 86400 / 24;
+function caption(s) { const c = $('cap'); c.textContent = s; c.style.opacity = 1; clearTimeout(caption.t); caption.t = setTimeout(() => c.style.opacity = 0, 1800); }
+function frame() {
+  const now = performance.now() / 1000, dt = Math.min(0.1, now - lastFrame); lastFrame = now;
+  if (playing) {
+    simT += dt * SPEED;
+    if (simT >= +scrub.max) { simT = +scrub.max; playing = false; $('bPlay').textContent = 'Play a year'; }
+    for (const e of EV) if (e.at > prevSim && e.at <= simT && (e.rituals.length || e.kind === 'season')) { flashes[e.id] = now; caption(e.title + (INSP ? ` · ${e.sky}` : '')); }
+    scrub.value = simT;
+  } else if (isLive) simT = T0 + (now - loadT);
+  prevSim = simT;
+  const S = state(simT);
+  draw(S); panel(S);
+  $('clk').textContent = `${fmtDate(simT)} · ${fmtTime(simT)}`;
+  $('live').className = 'live' + (isLive && !playing ? '' : ' off'); $('liveT').textContent = playing ? 'Time-lapse' : isLive ? 'Live' : 'Travelling in time';
+  $('when').textContent = fmtShort(simT);
+  if (!document.hidden) requestAnimationFrame(frame); else setTimeout(() => requestAnimationFrame(frame), 500);
+}
+$('tzl').textContent = `${SKY.now.tz} · ${SKY.now.hemisphere}ern hemisphere`;
+$('foot').textContent = `Computed ${SKY.now.at} on this machine · dates from the lunar phases, equinoxes and solstices, to the minute (Meeus) · schema ${SKY.schema}`;
+if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname) || location.protocol === 'file:') $('links').hidden = false;
+if (location.protocol === 'file:') $('back').hidden = true;
+galaxyLink($('toGalaxy'));
+$('bInsp').onclick = () => setInsp(!INSP); setInsp(INSP);
+$('bPlay').onclick = () => {
+  if (playing) { playing = false; $('bPlay').textContent = 'Play a year'; return; }
+  if (simT >= +scrub.max - 86400) simT = T0;
+  isLive = false; playing = true; prevSim = simT; $('bPlay').textContent = 'Pause';
+};
+$('bNow').onclick = () => { playing = false; isLive = true; $('bPlay').textContent = 'Play a year'; scrub.value = T0; };
+scrub.oninput = () => { playing = false; isLive = false; simT = +scrub.value; prevSim = simT; $('bPlay').textContent = 'Play a year'; };
+$('next').onclick = ev => { const b = ev.target.closest('button[data-id]'); if (b) showDetail(b.dataset.id); };
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.key !== ' ') return;
+  if (e.key === ' ') { e.preventDefault(); $('bPlay').click(); }
+  else if (e.key === 'n' || e.key === 'N') $('bNow').click();
+  else if (e.key === 'i' || e.key === 'I') setInsp(!INSP);
+  else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { isLive = false; playing = false; simT += (e.key === 'ArrowRight' ? 1 : -1) * 86400; scrub.value = simT; }
+});
+function hit(x, y) {
+  for (const h of HITS) if (h.x !== undefined && Math.hypot(x - h.x, y - h.y) <= h.r) return h;
+  const d = Math.hypot(x - CX, y - CY); let a = Math.atan2(y - CY, x - CX);
+  for (const h of HITS) if (h.ring && Math.abs(d - h.r) <= h.w / 2) {
+    let aa = a; while (aa < h.a0) aa += TAU; while (aa > h.a0 + TAU) aa -= TAU;
+    if (aa <= h.a1) return h;
+  }
+  return null;
+}
+cv.addEventListener('mousemove', e => {
+  const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, h = hit(x, y), tip = $('tip');
+  cv.style.cursor = h && h.ev ? 'pointer' : 'default';
+  if (!h) { tip.style.opacity = 0; return; }
+  tip.innerHTML = h.tip; tip.style.opacity = 1;
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  tip.style.left = Math.min(W - tw - 8, Math.max(8, x + 14)) + 'px'; tip.style.top = Math.min(H - th - 70, Math.max(8, y + 14)) + 'px';
+});
+cv.addEventListener('mouseleave', () => { $('tip').style.opacity = 0; });
+cv.addEventListener('click', e => { const b = cv.getBoundingClientRect(), h = hit(e.clientX - b.left, e.clientY - b.top); if (h && h.ev) showDetail(h.ev.id); });
+const ro = new ResizeObserver(() => resize()); ro.observe(stage);
+resize();
+const firstNext = EV.find(e => e.at > T0 && e.rituals.length); if (firstNext) showDetail(firstNext.id);
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

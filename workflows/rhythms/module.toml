@@ -1,0 +1,46 @@
+# module.toml : workflow rhythms of alta-system/workflows (the system's maintenance checkpoints: cycle, quarter, year).
+# A workflow (R-058): Alta glue on top of the Engine's clock. The Engine computes the dates (lib/alta_rhythm.py and
+# ~/.local/bin/alta-rhythm, linked at S4) and ships the automation "Daemon · rhythm" (templates/automations/rhythms/,
+# created disabled by alta-bootstrap M3). This workflow ships what that automation runs: one skill per checkpoint and
+# the compass skill `rhythms`. Until the skills are installed the automation stays quiet (alta-rhythm due lists them
+# as missing and the trigger never fires).
+# Owner parts: overlays/rhythms/<skill>.md of the owner's core repo ($ALTA_OS_REPO), read first by each skill. They can
+# change the language, the limits, the sources and the autonomy level of a checkpoint; the ground rules always hold.
+
+schema = 1
+id = "rhythms"                           # = folder rhythms/ of alta-system/workflows = MANIFEST module id
+kind = "workflow"
+version = "0.1.0"                        # ships with the alta-system/workflows tag
+engine = ">=0.4.1, <0.6"                 # alta-rhythm and the Daemon · rhythm template: first Engine release after v0.4.0
+description = "Maintenance checkpoints on a fixed calendar: Planning, Check-in, Scorecard and Cleanup every ~29.5 days, a quarterly review and a yearly charter review. Each one reads the system, writes a note and proposes cards; it never acts alone."
+
+[workflows]                              # none: a leaf workflow
+
+[packages]                               # none
+
+[automations]                            # shipped by the Engine (alta-bootstrap M3, created disabled; the owner or main enables it)
+ritual = "Daemon · rhythm: hourly 08:15-21:15 local, alta-rhythm due --json (no model, no network); an agent turn only when a checkpoint is due, has not run and its skill is installed"
+
+[install]
+script = "scripts/install.sh"            # idempotent: copies the skills into the OpenClaw workshop skills dir (archive, never delete)
+check = "scripts/check.sh"               # read-only, offline
+check_args = ["--no-selftest"]           # bootstrap: the structural check; tests/run.sh runs the selftest
+selftest = "tests/selftest.sh"           # temp HOME, temp skills dir, no network
+skills = ["rhythms", "rhythm-planning", "rhythm-checkin", "rhythm-scorecard", "rhythm-cleanup", "rhythm-quarterly", "rhythm-charter"]
+
+[requires]
+bins = [
+  { name = "python3", how = "macOS (Xcode command line tools), 3.9+; alta-rhythm is stdlib only" },
+]
+engine = ["alta-rhythm"]
+optional = [
+  { name = "openclaw", how = "OpenClaw CLI: the workshop skills dir and the Workboard the checkpoints write their cards to" },
+  { name = "operator-act", how = "core agent Operator: Check-in reads `operator-act status`" },
+  { name = "reviewer-act", how = "core agent Reviewer: Scorecard reads the Reviewer's reports" },
+  { name = "decision-cache.py", how = "Engine: the Quarterly review lists the decisions due (`decision-cache.py due --within 100`)" },
+  { name = "alta-improve", how = "Engine improve loop: Check-in reads its ledger" },
+]
+paths = [
+  { name = "~/.local/share/rhythms/", how = "notes (<date>-<checkpoint>.md) and records.jsonl, written by the skills and alta-rhythm record" },
+]
+accounts = []

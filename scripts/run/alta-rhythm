@@ -1,0 +1,527 @@
+#!/usr/bin/env python3
+"""alta-rhythm: the system's nested rhythms and their rituals (lifecycle v2 section 7, module rhythms). No LLM, no network.
+
+  now   [--json]                       where the system stands: job slot, weekly focus, cycle day, quarter mode, year,
+                                       suggested mode; then the correspondences (organ clock, element, Moon, season)
+  line                                 the same in one line (morning brief, status)
+  next  [--days N] [--json]            coming rhythm events and their rituals (default 60 days)
+  due   [--json] [--catchup-hours H] [--skills-dir DIR]
+                                       rituals due now: today's local date, plus the last H hours (default 36) so a
+                                       sleeping Mac keeps its ritual. Per ritual: its skill, whether it already ran for
+                                       that event (records) and whether its skill is installed in DIR (default
+                                       $ALTA_WORKSHOP_SKILLS, else the main agent's workshop skills). Read by the trigger
+                                       of "Daemon · rhythm". Exit 0 (an empty list is data, not an error).
+  rituals [--json]                     the six rituals: name, skill, cadence, what each one does, then its sky event
+  ics   [--days N] [--out FILE]        iCalendar of the rituals (default 400 days; stdout without --out)
+  view  [--out FILE] [--open] [--no-local]
+                                       render the Rhythms page, the live clock (views/rhythms/rhythms.html, data
+                                       inlined, offline); default ~/.local/share/galaxy/site/rhythms.html, next to the
+                                       galaxy page; --no-local leaves out the machine's mode, pulse and ritual records
+  universe [--out FILE] [--open] [--no-local]
+                                       render "How it works" (views/rhythms/universe.html): every rhythm, tech first,
+                                       then where it comes from; default ~/.local/share/galaxy/site/universe.html
+  pages [--dir DIR] [--no-local]       both pages into DIR (default ~/.local/share/galaxy/site); alta-map build runs it
+  record <ritual> <event-id> [--note PATH] [--summary TEXT]
+                                       a ritual's run, appended to ~/.local/share/rhythms/records.jsonl (the skill calls
+                                       it at the end; the view and the next ritual read it)
+  records [--json] [--limit N]         the last ritual runs
+  measure [--since T] [--until T] [--days N] [--json]
+                                       the Scorecard's numbers from the pulse log (default the last 30 days):
+                                       pulses, gaps over 2 h, failed pulses, RAM-low samples, heavy-job overlaps,
+                                       Gateway down, lowest free memory and disk, build modules, anomalies by kind
+  context <ritual> [--event ID] [--json]
+                                       what a ritual run needs, first call of every rhythm skill: its event, the
+                                       period it reads (since, until), the note to write, the owner's core repo, slug,
+                                       wait label and boards, the owner overlays, the Architect's inbox and rules
+                                       registry, the sources that exist on this machine, the last run of each ritual
+  selftest                             offline checks against an independent ephemeris (seconds), exit 1 on failure
+
+Options: --tz NAME (IANA zone; default key rhythm.timezone of lifecycle.json, else the machine's zone),
+--hemisphere north|south (default rhythm.hemisphere, else pulse.hemisphere, else north), --at T (read the clock at
+another instant: unix seconds or ISO 8601 with offset; every command).
+State: $ALTA_RHYTHM_DIR or ~/.local/share/rhythms. Config: ~/.config/alta/lifecycle.json key "rhythm" (optional).
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(ROOT, "lib"))
+import alta_rhythm as R  # noqa: E402
+
+STATE = os.environ.get("ALTA_RHYTHM_DIR") or os.path.join(os.path.expanduser("~"), ".local/share/rhythms")
+SKILLS_DIR = os.environ.get("ALTA_WORKSHOP_SKILLS") or os.path.join(os.path.expanduser("~"),
+                                                                     ".openclaw/agents/main/agent/workshop-skills")
+SITE = os.path.join(os.path.expanduser("~"), ".local/share/galaxy/site")   # next to the galaxy page (alta-map build)
+PAGES = {"view": (os.path.join(ROOT, "views", "rhythms", "rhythms.html"), "rhythms.html"),
+         "universe": (os.path.join(ROOT, "views", "rhythms", "universe.html"), "universe.html")}
+PULSE_LOG = os.path.join(os.environ.get("ALTA_LIFECYCLE_DIR") or os.path.join(os.path.expanduser("~"), ".local/share/lifecycle"), "pulse.jsonl")
+
+
+def opt(a, name, default=None):
+    if name in a:
+        i = a.index(name)
+        if i + 1 < len(a):
+            v = a[i + 1]
+            del a[i:i + 2]
+            return v
+        del a[i]
+    return default
+
+
+def flag(a, name):
+    if name in a:
+        a.remove(name)
+        return True
+    return False
+
+
+def mode_info():
+    try:
+        import alta_mode
+        return alta_mode.get()
+    except Exception:
+        return None
+
+
+def modes():
+    """The system modes (lib/alta_mode.py): what each one lets start, for the pages."""
+    try:
+        import alta_mode
+        return {k: {"element": v.get("element"), "says": v.get("says")} for k, v in alta_mode.MODES.items()}
+    except Exception:
+        return {}
+
+
+def records(limit=50):
+    p = os.path.join(STATE, "records.jsonl")
+    out = []
+    try:
+        with open(p, encoding="utf-8") as f:
+            for ln in f:
+                try:
+                    out.append(json.loads(ln))
+                except ValueError:
+                    continue
+    except OSError:
+        return []
+    return out[-limit:]
+
+
+def pulse_tail(n=48):
+    try:
+        with open(PULSE_LOG, encoding="utf-8") as f:
+            lines = f.readlines()[-n:]
+    except OSError:
+        return []
+    out = []
+    for ln in lines:
+        try:
+            d = json.loads(ln)
+        except ValueError:
+            continue
+        out.append({"ts": d.get("ts_s"), "anomalies": len(d.get("anomalies") or []), "warnings": len(d.get("warnings") or [])})
+    return out
+
+
+def fmt_days(d):
+    if d < 1:
+        h = d * 24
+        return f"in {h:.0f} h" if h >= 1 else f"in {h * 60:.0f} min"
+    return f"in {d:.1f} d"
+
+
+def main(argv):
+    a = list(argv)
+    js = flag(a, "--json")
+    cfg = R.load_config()
+    tzname = opt(a, "--tz") or cfg.get("timezone")
+    hemi = opt(a, "--hemisphere")
+    if hemi in ("north", "south"):
+        cfg["hemisphere"] = hemi
+    tz = R.tzinfo_for(tzname)
+    at = opt(a, "--at")   # any command: read the clock at another instant (unix seconds or ISO 8601; tests, replays)
+    cmd = a.pop(0) if a else "now"
+    t = time.time()
+    if at:
+        t = float(at) if at.replace(".", "", 1).isdigit() else R.datetime.fromisoformat(at).timestamp()
+
+    if cmd == "now":
+        n = R.now(t, tz, cfg, mode_info())
+        if js:
+            print(json.dumps(n, ensure_ascii=False))
+            return 0
+        h, d, c, q, m, se = n["hour"], n["day"], n["cycle"], n["quarter"], n["moon"], n["season"]
+        rows = [
+            ("hour", f"{h['slot']} {h['job']}", f"{h['organ']}, {h['element']}"),
+            ("day", f"{d['weekday']}: {d['focus'] or 'rest'} ({d['emphasis']})", d["element"] or ""),
+            ("cycle", f"day {c['day']:.1f} of {c['length']:.1f}; next {c['next']['name']} {c['next']['at']} "
+                      f"({fmt_days(c['next']['in_days'])})",
+             f"{m['label']}, {round(m['illumination'] * 100)}% lit, lunation {m['lunation']}"),
+            ("quarter", f"{q['mode']} {round(q['progress'] * 100)}%: {q['work']}; "
+                        + ("stability window now" if q["stability"]["active"] else f"stability window from {q['stability']['from']}")
+                        + f"; then {q['next']['mode']} on {q['next']['at']}", f"{se['name']}, {se['element']}"),
+            ("year", f"{round(n['year']['progress'] * 100)}%; charter review {n['year']['charter_review']['at']}",
+             "winter solstice"),
+        ]
+        md = n["mode"]
+        cur = f"{md['current']}, " if md.get("current") else ""
+        rows.append(("mode", f"{cur}suggested {md['suggested']}: {md['why']}", ""))
+        print(f"RHYTHM {n['at']} ({n['tz']}, {n['hemisphere']})")
+        for k, v, corr in rows:
+            print(f"  {k:<8}{v}" + (f"   · {corr}" if corr else ""))
+        for e in n["next"][:4]:
+            sk = ", ".join(r["skill"] for r in e["rituals"]) or f"no ritual, mode {R.EARTH['mode']}"
+            print(f"  next    {e['at']}  {e['title']} ({sk})   · {e['sky']}")
+        return 0
+
+    if cmd == "line":
+        print(R.line(R.now(t, tz, cfg, mode_info())))
+        return 0
+
+    if cmd == "next":
+        days = float(opt(a, "--days", "60"))
+        ev = R.events(t, t + days * 86400, cfg["hemisphere"], cfg["earth_days"])
+        rows = [{"id": e["id"], "kind": e["kind"], "title": e["title"], "sky": e["sky"], "label": e["label"],
+                 "at": R.iso(e["at"], tz), "in_days": round((e["at"] - t) / 86400, 2), "rituals": e["rituals"]}
+                for e in ev]
+        if js:
+            print(json.dumps(rows, ensure_ascii=False))
+            return 0
+        for r in rows:
+            print(f"{r['at']}  {r['title']:<34} {fmt_days(r['in_days']):<11} · {r['sky']}")
+        return 0
+
+    if cmd == "due":
+        hours = float(opt(a, "--catchup-hours", str(cfg["catchup_hours"])))
+        sdir = os.path.expanduser(opt(a, "--skills-dir") or SKILLS_DIR)
+        ev = R.due(t, tz, cfg["hemisphere"], cfg["earth_days"], hours)
+        n = R.now(t, tz, cfg, mode_info())
+        ran = {(r.get("event"), r.get("ritual")) for r in records(500)}
+        rows = []
+        for e in ev:
+            rits = []
+            for rid in e["rituals"]:
+                sk = R.RITUALS[rid]["skill"]
+                rits.append({"id": rid, "name": R.RITUALS[rid]["name"], "skill": sk,
+                             "done": (e["id"], rid) in ran,
+                             "installed": os.path.isfile(os.path.join(sdir, sk, "SKILL.md"))})
+            rows.append({"id": e["id"], "label": e["label"], "at": R.iso(e["at"], tz), "rituals": rits,
+                         "pending": [r["skill"] for r in rits if not r["done"] and r["installed"]],
+                         "missing": [r["skill"] for r in rits if not r["done"] and not r["installed"]]})
+        out = {"date": R.local(t, tz).strftime("%Y-%m-%d"), "now": n["at"], "line": R.line(n),
+               "skills_dir": sdir, "due": rows}
+        if js:
+            print(json.dumps(out, ensure_ascii=False))
+        elif not rows:
+            print(f"QUIET {out['date']}: no ritual due ({out['line']})")
+        else:
+            for e in rows:
+                for r in e["rituals"]:
+                    st = "DONE" if r["done"] else ("DUE" if r["installed"] else "NO-SKILL")
+                    print(f"{st} {e['id']} {e['at']} {r['name']}: {r['skill']}"
+                          + ("" if r["installed"] or r["done"] else f" (not in {sdir}; workflow rhythms)"))
+        return 0
+
+    if cmd == "rituals":
+        rows = [{"id": rid, **R.RITUALS[rid]} for rid in R.RITUAL_ORDER]
+        if js:
+            print(json.dumps(rows, ensure_ascii=False))
+            return 0
+        for r in rows:
+            w = f", reads the {' and the '.join(r['with'])}" if r["with"] else ""
+            print(f"{r['name']:<18} {r['skill']:<18} {r['cadence']}: led by the {r['agent']}{w}")
+            print(f"{'':<18} {r['does']}")
+            print(f"{'':<18} · {r['sky']}, {r['element']}, Holling {r['holling']}")
+        return 0
+
+    if cmd == "ics":
+        days = float(opt(a, "--days", "400"))
+        out = opt(a, "--out")
+        text = R.ics(t - 30 * 86400, t + days * 86400, tz, cfg["hemisphere"], cfg["earth_days"])
+        if out:
+            os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+            tmp = out + ".tmp"
+            with open(tmp, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            os.replace(tmp, out)
+            print(f"OK ics {out} ({text.count('BEGIN:VEVENT')} events)")
+        else:
+            sys.stdout.write(text)
+        return 0
+
+    if cmd in ("view", "universe", "pages"):
+        no_local = flag(a, "--no-local")   # a preview made off the Mac: no mode, pulse or ritual records
+        open_it = flag(a, "--open")
+        out_dir = os.path.expanduser(opt(a, "--dir") or SITE)
+        out = opt(a, "--out")
+        names = ["view", "universe"] if cmd == "pages" else [cmd]
+        data = R.sky(t, tz, cfg, mode=None if no_local else mode_info(), pulse=[] if no_local else pulse_tail(),
+                     records=[] if no_local else records(30))
+        data["modes"] = modes()
+        payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+        rc = 0
+        for name in names:
+            tpl_path, default_name = PAGES[name]
+            dst = out if (out and cmd != "pages") else os.path.join(out_dir, default_name)
+            tpl = open(tpl_path, encoding="utf-8").read()
+            marker = "const SKY = __DATA__;"
+            if marker not in tpl or tpl.count("<script>") != 1:
+                print(f"FAIL template {tpl_path}: needs one inline <script> with the data marker")
+                rc = 1
+                continue
+            os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
+            tmp = dst + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(tpl.replace(marker, "const SKY = " + payload + ";"))
+            os.replace(tmp, dst)
+            nx = data["now"]["next"][0]["label"] if data["now"]["next"] else "-"
+            print(f"OK {name} {dst} ({len(data['events'])} events, next: {nx})")
+            if open_it and sys.platform == "darwin":
+                subprocess.run(["open", dst], check=False)
+        return rc
+
+    if cmd == "record":
+        note, summary = opt(a, "--note"), opt(a, "--summary")
+        by_skill = {x["skill"]: k for k, x in R.RITUALS.items()}
+        rid = by_skill.get(a[0], a[0]) if a else None
+        if len(a) < 2 or rid not in R.RITUALS or not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,60}", a[1]):
+            print(f"usage: alta-rhythm record <{'|'.join(R.RITUALS)}> <event-id> [--note PATH] [--summary TEXT]"
+                  "  (event id from `alta-rhythm due --json`, or manual-YYYY-MM-DD for a ritual run on request)")
+            return 2
+        rec = {"at": R.iso(t, tz), "unix": int(t), "ritual": rid, "event": a[1], "note": note,
+               "summary": (summary or "")[:400]}
+        os.makedirs(STATE, exist_ok=True)
+        with open(os.path.join(STATE, "records.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        print(f"OK record {rid} {a[1]}")
+        return 0
+
+    if cmd == "records":
+        limit = int(opt(a, "--limit", "10"))
+        rs = records(limit)
+        if js:
+            print(json.dumps(rs, ensure_ascii=False))
+        else:
+            for r in rs:
+                print(f"{r.get('at')}  {r.get('ritual'):<15} {r.get('event'):<34} {r.get('summary') or ''}")
+            if not rs:
+                print("no ritual has run yet")
+        return 0
+
+    if cmd == "context":
+        ev_id = opt(a, "--event")
+        by_skill = {x["skill"]: k for k, x in R.RITUALS.items()}
+        rid = by_skill.get(a[0], a[0]) if a else None
+        if rid not in R.RITUALS or (ev_id and not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,60}", ev_id)):
+            print(f"usage: alta-rhythm context <{'|'.join(R.RITUALS)}> [--event ID] [--json]")
+            return 2
+        c = context(rid, t, tz, cfg, ev_id)
+        if js:
+            print(json.dumps(c, ensure_ascii=False))
+            return 0
+        ev = c["event"]
+        print(f"CONTEXT {c['name']} ({c['skill']}) {c['date']}: "
+              + (f"event {ev['id']} {ev['at']} ({ev['sky']})" if ev else f"no event, run on request ({c['event_id']})"))
+        print(f"  period   {c['since']} .. {c['until']}")
+        print(f"  note     {c['note']}")
+        print(f"  owner    {c['owner'] or '-'} (card label {c['wait_label'] or '-'}, boards {c['boards'] or '-'})")
+        print(f"  core     {c['os_repo'] or '-'}")
+        for o in c["overlays"]:
+            print(f"  overlay  {o['path']} ({'read it first' if o['exists'] else 'none'})")
+        for k, v in c["sources"].items():
+            print(f"  source   {k:<17}{v['path']}{'' if v['exists'] else '  (missing)'}")
+        for k, v in c["last"].items():
+            print(f"  last     {k:<17}{v['at']} {v['event']}: {v.get('summary') or ''}")
+        for w in c["warnings"]:
+            print(f"  WARN     {w}")
+        return 0
+
+    if cmd == "measure":
+        def when(v, default):
+            if not v:
+                return default
+            return float(v) if v.replace(".", "", 1).isdigit() else R.datetime.fromisoformat(v).timestamp()
+        until = when(opt(a, "--until"), t)
+        since = when(opt(a, "--since"), until - float(opt(a, "--days", "30")) * 86400)
+        m = measure(since, until)
+        if js:
+            print(json.dumps(m, ensure_ascii=False))
+            return 0
+        print(f"MEASURE {R.iso(since, tz)} .. {R.iso(until, tz)}: {m['samples']} pulses ({PULSE_LOG})")
+        for k in ("gaps_over_2h", "failed", "ram_low", "heavy_overlap", "gateway_down", "mem_free_min", "disk_free_min",
+                  "build_modules_max", "build_modules_last"):
+            print(f"  {k:<20}{m[k] if m[k] is not None else '-'}")
+        for k, v in m["anomalies"].items():
+            print(f"  anomaly {k:<12}{v}")
+        return 0
+
+    if cmd == "selftest":
+        return selftest()
+
+    print(__doc__)
+    return 2
+
+
+def measure(since, until, path=None):
+    """Numbers for the Scorecard from the pulse log (H1 resources, H2 build count, H4 runtime errors). Read-only.
+    gaps_over_2h: hourly pulses missing (the Mac asleep or frozen: the note says which, from the night window)."""
+    rows = []
+    try:
+        with open(path or PULSE_LOG, encoding="utf-8") as f:
+            for ln in f:
+                try:
+                    d = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and since <= (d.get("ts_s") or 0) <= until:
+                    rows.append(d)
+    except OSError:
+        pass
+    rows.sort(key=lambda d: d["ts_s"])
+    v = [d.get("vitals") or {} for d in rows]
+    num = lambda xs: [x for x in xs if isinstance(x, (int, float)) and not isinstance(x, bool)]   # noqa: E731
+    mem, disk, build = num(x.get("mem_free_pct") for x in v), num(x.get("disk_free_pct") for x in v), num(x.get("build_modules") for x in v)
+    kinds = {}
+    for d in rows:
+        for an in d.get("anomalies") or []:
+            k = str(an).split("(")[0]
+            kinds[k] = kinds.get(k, 0) + 1
+    return {"since": int(since), "until": int(until), "samples": len(rows),
+            "gaps_over_2h": sum(1 for p, q in zip(rows, rows[1:]) if q["ts_s"] - p["ts_s"] > 7200),
+            "failed": sum(1 for d in rows if d.get("exit") == 1),
+            "ram_low": sum(1 for x in mem if x < 15), "mem_free_min": min(mem) if mem else None,
+            "heavy_overlap": sum(1 for x in v if len(x.get("heavy") or []) > 1),
+            "gateway_down": sum(1 for x in v if x.get("gateway_ok") is False),
+            "disk_free_min": min(disk) if disk else None,
+            "build_modules_max": max(build) if build else None, "build_modules_last": build[-1] if build else None,
+            "anomalies": dict(sorted(kinds.items(), key=lambda kv: -kv[1]))}
+
+
+def owner_context():
+    """The owner's core repo, slug, card label and boards (lib/alta_owner.py), and the Architect's records there."""
+    out = {"os_repo": None, "owner": None, "wait_label": None, "boards": None, "inbox": None, "rules_registry": None}
+    warn = []
+    try:
+        import contextlib
+        import io
+        import alta_owner as O
+        with contextlib.redirect_stderr(io.StringIO()):   # alta_owner explains a missing config on stderr, then exits
+            repo = O.os_repo(ROOT)
+            slug = O.owner(repo)
+            b = O.task_boards(slug)
+        out.update(os_repo=repo, owner=slug, wait_label=b["wait_label"], boards={"agents": b["agents"], "owner": b["owner"]},
+                   inbox=O.records_path(repo, "inbox"), rules_registry=O.records_path(repo, "rules-registry.md"))
+    except SystemExit:
+        warn.append("no owner core repo configured (ALTA_OS_REPO, or os_repo and owner in ~/.config/alta/system.toml):"
+                    " no overlay, no inbox, no card label")
+    except Exception as e:   # a lifecycle.json that does not parse, an unexpected layout: say it, keep the rest
+        warn.append(f"owner context: {e.__class__.__name__}: {e}")
+    return out, warn
+
+
+def context(rid, t, tz, cfg, ev_id=None):
+    """Everything a ritual run reads before it starts (the first call of each rhythm skill). Paths only, no content."""
+    r = R.RITUALS[rid]
+    w = R.window(rid, t, tz, cfg["hemisphere"], cfg["earth_days"], ev_id, cfg["catchup_hours"])
+    date = R.local(t, tz).strftime("%Y-%m-%d")
+    own, warn = owner_context()
+    if w["unknown"]:
+        warn.insert(0, f"event {ev_id} is not a {r['name']} event of the last 400 days: read as a run on request")
+    home = os.path.expanduser("~")
+    core = own["os_repo"]
+    ov = [os.path.join(core, "overlays", "rhythms", f"{n}.md") for n in ("rhythms", r["skill"])] if core else []
+    improve = os.environ.get("ALTA_IMPROVE_STATE") or os.path.join(home, ".local/share/improve")
+    src = {
+        "manifest": os.path.join(core, "MANIFEST.yaml") if core else None,
+        "lifecycle": os.path.join(ROOT, "agents", "architect", "lifecycle.md"),
+        "pulse_log": PULSE_LOG,
+        "pulse_status": os.path.join(os.path.dirname(PULSE_LOG), "status.json"),
+        "improve_ledger": os.path.join(improve, "ledger.jsonl"),
+        "reviewer_reports": os.path.expanduser(os.environ.get("ALTA_REVIEWER_REPORT_DIR")
+                                               or os.path.join(home, ".openclaw", "workspace", "memory")),   # reviewer-act
+        "inbox": own["inbox"],
+        "rules_registry": own["rules_registry"],
+        "notes": STATE,
+    }
+    last = {}
+    for rec in records(500):
+        if rec.get("ritual") in R.RITUALS:
+            last[rec["ritual"]] = {k: rec.get(k) for k in ("at", "event", "note", "summary")}
+    ev = w["event"]
+    return {
+        "ritual": rid, "name": r["name"], "skill": r["skill"], "date": date, "line": R.line(R.now(t, tz, cfg, mode_info())),
+        "event": dict(ev, at=R.iso(ev["at"], tz)) if ev else None,
+        "event_id": ev["id"] if ev else (ev_id if (ev_id or "").startswith("manual-") else f"manual-{date}"),
+        "since": R.iso(w["since"], tz), "until": R.iso(w["until"], tz),
+        "note": os.path.join(STATE, f"{date}-{rid}.md"),
+        "owner": own["owner"], "wait_label": own["wait_label"], "boards": own["boards"], "os_repo": core,
+        "overlays": [{"path": p, "exists": os.path.isfile(p)} for p in ov],
+        "repos": [p for p in dict.fromkeys([core, ROOT]) if p],
+        "sources": {k: {"path": v, "exists": os.path.exists(v)} for k, v in src.items() if v},
+        "last": {k: last[k] for k in R.RITUAL_ORDER if k in last},
+        "warnings": warn,
+    }
+
+
+# Reference instants (UTC unix seconds) from an independent ephemeris (PyEphem 4.2, VSOP87/ELP), tolerance 120 s.
+REF_MOON = [("new", 947182419), ("first-quarter", 947856852), ("full", 948429627), ("last-quarter", 949046202),
+            ("last-quarter", 1796105315), ("new", 1796777506), ("first-quarter", 1797486156), ("full", 1813365854),
+            ("new", 2531608820), ("full", 4084140985)]
+REF_SOLAR = [("march", 953537717), ("december", 977405837), ("march", 1774017953), ("june", 1782030271),
+             ("september", 1790121909), ("december", 1797886199), ("december", 1829443313), ("june", 2507838416),
+             ("september", 3715093660)]
+
+
+def selftest():
+    fails = []
+
+    def check(name, ok, detail=""):
+        print(("OK   " if ok else "FAIL ") + name + (f" ({detail})" if detail else ""))
+        if not ok:
+            fails.append(name)
+
+    for kind, ref in REF_MOON:
+        ev = [e for e in R.moon_events(ref - 3 * 86400, ref + 3 * 86400) if e["kind"] == kind]
+        d = min((abs(e["at"] - ref) for e in ev), default=1e9)
+        check(f"moon {kind} {time.strftime('%Y-%m-%d', time.gmtime(ref))}", d < 120, f"{d:.0f} s")
+    for kind, ref in REF_SOLAR:
+        ev = [e for e in R.solar_events(ref - 3 * 86400, ref + 3 * 86400) if e["kind"] == kind]
+        d = min((abs(e["at"] - ref) for e in ev), default=1e9)
+        check(f"sun {kind} {time.strftime('%Y-%m-%d', time.gmtime(ref))}", d < 120, f"{d:.0f} s")
+    utc = R.timezone.utc
+    full = 948429627
+    check("full moon illumination ~1", R.illumination(full) > 0.99, f"{R.illumination(full):.3f}")
+    check("new moon illumination ~0", R.illumination(947182419) < 0.01, f"{R.illumination(947182419):.3f}")
+    s = R.season_at(1797886199 - 86400, "north")
+    check("autumn before the December solstice (north)", s["name"] == "autumn" and s["earth"]["active"], s["name"])
+    s = R.season_at(1797886199 + 86400, "south")
+    check("summer after the December solstice (south)", s["name"] == "summer", s["name"])
+    due = R.due(1796777506 + 3600, utc, "north", 18, 36)
+    check("new moon ritual due on its day", any(e["id"] == "moon-new-2026-12-09" for e in due), str([e["id"] for e in due]))
+    due = R.due(1796777506 + 30 * 3600, utc, "north", 18, 36)
+    check("catch-up: still due 30 h later", any(e["id"] == "moon-new-2026-12-09" for e in due))
+    due = R.due(1796777506 + 3 * 86400, utc, "north", 18, 36)
+    check("not due 3 days later", not any(e["id"] == "moon-new-2026-12-09" for e in due))
+    due = R.due(1797886199 + 600, utc, "north", 18, 36)
+    rits = sorted(r for e in due for r in e["rituals"])
+    check("winter solstice: quarterly review + charter review", "quarterly" in rits and "charter" in rits, str(rits))
+    text = R.ics(1796000000, 1800000000, utc, "north", 18, stamp="20261202T000000Z")
+    check("ics parses as a calendar", text.startswith("BEGIN:VCALENDAR") and text.rstrip().endswith("END:VCALENDAR")
+          and all(len(ln.encode()) <= 75 for ln in text.split("\r\n")))
+    n = R.now(1797886199 - 86400, utc, R.load_config("/nonexistent"))
+    check("now() suggests prod in the Earth interlude", n["mode"]["suggested"] == "prod", n["mode"]["suggested"])
+    check("line() is tech first", R.line(n).split(" · ")[1] in ("memory", "audit", "build", "execute", "restore test",
+                                                                    "low load", "weekly review"), R.line(n))
+    check("rituals map one skill each", sorted(x["skill"] for x in R.RITUALS.values()) == sorted(
+        f"rhythm-{k}" for k in R.RITUALS), str([x["skill"] for x in R.RITUALS.values()]))
+    print(f"END selftest: {len(fails)} failed")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -12,7 +12,8 @@ Modules carry their source: `engine` (MANIFEST layer alta-engine, or agents/<id>
 
 usage: alta-map <command> [options]
   collect   [--no-checks] [--examples] [--json]   build the map and write system-map.json (read-only elsewhere)
-  build     [--open] [--no-checks]                collect + site/index.html (Galaxy, Body, Cycles) and site/modules.html
+  build     [--open] [--no-checks]                collect + site/index.html (Galaxy, Body, Cycles) and site/modules.html,
+                                                  then the rhythms pages (alta-rhythm pages: rhythms.html, universe.html)
   check     [--quiet]                             read-only: sources parse, views, requires keys, LaunchAgent
                                                   copies, provenance counts; WARN on every mock element
   modules   [--owner X] [--state S] [--fresh]     the Modules list in the terminal
@@ -1101,6 +1102,13 @@ def cmd_build(args):
               % (c["page_real"], c["page_mock"], c["peers_shown"]))
     else:
         print("WARN  %s missing: only the Modules list was written" % tilde(GALAXY_TEMPLATE))
+    rhythm = os.path.join(SELF_REPO, "scripts", "run", "alta-rhythm")
+    if os.path.exists(rhythm):   # module rhythms: the live clock and "How it works", next to the galaxy page
+        rc, rout, rerr = sh([sys.executable, rhythm, "pages", "--dir", site], timeout=60)
+        if rc == 0:
+            print("ok: rhythms pages -> %s, %s" % (tilde(os.path.join(site, "rhythms.html")), "universe.html"))
+        else:
+            print("WARN  alta-rhythm pages failed (exit %s): %s" % (rc, (rerr or rout).strip()[-200:]))
     print("ok: %s -> %s" % (counts_line(m["counts"]), tilde(out)))
     if args.open:
         sh(["/usr/bin/open", out], timeout=10)

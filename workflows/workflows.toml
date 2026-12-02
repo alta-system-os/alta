@@ -79,6 +79,15 @@ apps = []
 agents = []
 status = "ready"
 
+[workflows.rhythms]
+summary = "Maintenance checkpoints on a fixed calendar: Planning, Check-in, Scorecard, Cleanup, quarterly and charter reviews, proposed to you."
+version = "0.1.0"
+requires = []
+packages = []
+apps = []
+agents = []
+status = "ready"            # needs an Engine with alta-rhythm (first release after v0.4.0)
+
 
 [packages.remarkable]
 repo = "alta-system/packages/remarkable"

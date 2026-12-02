@@ -42,6 +42,11 @@ for the browser fallback and privacy details.
 - **Modes.** The whole system runs in one of five modes that set how much work agents start, by day and by night:
   `build` (Wood), `launch` (Fire), `prod` (Earth, default), `debug` (Metal), `rest` (Water). Ask your Daemon to switch,
   or run `scripts/run/alta-mode set <mode>`.
+- **Rhythms.** Maintenance on a fixed calendar. Every ~29.5 days the Daemon plans the cycle, checks it at a week,
+  scores it with numbers at two weeks and proposes what to clean up at three; every quarter it proposes a mode, and
+  once a year it reviews the charter. Each checkpoint writes a note and proposes cards, and nothing changes without
+  your yes. The dates come from the Moon's phases and the seasons, computed on the Mac (`scripts/run/alta-rhythm`,
+  workflow `rhythms`, [docs/rhythms.md](docs/rhythms.md)); the live clock and an explainer sit next to the galaxy.
 - **The galaxy.** A local web view of your agents and their state (`views/galaxy/`).
 - **Workflows.** Optional, pinned add-ons shipped in `workflows/` (for example the morning brief `sunrise`).
 
@@ -167,6 +172,7 @@ Owner configuration remains under `~/.config/local-tts/config.json`, managed by 
 ```sh
 python3.13 scripts/install/alta-bootstrap selftest
 python3.13 -m unittest discover -s views/galaxy/tests
+python3.13 -m unittest discover -s tests -p 'test_alta_rhythm.py'
 bash install/tests/flow.sh && bash install/tests/engine-pin.sh && bash install/tests/pipe-safe.sh
 bash install/tests/onboarding.sh && bash install/tests/answers.sh
 node install/tests/journey-browser.cjs   # the onboarding film, headless Chrome

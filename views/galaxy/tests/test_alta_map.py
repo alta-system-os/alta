@@ -145,6 +145,8 @@ class AltaMapTest(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         page = open(os.path.join(self.env["ALTA_MAP_HOME"], "site", "modules.html")).read()
         self.assertIn("needy-mod", page)
+        for name in ("rhythms.html", "universe.html"):   # module rhythms: rendered next to the galaxy page
+            self.assertTrue(os.path.exists(os.path.join(self.env["ALTA_MAP_HOME"], "site", name)), out)
         rc, out, err = run("modules", "--os-repo", self.os_repo, "--alta-root", self.root, "--state", "incomplete", env=self.env)
         self.assertEqual(rc, 0, err)
         self.assertIn("needy-mod", out)

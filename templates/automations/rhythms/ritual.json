@@ -1,0 +1,45 @@
+{
+  "_template": "Module rhythms (lifecycle v2 section 7: the maintenance checkpoints of the ~29.5-day cycle, the quarter and the year), created by alta-bootstrap M3 (templates/automations/<module>/<slug>.json), disabled, identity alta:rhythms:ritual (declarationKey). Placeholders: {{home}}, {{timezone}}, {{main_agent}}, {{model_primary}}, {{owner_name}}, {{owner_slug}}, {{language}}. The trigger needs no model; the skills come from the workflow rhythms (until it is installed the trigger stays quiet). Delivery: the final reply goes to the owner (target owner): one short report per checkpoint and at most one question.",
+  "agentId": "{{main_agent}}",
+  "delivery": {
+    "bestEffort": true,
+    "channel": "last",
+    "mode": "announce",
+    "target": "owner"
+  },
+  "description": "Module rhythms: every hour from 08:15 to 21:15, the trigger runs alta-rhythm due --json (no model, no network) and fires only when a checkpoint is due (today, or in the last 36 h for a Mac that slept), has not run yet, and its skill is installed (workflow rhythms). The Daemon runs the checkpoint's skill: Planning (day 0 of the cycle), Check-in (~day 7), Scorecard (~day 15), Cleanup (~day 22), Quarterly review (equinoxes and solstices), Charter review (winter solstice). Each reads the system, writes its note and its proposal cards, and asks the owner at most one question. Proposes only, never acts. Playbook docs/rhythms.md.",
+  "displayName": "Daemon · rhythm",
+  "enabled": false,
+  "name": "Daemon · rhythm",
+  "payload": {
+    "fallbacks": [],
+    "kind": "agentTurn",
+    "message": "@ritual.message.md",
+    "model": "{{model_primary}}",
+    "timeoutSeconds": 1800,
+    "toolsAllow": [
+      "read",
+      "write",
+      "exec",
+      "workboard_list",
+      "workboard_read",
+      "workboard_create",
+      "workboard_comment",
+      "workboard_block"
+    ]
+  },
+  "schedule": {
+    "expr": "15 8-21 * * *",
+    "kind": "cron",
+    "tz": "{{timezone}}"
+  },
+  "scheduledToolPolicy": {
+    "mode": "trusted",
+    "version": 1
+  },
+  "sessionTarget": "isolated",
+  "trigger": {
+    "script": "@ritual.trigger.js"
+  },
+  "wakeMode": "now"
+}

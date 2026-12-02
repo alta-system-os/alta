@@ -4,6 +4,23 @@ Alta Engine releases. Each release is an annotated tag `vMAJOR.MINOR.PATCH` on `
 (`alta-system/install`, `ENGINE_SHA_RELEASE`) pins the commit of the current one. Optional workflows are not part
 of the Engine: they come from `alta-system/workflows`, pinned in `templates/owner-os-repo/alta-lock.toml`.
 
+## Unreleased
+
+Rhythms (lifecycle v2 section 7): maintenance on a fixed calendar, tech first.
+
+- `lib/alta_rhythm.py` and `scripts/run/alta-rhythm` (linked at S4): the four principal lunar phases, the equinoxes
+  and the solstices to about a minute (Meeus chapters 27 and 49, checked against an independent ephemeris), and the
+  checkpoints that fall on them: Planning, Check-in, Scorecard and Cleanup every ~29.5 days, a Quarterly review, a
+  Charter review at the winter solstice (hemisphere aware). Commands now, line, next, due, rituals, context, measure,
+  record, records, pages, ics, selftest; `--at` replays any instant. No model, no network.
+- Automation template "Daemon · rhythm" (`templates/automations/rhythms/`, alta-bootstrap M3, created disabled,
+  key alta:rhythms:ritual): hourly 08:15 to 21:15, fires only when a checkpoint is due, has not run and its skill is
+  installed (workflow `rhythms`); retried once after 6 h, never more.
+- Pages next to the galaxy: the live clock (`views/rhythms/rhythms.html`) and "How your system keeps time"
+  (`views/rhythms/universe.html`), tech first with the inspirations behind a toggle. `alta-map build` renders them;
+  the galaxy header links to them.
+- `docs/rhythms.md`, `tests/test_alta_rhythm.py`; `pulse.py` and `lifecycle.md` point to the module.
+
 ## v0.2.2 (2026-11-30)
 
 Salvage of three unmerged Engine branches by Kuro (kuro/2026-11-25-bootstrap-existing-os-repo,

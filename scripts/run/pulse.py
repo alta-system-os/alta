@@ -87,7 +87,8 @@ Run history unreadable -> budget {count: null, over: false, error}, warning oper
 A down Gateway is escalated outside the Gateway by the gateway-watch mode above. `hostname-drift(<now>!=<expected>)` is
 an anomaly when pulse.expected_hostname is set and the machine name changed (incident 2026-11-25: a hostname flip made
 the Gateway ownership lock unverifiable).
-Calendar facts (moon phase, season, weekday) are recorded only; lunar and seasonal jobs come in v2.
+Calendar facts (moon phase, season, weekday) are recorded only. The checkpoints that run on the lunar phases and the
+seasons are module rhythms: `alta-rhythm` (lib/alta_rhythm.py, exact to the minute) and the automation "Daemon · rhythm".
 
 Alta Engine code: no owner values here. Optional config ~/.config/alta/lifecycle.json (or $ALTA_LIFECYCLE_CONFIG), key
 "pulse": {"launchagent_prefix": "ai.altasystem.", "dispatcher_job": "Task board · dispatcher", "hemisphere": "north",

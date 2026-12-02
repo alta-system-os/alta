@@ -79,6 +79,10 @@ Goal: the owner out of the loop. Three autonomy levels: A0 automatic (reversible
 A2 never automatic (user data deletion, money, third parties, publishing, secrets). A1 is active in the charter (since 2026-11-24); the owner's explicit go ends any window (R-017).
 Nested rhythms: hourly pulse (no LLM) → 24 h meridian clock → week (one element per day) → lunar month (α r K Ω on real phases)
 → season (Shmita pass) → year (charter review). Details in the v2 plan.
+Status (2026-12-02): the cycle, the quarter and the year run as checkpoints, tech first: Planning (α), Check-in (r),
+Scorecard (K), Cleanup (Ω), the Quarterly review and the Charter review. The Engine computes the dates
+(`alta-rhythm`, `lib/alta_rhythm.py`) and ships the automation "Daemon · rhythm"; the workflow `rhythms` ships one
+skill per checkpoint. Each one proposes, never acts (`docs/rhythms.md`).
 
 ### 7.1 Self-repair of the Gateway lock (2026-11-26)
 
