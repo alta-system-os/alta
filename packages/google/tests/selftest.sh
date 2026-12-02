@@ -10,6 +10,7 @@ t() { local name=$1; shift; if "$@" >$T/out 2>&1; then pass=$((pass+1)); print "
 not() { ! "$@"; }
 export HOME=$T/home XDG_CONFIG_HOME=$T/home/.config FAKE_GOG=$T/gog ALTA_GOG=$ROOT/tests/fake-gog
 unset ALTA_GOOGLE_CLIENT
+export ALTA_GOOGLE_CLIENT_URL=file:$T/none.json   # no network: the fetch is tested from a local file
 mkdir -p $HOME $FAKE_GOG
 AG=$ROOT/alta-google
 print '{"installed":{"client_id":"123-abc.apps.googleusercontent.com","client_secret":"GOCSPX-test","_source":"own"}}' > $T/client.json
@@ -19,6 +20,8 @@ t "status without gog: no_gog, exit 3" zsh -c "ALTA_GOG=/nonexistent PATH=/usr/b
 t "status before connect: missing, exit 3" zsh -c "$AG status --json | grep -q '\"state\": \"missing\"'; [[ \${pipestatus[1]} == 3 ]]"
 t "connect needs an address" zsh -c "$AG connect --client $T/client.json; [[ \$? == 2 ]]"
 t "connect without any client: clear error" zsh -c "$AG connect --email owner@example.com 2>&1 | grep -q 'no Google OAuth client'"
+t "client URL must be https" zsh -c "ALTA_GOOGLE_CLIENT_URL=http://example.com/c $AG connect --email x@example.com 2>&1 | grep -q 'no Google OAuth client'"
+t "fresh Mac: client fetched once into config, mode 600, handed to gog" zsh -c "ALTA_GOOGLE_CLIENT_URL=file:$T/client.json $AG connect --email owner@example.com --json >/dev/null && [[ \$(stat -f %Lp $HOME/.config/alta/google/client.json) == 600 ]] && grep -q '\"credentials\", \"set\", \"-\"' $FAKE_GOG/log.jsonl"
 t "connect: opens Google, reports the address" zsh -c "$AG connect --email owner@example.com --client $T/client.json --json > $T/c.out && head -1 $T/c.out | grep -q '\"open\".*accounts.google.com' && tail -1 $T/c.out | grep -q '\"email\": \"owner@example.com\"'"
 t "client handed to gog through stdin, not argv" zsh -c "grep -q '\"credentials\", \"set\", \"-\"' $FAKE_GOG/log.jsonl && ! grep -q GOCSPX $FAKE_GOG/log.jsonl"
 t "connect asks read-only scopes by default" zsh -c "grep '\"add\"' $FAKE_GOG/log.jsonl | grep -q '\"--readonly\"' && grep '\"add\"' $FAKE_GOG/log.jsonl | grep -q '\"gmail,calendar\"'"

@@ -6,7 +6,7 @@
 schema = 1
 id = "google"
 kind = "package"
-version = "0.2.0"
+version = "0.2.1"
 description = "Gmail and Google Calendar over MCP for any agent, through gog: read mail and events, never send."
 
 [files]

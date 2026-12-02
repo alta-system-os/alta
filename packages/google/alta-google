@@ -14,15 +14,16 @@ This file is the thin Alta layer: one account, read-only scopes by default, the 
 briefing read, and the safety flags every agent gets (--readonly, --gmail-no-send, --wrap-untrusted).
 Nothing goes through an Alta server. Sending mail is never exposed.
 
-Client (highest first): --client FILE, $ALTA_GOOGLE_CLIENT, <config>/client.json, config/client.json of this package;
-handed to gog only when gog has no OAuth client yet (or with --client). Config dir: ${XDG_CONFIG_HOME:-~/.config}/alta/google.
+Client (highest first): --client FILE, $ALTA_GOOGLE_CLIENT, <config>/client.json, config/client.json of this package,
+then Alta's Desktop client fetched once from $ALTA_GOOGLE_CLIENT_URL (default https://os.altasystem.ai/api/google-client,
+kept out of git) into <config>/client.json; handed to gog only when gog has no OAuth client yet (or with --client). Config dir: ${XDG_CONFIG_HOME:-~/.config}/alta/google.
 gog binary: $ALTA_GOG, then PATH, /opt/homebrew/bin, /usr/local/bin.
 Exit: 0 ok, 1 failed, 2 bad usage, 3 not connected.
 """
 import argparse, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 HERE = Path(__file__).resolve().parent
 CONF = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "alta" / "google"
 G = "https://www.googleapis.com/auth/"
@@ -104,6 +105,25 @@ def load_client(explicit=None):
     return None
 
 
+CLIENT_URL = os.environ.get("ALTA_GOOGLE_CLIENT_URL", "https://os.altasystem.ai/api/google-client")
+
+
+def fetch_client():
+    """A fresh Mac has no client: fetch Alta's Desktop client once (https only) into <config>/client.json (600)."""
+    import urllib.request
+    if not CLIENT_URL.startswith(("https://", "file:")):
+        return None
+    try:
+        with urllib.request.urlopen(CLIENT_URL, timeout=20) as r:
+            d = json.loads(r.read(64 * 1024))
+    except (OSError, ValueError):
+        return None
+    if not (isinstance(d, dict) and isinstance(d.get("installed"), dict) and d["installed"].get("client_id")):
+        return None
+    write_private(CONF / "client.json", {"installed": d["installed"]})
+    return CONF / "client.json"
+
+
 def ensure_client(explicit=None):
     """gog needs an OAuth client once: give it the owner's (or the bundled) client when it has none, or with --client.
     The JSON goes through stdin, never through the process list."""
@@ -112,9 +132,10 @@ def ensure_client(explicit=None):
     if has and not explicit:
         return
     p = load_client(explicit)
+    if not p and has:
+        return
+    p = p or fetch_client()
     if not p:
-        if has:
-            return
         raise Fail("no Google OAuth client. Get the Desktop client JSON from Google Cloud and run: "
                    "alta-google connect --client <file>", 2)
     d = read_json(p)

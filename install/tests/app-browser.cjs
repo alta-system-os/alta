@@ -121,12 +121,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
       ['reload'],
       [/When should it arrive/, () => p.click('#ask .chip:nth-child(3)')],
       [/What should it cover/, async () => { shots.push(await p.shot('meet-operator')); await p.click('#ask .go'); }],
-      [/connect your Google account/, async () => { shots.push(await p.shot('meet-google'));   // native, every model; demo: not installed
-        if (!/Keychain/.test(await p.ev('document.querySelector("#ask ol").textContent')) || await p.ev('document.querySelector("#ask .tgopen")')) throw Error('google steps');
-        if (await p.ev('document.querySelector("#ask .go").textContent') !== 'Connect Google') throw Error('google button');
-        await p.click('#ask input'); await p.type('not-an-address'); await p.click('#ask .go'); await sleep(120);
-        if (!/Google address/.test(await p.ev('document.querySelector("#ask input").placeholder'))) throw Error('google address check');
-        await p.type('owner@example.com'); await p.click('#ask .go'); }],
+      // no Google question here: the demo has no gog yet, and the window asks only once connecting can happen
       [/tablet/, () => opt(2)],
       [/updates/, async () => { shots.push(await p.shot('meet-reviewer')); await opt(1); }],
       [/^$/, async () => { shots.push(await p.shot('meet-guardian')); await p.click('#ask .go'); }],   // the rule: "Understood"

@@ -619,6 +619,7 @@ async function googleConnect(b, email){ connWant.add("google");
 async function googleSetup(){
   let g = {}; try { g = await get("/api/google"); } catch {}
   if (g.connected) return;
+  if (!g.installed) return;   // the install hasn't set up gog yet: the dashboard offers Google once it can connect
   for (;;){
     const v = await ask({type: "text", go: "Connect Google", max: 254, q: "For your mail and meetings, connect your Google account. Which address?", qv: "t58", later: "Later",
       placeholder: "you@gmail.com", value: () => g.email || "", valid: x => EMAIL_RE.test(x), invalid: "A Google address, like you@gmail.com",
@@ -812,8 +813,9 @@ function renderNext(){ const n = dname(), items = [], C = SYS.connected || {}, D
       b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; if (r.ok){ guideFor("claude"); claudeGuide(true, true); } } catch { b.textContent = "Run 'claude' in Terminal"; } }, C.claude]);
   else if (A.model === "codex") items.push(["codex", "Connect Codex", "Sign in once; the key stays in the Keychain.", "Help me connect Codex.", null, null, C.codex]);
   const G = C.google || {};
-  items.push(["google", "Mail and calendar", G.connected ? `Connected as ${G.email || "you"}.` : G.state === "revoked" ? "Google access expired. Connect again, once."
-    : "Connect your Google account, once: mail and calendar, read here on this Mac.", null, "Connect Google",
+  items.push(["google", "Mail and calendar", G.connected ? `Connected as ${G.email || "you"}.` : !G.installed ? "Available once the install has set up my mail and calendar tools."
+    : G.state === "revoked" ? "Google access expired. Connect again, once."
+    : "Connect your Google account, once: mail and calendar, read here on this Mac.", null, G.installed ? "Connect Google" : null,
     async b => { let i = b.parentNode.querySelector("input.gmail"), email = G.email;
       if (!email && !i){ i = el("input", "field gmail"); i.type = "email"; i.placeholder = "you@gmail.com"; b.before(i); i.focus(); return; }
       if (i){ email = i.value.trim(); if (!EMAIL_RE.test(email)){ i.value = ""; i.placeholder = "A Google address, like you@gmail.com"; return; } }
