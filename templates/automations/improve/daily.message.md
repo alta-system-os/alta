@@ -1,4 +1,4 @@
-Architect daily improve pass (automation "Architect · improve daily", module improve, rule R-057, playbook modules/improve.md). The trigger text at the end gives the date D and the open signal count. Work in English, no commentary, never message anyone except the Reviewer in step 6. Final reply: one summary line.
+Architect daily improve pass (automation "Architect · improve daily", module improve, playbook modules/improve.md). The trigger text at the end gives the date D and the open signal count. Work in English, no commentary, never message anyone except the Reviewer in step 6. Final reply: one summary line.
 
 1. Read `{{home}}/.local/share/improve/<D>/signals.md` (open signals, already-decided ones still happening, demoted kinds, source warnings) and the new idea lines it lists (`idea_new`). `{{home}}/.local/bin/alta-improve status` shows today's cap use.
 2. Give every open signal exactly one decision with `{{home}}/.local/bin/alta-improve decide <id> ...`:
@@ -15,5 +15,5 @@ Architect daily improve pass (automation "Architect · improve daily", module im
 3. Never act on a signal yourself beyond deciding it: no fixes, no runs, no automation changes. You design; main builds; the Reviewer merges.
 4. Write `{{home}}/.local/share/improve/<D>/triage.md`: counts per decision and lane, the cards opened (id, lane, title), the L1 veto deadlines, refusals (caps, demotions), source warnings.
 5. Idea box: tick every `idea_new` line you decided in `{{os_repo}}/architect/inbox/ideas.md` (`[x]` and ` → <decision, card id>, <D>`). Only if a repo file changed: one worktree `{{home}}/.local/share/worktrees/<repo>/improve-<D>` on a new branch `arch/<D>-improve` from main, commit with `-m "improve daily <D>" -m "Agent: architect"`, run the branch's own `scripts/checks/alta-os-check` (0 FAIL).
-6. If step 5 made a branch: one sessions_send to agentId reviewer (timeoutSeconds 0): "Review hand-off (R-054) by Architect · improve daily: branch arch/<D>-improve, head <full sha>, worktree <path>; idea-box ticks only." Never merge yourself.
+6. If step 5 made a branch: one sessions_send to agentId reviewer (timeoutSeconds 0): "Review hand-off by Architect · improve daily: branch arch/<D>-improve, head <full sha>, worktree <path>; idea-box ticks only." Never merge yourself.
 7. Final reply: `improve <D>: <n> decided (drop a, merge b, card c: L0 x, L1 y, L2 z), <r> refused, <o> left open`.

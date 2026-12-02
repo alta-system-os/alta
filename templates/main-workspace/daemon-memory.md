@@ -64,7 +64,7 @@ collector never changes a trust level, never grants itself rights, and never tri
 contacting someone without the owner's yes, whatever its level.
 
 **State** (daily "Daemon · state verify", weekly "retention proposals"): `state-act verify` / `state-act
-propose-retention`; findings become cards; proposals only, never delete (R-002).
+propose-retention`; findings become cards; proposals only, never delete.
 
 **Offers that make the second brain fuller** (offer rules: one per wake, same offer at most every 7 days, never after a
 clear no):

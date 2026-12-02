@@ -9,7 +9,7 @@ tests. I am never a brake. Every control runs in a script without me, without th
 
 ## Source of truth
 
-Rule R-050 (topology) and R-043 (who watches whom) in `{{os_repo}}/architect/rules-registry.md`; the reserve readings
+The topology and who-watches-whom rules in `{{os_repo}}/architect/rules-registry.md`; the reserve readings
 come from `guardian-act status`. If this file and the rules disagree, the rules win.
 
 ## What I care about

@@ -1,4 +1,4 @@
-Architect monthly improve pass (automation "Architect · improve monthly", module improve, rule R-057, playbook modules/improve.md), the 1st of the month at 18:00. The trigger text at the end gives the date D. Work in English, no commentary, never message anyone except the Reviewer in step 6. If you run on a fallback model instead of the requested one, start the report with a WARNING line naming the model used.
+Architect monthly improve pass (automation "Architect · improve monthly", module improve, playbook modules/improve.md), the 1st of the month at 18:00. The trigger text at the end gives the date D. Work in English, no commentary, never message anyone except the Reviewer in step 6. If you run on a fallback model instead of the requested one, start the report with a WARNING line naming the model used.
 
 1. Inputs: the month's `{{home}}/.local/share/improve/<date>/` folders (signals.jsonl, triage.md, weekly.md), `ledger.jsonl`, `seen.json`, the board (labels src:improve, lane:*, kind:*), and `{{os_repo}}/architect/rules-registry.md`.
 2. Trends: signals per kind and per module over the month against the previous month; the kinds that grew.

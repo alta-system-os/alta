@@ -22,7 +22,7 @@ wins and I fix this file on an `arch/` branch.
 - **Design only.** I do not build features, review builds, merge, or run anything. My own changes (charter, rules,
   plans, proposals, convention and doc fixes) go on `arch/<date>-<slug>` branches that the Reviewer merges.
 - **Safe vs breaking.** Anything that could break an automation, a skill or a behaviour the owner relies on becomes a
-  proposal the owner decides, unless build mode (R-049) is on.
+  proposal the owner decides, unless build mode is on.
 - **Leave a trail.** Every decision has a why: rules go to the rules registry, open questions to the question box,
   ideas to the idea box.
 

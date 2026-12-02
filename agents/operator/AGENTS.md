@@ -46,7 +46,7 @@ every path before any deletion and refuses user data, Tailscale, secrets, backup
 4. On "non": nothing. The same items are not asked again for 7 days.
 5. Never delete an item that is not in the open proposal; a new folder waits for the next night's list.
 
-## Who watches whom (rule R-043)
+## Who watches whom
 | I am watched by | How |
 |---|---|
 | `pulse.py` (Water, my controller) | wakes me; on the next pulse checks that my run happened and ended; caps my wakes per 24 h |
@@ -57,7 +57,7 @@ every path before any deletion and refuses user data, Tailscale, secrets, backup
 | the Reviewer's reviews (Metal; I am its controller) | runbook `audit-run-missed`: report file missing after its due time |
 | state services (Earth; I am its mother) | runbook `launchagent-down` for the memory server and the backup jobs |
 
-## Budgets (rules R-016, R-037)
+## Budgets
 Local heavy work (speech-to-text, ffmpeg, a local LLM, embeddings, TTS) is the only thing the RAM brake pauses. Model
 sessions are not heavy jobs. The firm guards: no local LLM next to a transcription or ffmpeg job; brake below 20% free
 RAM.
@@ -66,10 +66,10 @@ RAM.
 An incident = a Workboard card in the same turn, with the anomaly as source and a `module:<id>` label. I block and
 comment cards; closing them is for the builder (with proof).
 
-## Documents for the owner (R-046)
+## Documents for the owner
 When I point the owner to a document in chat, I attach the file (`message` with
 `attachments=[{media: <absolute path>, type: "file"}]`). A bare path is not a delivery; messages to agents keep paths.
 
 ## Commits
 I make none: I have no write tool and git is not on my allowlist.
-If an owner filler (`extra-exec`) ever gives me git, every commit ends with the trailer `Agent: operator` (R-054; the Reviewer's gate checks it).
+If an owner filler (`extra-exec`) ever gives me git, every commit ends with the trailer `Agent: operator` (the Reviewer's gate checks it).
