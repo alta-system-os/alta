@@ -3713,6 +3713,8 @@ def s3_embeddings(opts, ctx):
             f.write(text)
     if run([launchctl_bin(), "print", target])[0] != 0:
         run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
+    elif ollama_models(ob) is None:   # loaded but not serving (an earlier run's spawn failed): start it again now
+        run([launchctl_bin(), "kickstart", "-k", target])
     wait_s = float(os.environ.get("ALTA_BOOTSTRAP_OLLAMA_WAIT", "90"))
     poll = float(os.environ.get("ALTA_BOOTSTRAP_OLLAMA_POLL", "2"))
     t0 = time.time()
@@ -3956,8 +3958,10 @@ def s5_galaxy(opts, ctx):
 def system_phase(opts, ctx):
     print("== system")
     S3.clear()
-    for fn in (s1_workshop_skills, s2_launchagents, s3_postgres, s3_brain, s3_gbrain_serve, s3_embeddings,
-               s3_gbrain_autopilot, s4_engine_links):
+    # S4 first: S3's LaunchAgents start Engine commands from ~/.local/bin (ai.altasystem.ollama runs
+    # gbrain-local-ollama-serve.sh); on a clean Mac they were linked only after, so Ollama never started (M4 Pro run).
+    for fn in (s4_engine_links, s1_workshop_skills, s2_launchagents, s3_postgres, s3_brain, s3_gbrain_serve, s3_embeddings,
+               s3_gbrain_autopilot):
         if fn(opts, ctx) == "fail" and opts["mode"] == "apply":
             return False
     for name in opts.get("with") or []:   # opt-in add-ons, never in the default run
@@ -4836,10 +4840,13 @@ sys.exit(0)
 '''
 
 SHIM_OLLAMA = r'''#!/usr/bin/env python3
-# Fake ollama: the server answers once the fake launchctl loaded ai.altasystem.ollama; `pull` adds a model.
-import json, os, sys
+# Fake ollama: the server answers once the fake launchctl loaded ai.altasystem.ollama and the program its plist
+# starts exists (as launchd: a missing program never spawns); `pull` adds a model.
+import json, os, plistlib, sys
 S = os.environ["BOOTSTRAP_FAKE_STATE"]; L = S + ".launchd"; O = S + ".ollama"
-up = os.path.exists(L) and "ai.altasystem.ollama" in json.load(open(L))["loaded"]
+P = os.path.join(os.environ["HOME"], "Library", "LaunchAgents", "ai.altasystem.ollama.plist")
+up = os.path.exists(L) and "ai.altasystem.ollama" in json.load(open(L))["loaded"] and os.path.exists(P) \
+    and os.path.exists(plistlib.load(open(P, "rb"))["ProgramArguments"][0])
 st = json.load(open(O)) if os.path.exists(O) else {"models": [], "calls": []}
 a = sys.argv[1:]; st["calls"].append(a); rc = 0
 if not up and a[:1] in (["list"], ["pull"]):
