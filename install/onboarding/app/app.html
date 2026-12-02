@@ -290,13 +290,14 @@ const SCRIPTS = {
      intro: "Hello. I'm your Daemon, the light at the centre. I don't have a name yet."},
     {say: () => `I'm ${dname()}. From now on, I'm the one you talk to. The four around me work with me, and you'll meet them in a minute.`},
     {say: "Everything you tell me here stays on this Mac, and you can change any of it later."},
-    {ask: "model", type: "options", q: "Which mind should I think with?", opts: [
+    {ask: "model", type: "options", noLater: true, q: "Which mind should I think with?", opts: [
       {v: "local", t: "On this Mac", d: "Nothing leaves, not even your questions. Slower, and best with 16 GB of memory or more.", tag: "Private"},
       {v: "claude", t: "Claude", d: "Faster and sharper. What you ask me is sent to Anthropic to be answered."},
       {v: "codex", t: "Codex", d: "Through your ChatGPT account. What you ask me is sent to OpenAI to be answered."},
       {v: "tee", t: "Private cloud", d: "Encrypted end to end, so nobody can read it, not even us.", tag: "Soon", off: true}],
      after: v => v === "local" ? "Then I'll think right here. Your memory and your questions never leave." :
-       `Then I'll think with ${v === "claude" ? "Claude" : "Codex"}. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time.`},
+       `Then I'll think with ${v === "claude" ? "Claude" : "Codex"}. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time.` +
+       (SYS.installing ? ` When the install gets there, the Terminal window asks you to sign in to ${v === "claude" ? "Claude" : "ChatGPT"}, once.` : "")},
     {ask: "telegram", type: "options", q: "Where do you want to talk to me?", opts: [
       {v: "yes", t: "Here, and on my phone", d: "I'll be on Telegram too. You'll scan a code at the end."},
       {v: "later", t: "Here in Alta for now", d: "You can add your phone later."}]},

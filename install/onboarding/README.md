@@ -40,6 +40,12 @@ Known keys: `daemon_name`, `model` (local/claude/codex), `telegram` (yes/later),
 `briefing` (yes/no), `briefing_time` (HH:MM), `briefing_topics`, `tablet` (remarkable/ipad/none), `updates` (ask/auto),
 `backup` (drive/cloud/later) (`first_priority` max 140; `daemon_name` max 24, any name). No default Daemon name. No stored secrets.
 
+`model` drives the install: `claude` keeps the Claude Code sign-in and OpenClaw on the Claude subscription; `codex`
+skips the Claude sign-in and runs OpenClaw's ChatGPT sign-in (`--auth-choice openai`) on the terminal; `local` skips it
+too and sets OpenClaw on Ollama (pulls `ALTA_LOCAL_MODEL`, default gemma4, only if no model is installed). If the app
+is open and the Daemon has not asked yet, the install waits for the choice (at most `ALTA_MODEL_WAIT`, 900 s; it can
+also be typed in Terminal); no answer means claude, as before. `ALTA_MODEL` overrides.
+
 ## The app: film, then the team, then the owner's universe
 
 - `/start` routes on `~/.config/alta/app.json` (`film_seen`, `met`, `onboarded`, 0600): the film the first time,
