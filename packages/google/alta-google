@@ -352,8 +352,24 @@ def status_dict(live=False):
     out["state"] = a.get("state") or "ok"
     if live:
         try:
-            Session().access(force=True)
+            sess = Session()
+            sess.access(force=True)
             out["state"], out["checked_at"] = "ok", int(time.time())
+            probes = {"gmail": GMAIL + "/profile", "calendar": CAL + "/users/me/calendarList?maxResults=1"}
+            for name, url in probes.items():
+                if not out["services"].get(name):
+                    continue
+                try:
+                    sess.call("GET", url)
+                except Fail as e:
+                    out["services"][name] = False
+                    if name == "gmail":
+                        out["services"]["gmail_drafts"] = False
+                    if name == "calendar":
+                        out["services"]["calendar_write"] = False
+                    msg = str(e)
+                    hint = " (enable this API in the Google Cloud project of the OAuth client)" if "has not been used" in msg or "disabled" in msg else ""
+                    out.setdefault("service_errors", {})[name] = msg[:160] + hint
         except Fail as e:
             out["state"] = "revoked" if e.code == 3 else "offline"
             out["error"] = str(e)

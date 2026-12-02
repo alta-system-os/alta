@@ -20,6 +20,10 @@ class H(BaseHTTPRequestHandler):
             ok = all(k in q for k in ("code_challenge", "state", "redirect_uri")) and q["code_challenge_method"] == ["S256"]
             return self.out(302, {}, q["redirect_uri"][0] + "?" + urllib.parse.urlencode({"code": "C0DE" if ok else "", "state": q["state"][0]}))
         if self.headers.get("Authorization") != "Bearer AT1": return self.out(401, {"error": {"message": "bad token"}})
+        if u.path == "/gmail/v1/users/me/profile":
+            import os
+            if os.path.exists(D + "/gmail_off"): return self.out(403, {"error": {"message": "Gmail API has not been used in project 1 before or it is disabled."}})
+            return self.out(200, {"emailAddress": "owner@example.com"})
         if u.path == "/gmail/v1/users/me/messages":
             return self.out(200, {"messages": [{"id": "m1abcdef"}]})
         if u.path == "/gmail/v1/users/me/messages/m1abcdef":

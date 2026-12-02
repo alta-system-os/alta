@@ -35,6 +35,7 @@ t "client copied with mode 600" zsh -c "[[ \$(stat -f %Lp $HOME/.config/alta/goo
 t "account.json mode 600, no token in it" zsh -c "[[ \$(stat -f %Lp $HOME/.config/alta/google/account.json) == 600 ]] && ! grep -q RT-stub $HOME/.config/alta/google/account.json"
 t "refresh token in the store" grep -q RT-stub $T/store/owner@example.com.json
 t "status --live: ok" zsh -c "$AG status --live --json | grep -q '\"state\": \"ok\"'"
+t "status --live: Gmail API disabled shows gmail false with a hint" zsh -c "touch $T/gmail_off; $AG status --live --json > $T/st.json; rm -f $T/gmail_off; grep -q '\"gmail\": false' $T/st.json && grep -q 'enable this API' $T/st.json && grep -q '\"calendar\": true' $T/st.json"
 t "mail: lists unread" zsh -c "$AG mail | grep -q 'Alice.*Lunch.*Lunch & plans'"
 t "events: every shown calendar, sorted, hidden ones skipped" zsh -c "$AG events > $T/ev && head -1 $T/ev | grep -q 'School run.*Family' && grep -q Standup $T/ev"
 mcp_in() {
