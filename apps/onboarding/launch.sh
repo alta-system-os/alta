@@ -1,17 +1,22 @@
 #!/bin/bash
 # Assemble the pinned upstream Electron runtime locally. No npm, DMG or Developer ID.
+#   launch.sh READY_JSON   the installer: open on its running server (the film), then the app keeps going on its own
+#   launch.sh              build and open the standalone app (its own local server; the film once, then the team)
+# ALTA_APP_DEST: where to put the bundle (default ~/Applications/Alta.app; tests use a scratch folder).
+# ALTA_APP_NO_OPEN=1: build only. ALTA_APP_DATA (+ ALTA_APP_CHAT): a demo build that never uses ~/.config/alta.
 set -eu
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-READY="$1"
+SRC="$(cd "$ROOT/../.." && pwd)"   # repo root, or the installer's unpacked payload (same layout)
+READY="${1:-}"
 VERSION=45.5.0
 case "$(uname -m)" in
   arm64) ARCH=arm64; SHA=00d345b061064de7e6e2c02bec7ffa1adb7ef488fe4b673bd8ad3e059a182245 ;;
   x86_64) ARCH=x64; SHA=9ce4b0e25ce95e743b2d8f04ebfbfd76027060ff8b47829de22334fbdbdd4cc4 ;;
   *) exit 1 ;;
 esac
-DEST="$HOME/Applications/Alta.app"
+DEST="${ALTA_APP_DEST:-$HOME/Applications/Alta.app}"
 CACHE="$HOME/Library/Caches/alta-onboarding"
-mkdir -p "$CACHE" "$HOME/Applications"
+mkdir -p "$CACHE" "$(dirname "$DEST")"
 TMP="$(mktemp -d "$CACHE/build.XXXXXX")"
 CHILD=""
 cleanup() { [ -z "$CHILD" ] || kill "$CHILD" 2>/dev/null || :; rm -rf "$TMP"; }
@@ -33,6 +38,18 @@ APP="$TMP/unpacked/Electron.app"
 RES="$APP/Contents/Resources"
 mkdir -p "$RES/app"
 cp "$ROOT/main.cjs" "$ROOT/package.json" "$RES/app/"
+# The local site the app serves on its own: server, film (with its voice lines), the team and dashboard page.
+mkdir -p "$RES/app/site/journey/voice" "$RES/app/site/app"
+cp "$SRC/install/onboarding/server.py" "$SRC/install/onboarding/qr.py" "$RES/app/site/"
+cp "$SRC/install/onboarding/journey/index.html" "$RES/app/site/journey/"
+cp "$SRC/install/onboarding/app/app.html" "$RES/app/site/app/"
+for f in "$SRC"/install/onboarding/journey/voice/n*.mp3; do [ ! -f "$f" ] || cp "$f" "$RES/app/site/journey/voice/"; done
+# A demo build (demo.sh) keeps its scratch data and demo replies even when the app later runs its own server.
+if [ -n "${ALTA_APP_DATA:-}" ]; then
+  python3 -c 'import json,sys; json.dump({"data": sys.argv[2], "chat": sys.argv[3]}, open(sys.argv[1], "w"))' \
+    "$RES/app/config.json" "$ALTA_APP_DATA" "${ALTA_APP_CHAT:-demo}"
+fi
+if [ -n "$READY" ]; then
 python3 - "$READY" "$RES/app/launch.json" <<'PYTHON'
 import json, os, sys
 source, target = sys.argv[1:]
@@ -44,6 +61,7 @@ with open(target, 'w') as f:
 os.chmod(target, 0o600)
 PYTHON
 rm -f "$READY.opened"
+fi
 printf '%s\n' "$VERSION" > "$RES/alta-onboarding.marker"
 # Custom galaxy icon, no Electron branding in the Dock.
 mkdir -p "$TMP/alta.iconset"
@@ -64,7 +82,9 @@ if [ -e "$DEST" ]; then
   mv "$DEST" "$HOME/.Trash/Alta-onboarding-$(date +%Y%m%d-%H%M%S)-$$.app"
 fi
 mv "$APP" "$DEST"
+[ "${ALTA_APP_NO_OPEN:-}" != 1 ] || exit 0
 /usr/bin/open -n "$DEST"
+[ -n "$READY" ] || exit 0
 # Opening a bundle is not proof the renderer loaded. Require the shell's receipt.
 for ((i=0; i<100; i++)); do
   [ ! -f "$READY.opened" ] || exit 0

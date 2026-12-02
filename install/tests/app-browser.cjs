@@ -1,0 +1,121 @@
+// Alta.app after the film: the team onboarding (each agent asks its own questions) and the owner's dashboard.
+// Real install/onboarding/server.py with --chat demo (never the owner's live agents), temp answers/state/chats.
+// 1. Routing: fresh state goes to the film; once the film is seen, straight to the team.
+// 2. Meet: Daemon, Architect, Operator, Reviewer, Guardian in turn, answers POSTed and saved 0600; a reload resumes.
+// 3. Dashboard: team, next steps from the answers, demo chat with the Daemon and the Operator, history kept 0600.
+// 4. Settings: change one agent's answer. 5. Restart: lands on the dashboard with the history. 6. Narrow window fits.
+// Usage: node install/tests/app-browser.cjs   (from the repo root; needs Google Chrome)
+'use strict';
+const {spawn} = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path');
+const {chrome, sleep, ROOT} = require('./cdp.cjs');
+const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
+
+(async () => {
+  const c = await chrome('app-'), shots = [];
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alta-app-'));
+  const F = n => path.join(tmp, n), read = n => JSON.parse(fs.readFileSync(F(n), 'utf8'));
+  let server;
+  const start = async () => { const ready = F('ready' + Date.now());
+    server = spawn('python3', [path.join(ROOT, 'install/onboarding/server.py'), '--page', PAGE, '--ready', ready,
+      '--answers', F('onboarding.json'), '--state', F('app.json'), '--chats', F('chats.json'), '--chat', 'demo', '--idle-timeout', '300'],
+      {stdio: 'ignore'});
+    for (let i = 0; i < 100 && !fs.existsSync(ready); i++) await sleep(50);
+    await sleep(50); return JSON.parse(fs.readFileSync(ready)).url; };
+  try {
+    // ---- 1. routing
+    fs.writeFileSync(F('onboarding.json'), '{"daemon_name":"Nova"}\n', {mode: 0o600});
+    let url = await start(); const base = url.split('/?')[0];
+    const p = await c.page(1440, 900);
+    await p.go(url, 'body');
+    if (await p.ev('location.pathname') !== '/welcome.html') throw Error('fresh state should open the film, got ' + await p.ev('location.pathname'));
+    await p.ev('fetch("/api/state", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({film_seen: true})}).then(r => r.status)');
+    await p.go(base + '/', 'body');
+    if (await p.ev('location.pathname') !== '/app.html') throw Error('film seen: / should open the app');
+    console.log('PASS routing: a fresh start opens the film; once seen, / opens the team');
+
+    // ---- 2. meet the team
+    await p.go(base + '/app.html?fast=1', '#ask');
+    const q = () => p.ev('(document.querySelector("#ask .q") || {}).textContent || ""');
+    const ready = () => p.until('document.querySelector("#ask button, #ask input")', 15000, 'a question');
+    const opt = text => p.click(`#ask .opt:nth-child(${text})`);
+    const plan = [
+      [/Which mind/, async () => { shots.push(await p.shot('meet-daemon-model'));
+        if (!await p.ev('document.querySelector("#ask .opt:nth-child(4)").disabled')) throw Error('private cloud should be Soon'); await opt(2); }],
+      [/Where do you want to talk/, () => opt(1)],
+      [/past ChatGPT/, () => p.click('#ask .later')],
+      [/set up first/, async () => { shots.push(await p.shot('meet-architect')); await p.click('#ask input'); await p.type('Chasing unpaid invoices');
+        await p.click('#ask .go'); }],
+      [/briefing each morning/, () => opt(1)],
+      ['reload'],
+      [/When should it arrive/, () => p.click('#ask .chip:nth-child(3)')],
+      [/What should it cover/, async () => { shots.push(await p.shot('meet-operator')); await p.click('#ask .go'); }],
+      [/tablet/, () => opt(2)],
+      [/updates/, async () => { shots.push(await p.shot('meet-reviewer')); await opt(1); }],
+      [/^$/, async () => { shots.push(await p.shot('meet-guardian')); await p.click('#ask .go'); }],   // the rule: "Understood"
+      [/copy of your memory/, () => opt(1)]];
+    for (const [re, act] of plan){
+      if (re === 'reload'){ await sleep(300); await p.go(base + '/app.html?fast=1', '#ask'); continue; }
+      await ready(); const text = await q();
+      if (!re.test(text)) throw Error(`expected ${re}, got "${text}"`); await act(); await sleep(120); }
+    await p.until('[...document.querySelectorAll("#stream .primary")].some(b => !b.disabled)', 15000, 'finale');
+    await sleep(400); shots.push(await p.shot('meet-ready'));
+    const want = {daemon_name: 'Nova', model: 'claude', telegram: 'yes', first_priority: 'Chasing unpaid invoices', briefing: 'yes',
+      briefing_time: '07:30', briefing_topics: "Today's meetings, Mail that needs me, Tasks due", tablet: 'ipad', updates: 'ask', backup: 'drive'};
+    const saved = read('onboarding.json');
+    if (JSON.stringify(Object.keys(saved).sort()) !== JSON.stringify(Object.keys(want).sort())) throw Error('saved keys: ' + Object.keys(saved));
+    for (const k in want) if (saved[k] !== want[k]) throw Error(`saved ${k}: ${saved[k]}`);
+    if ((fs.statSync(F('onboarding.json')).mode & 0o777) !== 0o600) throw Error('answers not 0600');
+    if (read('app.json').met.join() !== 'daemon,architect,operator,reviewer,guardian') throw Error('met: ' + read('app.json').met);
+    console.log('PASS meet: five agents in turn, 10 answers saved 0600 ("Later" saves nothing), the reload resumed mid-Operator');
+
+    // ---- 3. dashboard + demo chat
+    await p.click('#stream .primary');
+    await p.until('!document.getElementById("home").hidden', 5000, 'home');
+    if (read('app.json').onboarded !== true) throw Error('onboarded not saved');
+    await p.until('document.querySelector("#team .st.on")', 6000, 'agents probed');
+    const nexts = await p.ev('[...document.querySelectorAll("#nexts b")].map(b => b.textContent).join("|")');
+    for (const n of ['First project', 'Morning briefing', 'Connect Claude', 'iPad notes', 'Backups']) if (!nexts.includes(n)) throw Error('next steps: ' + nexts);
+    await sleep(800); shots.push(await p.shot('home'));
+    await p.click('#text'); await p.type('Hello Nova'); await p.click('#send');
+    await p.until('[...document.querySelectorAll("#log .msg")].some(m => /Nothing leaves without your yes/.test(m.textContent))', 8000, 'demo reply');
+    await p.click('#nexts button');
+    if (!/first priority/.test(await p.ev('document.getElementById("text").value'))) throw Error('next step did not prefill the chat');
+    await p.ev('document.getElementById("text").value = ""');
+    await p.click('#team .mate:nth-child(3)');
+    if (await p.ev('document.getElementById("chatName").textContent') !== 'Operator') throw Error('team click did not open the Operator');
+    await p.click('#text'); await p.type('Move my 3pm'); await p.ev('document.getElementById("text").dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}))');
+    await p.until('[...document.querySelectorAll("#log .msg")].some(m => /fold this into your day/.test(m.textContent))', 8000, 'operator reply');
+    await sleep(500); shots.push(await p.shot('home-chat-operator'));
+    const chats = read('chats.json');
+    if (chats.daemon.length !== 2 || chats.operator.length !== 2 || chats.architect.length) throw Error('chats: ' + JSON.stringify(chats));
+    if ((fs.statSync(F('chats.json')).mode & 0o777) !== 0o600) throw Error('chats not 0600');
+    console.log('PASS dashboard: team awake, next steps from the answers, demo chats with the Daemon (button) and the Operator (Enter), history 0600');
+
+    // ---- 4. settings: ask the Reviewer again
+    await p.click('#gear'); await sleep(300); shots.push(await p.shot('settings'));
+    await p.click('#sets .set:nth-child(4) .ghost');
+    await ready(); if (!/updates/.test(await q())) throw Error('Reviewer did not ask again: ' + await q());
+    await opt(2);
+    await p.until('!document.getElementById("home").hidden', 8000, 'back home');
+    if (read('onboarding.json').updates !== 'auto') throw Error('update choice not changed');
+    console.log('PASS settings: Change re-runs one agent, the new answer is saved, back to the dashboard');
+
+    // ---- 5. restart: straight to the dashboard, history kept
+    server.kill(); await sleep(200);
+    url = await start(); const p2 = await c.page(1440, 900);
+    await p2.go(url, 'body'); await p2.until('location.pathname === "/app.html" && !document.getElementById("home").hidden', 8000, 'dashboard after restart');
+    await p2.click('#team .mate:nth-child(3)');
+    if (!await p2.ev('[...document.querySelectorAll("#log .msg")].some(m => m.textContent === "Move my 3pm")')) throw Error('history lost');
+    console.log('PASS restart: the app opens on the dashboard, chat history kept');
+
+    // ---- 6. narrow window
+    await p2.size(390, 844); await sleep(400); shots.push(await p2.shot('home-mobile'));
+    if (await p2.ev('document.documentElement.scrollWidth > innerWidth')) throw Error('narrow overflow');
+    if (c.errors.length) throw Error('page errors:\n' + c.errors.join('\n'));
+    console.log('PASS no JS errors. Screenshots:\n  ' + shots.join('\n  '));
+  } finally {
+    if (server) server.kill();
+    await c.close(); fs.rmSync(tmp, {recursive: true, force: true});
+  }
+})().catch(e => { console.error('FAIL', e.message || e); process.exitCode = 1; });

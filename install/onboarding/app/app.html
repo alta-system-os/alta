@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="alta-mode" content="web">
+<title>Alta</title>
+<style>
+:root{--ink:#f3f1ec;--soft:#d9d6cf;--dim:#8d8a84;--gold:#f0cf8a;--line:#ffffff1a;--panel:#0b0c10d9;--c:240,207,138}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html,body{height:100%;background:#000;color:var(--ink);overflow:hidden;-webkit-font-smoothing:antialiased;
+  font:300 15px/1.5 "Hanken Grotesk","SF Pro Display",-apple-system,system-ui,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:inherit}
+.brand{position:fixed;top:24px;left:30px;font-weight:500;letter-spacing:.02em;font-size:16px;z-index:5;display:flex;gap:10px;align-items:center}
+.brand i{width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 12px var(--gold)}
+.brand span{color:var(--dim);font-weight:300}
+/* Alta.app: the window has no title bar; the top strip drags it, the traffic lights sit top-left */
+#drag{position:fixed;top:0;left:0;right:0;height:56px;z-index:4;-webkit-app-region:drag}
+body.app .brand{left:92px}
+.top-r,.brand,button,input,textarea,a{-webkit-app-region:no-drag}
+.top-r{position:fixed;top:18px;right:24px;z-index:5;display:flex;gap:10px}
+.ghost{all:unset;cursor:pointer;font-size:13px;color:var(--soft);padding:8px 15px;border-radius:999px;border:1px solid var(--line);
+  backdrop-filter:blur(8px);background:#00000059;transition:.2s}.ghost:hover{border-color:#ffffff40;color:var(--ink)}
+.primary{all:unset;cursor:pointer;padding:13px 26px;border-radius:999px;background:var(--ink);color:#000;font-weight:500;font-size:15px;
+  box-shadow:0 0 50px #f0cf8a33;transition:transform .2s}.primary:hover{transform:scale(1.03)}
+.primary:disabled{opacity:.4;cursor:default;transform:none}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.fade{animation:fade .5s cubic-bezier(.2,.7,.2,1) both}@keyframes fade{from{opacity:0;transform:translateY(8px)}}
+.fast .fade{animation-duration:.01s}
+
+/* meet: one agent at a time, the galaxy on the left */
+#meet{position:fixed;top:0;bottom:0;right:0;width:min(520px,46vw);display:flex;flex-direction:column;padding:78px 34px 26px;z-index:3;
+  background:linear-gradient(90deg,#0000,#000000b0 18%,#000000d8)}
+.steps{display:flex;gap:6px;margin-bottom:22px}
+.steps b{flex:1;height:3px;border-radius:2px;background:#ffffff1c;transition:background .6s}
+.steps b.done{background:#ffffff70}.steps b.now{background:rgb(var(--c))}
+.who{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+.orb{width:38px;height:38px;border-radius:50%;flex:none;background:radial-gradient(circle at 40% 38%,#fff 0,rgb(var(--c)) 28%,rgba(var(--c),.15) 70%,transparent 72%);
+  box-shadow:0 0 26px rgba(var(--c),.55)}
+.who h2{font-weight:400;font-size:22px;letter-spacing:-.01em;line-height:1.15}
+.who p{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:rgb(var(--c))}
+#stream{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px 12px;scrollbar-width:none}
+#stream::-webkit-scrollbar{display:none}
+.msg{max-width:92%;padding:11px 15px;border-radius:16px 16px 16px 5px;background:#ffffff0f;border:1px solid #ffffff12;font-size:15.5px;line-height:1.5;white-space:pre-wrap}
+.msg.you{align-self:flex-end;border-radius:16px 16px 5px 16px;background:rgba(var(--c),.16);border-color:rgba(var(--c),.3)}
+.msg.note{background:none;border:0;padding:2px 4px;color:var(--dim);font-size:13px}
+.typing{display:flex;gap:5px;padding:15px}.typing i{width:6px;height:6px;border-radius:50%;background:var(--soft);opacity:.3;animation:dot 1s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}@keyframes dot{40%{opacity:.9}}
+#ask{padding-top:12px;border-top:1px solid var(--line);min-height:20px}
+#ask .q{font-size:13px;color:var(--dim);margin-bottom:10px}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{all:unset;cursor:pointer;display:block;padding:12px 15px;border-radius:13px;border:1px solid var(--line);background:#ffffff08;transition:.18s}
+.opt:hover{border-color:rgba(var(--c),.6);background:rgba(var(--c),.08)}
+.opt b{font-weight:500;font-size:15px;display:flex;gap:8px;align-items:center}
+.opt small{display:block;color:var(--dim);font-size:13px;margin-top:2px}
+.opt[aria-disabled=true]{opacity:.45;cursor:default}.opt[aria-disabled=true]:hover{border-color:var(--line);background:#ffffff08}
+.tag{font-size:10px;letter-spacing:.14em;text-transform:uppercase;padding:2px 7px;border-radius:99px;border:1px solid rgba(var(--c),.5);color:rgb(var(--c));font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{all:unset;cursor:pointer;padding:8px 13px;border-radius:999px;border:1px solid var(--line);background:#ffffff08;font-size:14px;transition:.18s}
+.chip:hover{border-color:rgba(var(--c),.6)}.chip[aria-pressed=true]{background:rgba(var(--c),.18);border-color:rgba(var(--c),.7)}
+.row{display:flex;gap:8px;margin-top:10px;align-items:center}
+.field{flex:1;min-width:0;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:#ffffff0a;color:var(--ink);font:inherit;font-size:15px;outline:none}
+.field:focus{border-color:rgba(var(--c),.6)}
+input[type=time].field{flex:none;width:130px;color-scheme:dark}
+.go{all:unset;cursor:pointer;padding:10px 17px;border-radius:999px;background:var(--ink);color:#000;font-weight:500;font-size:14px}
+.go:disabled{opacity:.35;cursor:default}
+.later{all:unset;cursor:pointer;margin-top:11px;font-size:13px;color:var(--dim);border-bottom:1px solid #ffffff22}
+.finale{text-align:left}.finale h3{font-weight:300;font-size:30px;letter-spacing:-.02em;line-height:1.15;margin-bottom:8px}
+.finale h3 em{font-style:normal;color:var(--gold)}.finale p{color:var(--soft);margin-bottom:18px}
+
+/* home: the owner's dashboard; the galaxy stays alive in the middle */
+#home{position:fixed;inset:0;z-index:3;pointer-events:none}
+#home > *{pointer-events:auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;backdrop-filter:blur(14px)}
+#side{position:fixed;left:22px;top:74px;bottom:22px;width:300px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;scrollbar-width:none}
+#side::-webkit-scrollbar{display:none}
+.card h4{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);font-weight:500;padding:15px 16px 6px}
+.mate{all:unset;cursor:pointer;display:flex;gap:12px;align-items:center;padding:9px 16px;width:100%;box-sizing:border-box;transition:background .15s}
+.mate:hover,.mate[aria-current=true]{background:#ffffff0b}
+.mate .orb{width:26px;height:26px;box-shadow:0 0 14px rgba(var(--c),.5)}
+.mate > div:not(.orb){flex:1;min-width:0}.mate b{display:block;font-weight:500;font-size:14px}.mate small{display:block;color:var(--dim);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st{font-size:11px;color:var(--dim)}.st.on{color:#8fd69a}
+.card ul{list-style:none;padding:2px 0 8px}
+.next{padding:9px 16px;display:flex;flex-direction:column;gap:6px;border-top:1px solid #ffffff0a}
+.next:first-child{border-top:0}
+.next b{font-weight:400;font-size:14px}.next small{color:var(--dim);font-size:12.5px}
+.next button{all:unset;cursor:pointer;align-self:flex-start;font-size:12.5px;color:var(--gold);border-bottom:1px solid #f0cf8a44}
+.qr{display:flex;gap:12px;align-items:center;padding:6px 16px 16px}.qr img{width:92px;height:92px;border-radius:10px;background:#fff;padding:5px}
+.qr small{color:var(--soft);font-size:13px}
+#chat{position:fixed;right:22px;top:74px;bottom:22px;width:min(420px,36vw);display:flex;flex-direction:column}
+.chead{display:flex;gap:12px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+.chead .orb{width:30px;height:30px}.chead b{font-weight:500}.chead small{display:block;color:var(--dim);font-size:12px}
+.badge{margin-left:auto;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);border:1px solid var(--line);border-radius:99px;padding:3px 8px}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+#log .empty{color:var(--dim);font-size:14px;margin:auto;text-align:center;max-width:260px}
+.msg.err{border-color:#ff8a5c55;color:#ffc9b3}
+.composer{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line);align-items:flex-end}
+.composer textarea{resize:none;max-height:140px;line-height:1.4}
+.hello{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);text-align:center;color:var(--dim);font-size:13px;pointer-events:none;width:min(420px,30vw)}
+/* settings */
+#sheet{position:fixed;inset:0;z-index:8;background:#000000a8;display:flex;align-items:center;justify-content:center}
+#sheet .card{width:min(560px,92vw);max-height:84vh;overflow-y:auto;padding:22px 24px}
+#sheet h3{font-weight:400;font-size:22px;margin-bottom:4px}#sheet p.lead{color:var(--dim);font-size:13.5px;margin-bottom:14px}
+.set{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
+.set .orb{width:22px;height:22px;margin-top:2px}.set > div:not(.orb){flex:1}.set b{font-weight:500;font-size:14px}
+.set dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin-top:4px;font-size:13px}.set dt{color:var(--dim)}.set dd{color:var(--soft);margin:0}
+.rule{margin-top:14px;padding:12px 14px;border-radius:12px;background:#6fb6ff12;border:1px solid #6fb6ff33;font-size:13.5px;color:var(--soft)}
+.sheet-foot{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+@media (max-width:860px){#meet{width:100%;background:#000000cc}#side{display:none}#chat{left:12px;right:12px;width:auto}.hello{display:none}}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div id="drag" aria-hidden="true"></div>
+<div class="brand"><i></i>Alta <span id="brandName"></span></div>
+<div class="top-r"><button class="ghost" id="film">Replay the film</button><button class="ghost" id="gear" hidden>Settings</button></div>
+
+<section id="meet" hidden aria-live="polite">
+  <div class="steps" id="steps"></div>
+  <div class="who"><div class="orb"></div><div><p id="whoEl"></p><h2 id="whoName"></h2></div></div>
+  <div id="stream"></div>
+  <div id="ask"></div>
+</section>
+
+<section id="home" hidden>
+  <div id="side">
+    <div class="card"><h4>Your team</h4><div id="team"></div></div>
+    <div class="card" id="nextCard"><h4 id="nextTitle">Next</h4><ul id="nexts"></ul></div>
+    <div class="card" id="tgCard" hidden><h4>On your phone</h4><div class="qr"><img id="tgQr" alt="QR code to open your Daemon on Telegram"><small id="tgText"></small></div></div>
+  </div>
+  <div id="chat" class="card">
+    <div class="chead"><div class="orb" id="chatOrb"></div><div><b id="chatName"></b><small id="chatRole"></small></div><span class="badge" id="chatMode" hidden></span></div>
+    <div id="log" aria-live="polite"></div>
+    <form class="composer" id="composer"><textarea class="field" id="text" rows="1" maxlength="4000" placeholder="Write a message"></textarea><button class="go" id="send">Send</button></form>
+  </div>
+  <p class="hello" id="hello"></p>
+</section>
+
+<div id="sheet" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <h3 id="sheetTitle">Settings</h3><p class="lead">What your team knows about how you want to work. Change anything; your agents will ask again.</p>
+  <div id="sets"></div>
+  <p class="rule">Nothing leaves this Mac without your yes. The Guardian holds that line, whatever you choose here.</p>
+  <div class="sheet-foot"><button class="ghost" id="again">Meet the team again</button><button class="primary" id="close">Done</button></div>
+</div></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const FAST = params.has("fast");          // tests and previews: no typing delays
+const APP = document.querySelector('meta[name="alta-mode"]').content === "app";
+if (FAST) document.body.classList.add("fast");
+if (APP) document.body.classList.add("app");
+const sleep = ms => new Promise(r => setTimeout(r, FAST ? Math.min(ms, 15) : ms));
+
+/* ---------- the team ---------- */
+const TEAM = [
+  {id:"daemon",    name:"Daemon",    el:"Earth", rgb:[240,207,138], f:-1, role:"At the centre. Remembers, sorts memory at night, acts for you."},
+  {id:"architect", name:"Architect", el:"Wood",  rgb:[143,214,154], f:0,  role:"Designs and builds your tools."},
+  {id:"operator",  name:"Operator",  el:"Fire",  rgb:[255,138,92],  f:1,  role:"Runs your day: mail, calendar, tasks."},
+  {id:"reviewer",  name:"Reviewer",  el:"Metal", rgb:[222,228,238], f:2,  role:"Checks the work, and every update, before it reaches you."},
+  {id:"guardian",  name:"Guardian",  el:"Water", rgb:[111,182,255], f:3,  role:"Secrets, backups. Nothing leaves without your yes."}];
+const byId = id => TEAM.find(t => t.id === id);
+let A = {};                                   // saved answers
+let S = {film_seen: false, met: [], onboarded: false};
+let SYS = {agents: {}, probed: false, chat: "off", telegram: null, installing: false};
+const dname = () => A.daemon_name || "Your Daemon";
+const label = t => t.id === "daemon" ? dname() : t.name;
+
+/* ---------- server ---------- */
+async function get(path){ const r = await fetch(path, {cache: "no-store"}); if (!r.ok) throw new Error(path); return r.json(); }
+async function post(path, body){
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  let j = {}; try { j = await r.json(); } catch {}
+  if (!r.ok) throw Object.assign(new Error(j.error || "Could not save."), {status: r.status}); return j; }
+async function saveAnswer(obj){ Object.assign(A, obj); if (!APP) return; try { await post("/api/answers", obj); } catch (e){ note(e.message); } }
+async function saveState(obj){ Object.assign(S, obj); if (!APP) return; try { S = await post("/api/state", obj); } catch {} }
+
+/* ---------- the galaxy: same spiral, same four on one orbit, the Daemon's light at the centre ---------- */
+const cv = $("sky"), cx = cv.getContext("2d");
+let W, H, DPR;
+function resize(){ DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W*DPR; cv.height = H*DPR; cx.setTransform(DPR,0,0,DPR,0,0); }
+addEventListener("resize", resize); resize();
+const N = innerWidth < 700 ? 4000 : 7000, stars = new Float32Array(N*5);
+(function seed(){ let s = 7; const r = () => (s = (s*16807) % 2147483647) / 2147483647;
+  for (let i=0;i<N;i++){ const arm = i % 3, t = Math.pow(r(), .55), rad = 30 + t*1100, ang = arm*2.094 + rad*.0062 + (r()-.5)*(.9 - t*.5);
+    const spread = (1-t)*60 + 18, j = i*5;
+    stars[j] = Math.cos(ang)*rad + (r()-.5)*spread*2; stars[j+1] = (r()-.5)*spread*.55*(1.2-t); stars[j+2] = Math.sin(ang)*rad + (r()-.5)*spread*2;
+    stars[j+3] = r() < .015 ? 1.9 : .5 + r()*.9; stars[j+4] = t; } })();
+const bg = Array.from({length: 360}, () => [Math.random(), Math.random(), Math.random()*.8 + .2]);
+const ORBIT = 520;
+// view: where the centre sits on screen (fraction of width), the camera, which agent is in focus
+const view = {cxf: .5, dist: 1700, tilt: 1.12, rot: 0, rotTo: 0, focus: -1, glow: 0, show: 0, flow: 0, beam: 0};
+let talkUntil = 0;   // the speaking agent's light swells while it types
+const tw = [];
+function tween(to, ms){ const from = {}; for (const k in to) from[k] = view[k]; const t0 = performance.now();
+  tw.push({from, to, t0, ms: FAST ? 1 : ms}); }
+const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2;
+const HEART = 1150;
+function heart(now){ const ph = (now % HEART)/HEART; return Math.exp(-Math.pow((ph-.06)/.045, 2)) + .55*Math.exp(-Math.pow((ph-.26)/.05, 2)); }
+let hits = [];                                  // clickable planets this frame
+function planetAngle(f, now){ return f*1.5708 + view.rot + now/1000*.03; }
+function frame(now){
+  for (let i = tw.length - 1; i >= 0; i--){ const t = tw[i], k = Math.min(1, (now - t.t0)/t.ms), e = ease(k);
+    for (const key in t.to) view[key] = t.from[key] + (t.to[key] - t.from[key])*e; if (k >= 1) tw.splice(i, 1); }
+  view.rot += (view.rotTo - view.rot)*.04;
+  cx.globalCompositeOperation = "source-over"; cx.fillStyle = "#000"; cx.fillRect(0, 0, W, H);
+  for (const [x, y, a] of bg){ cx.fillStyle = `rgba(255,255,255,${a*.3})`; cx.fillRect(x*W, y*H, 1, 1); }
+  const ox = W*view.cxf, oy = H*.5, spin = now/1000*.012, cs = Math.cos(spin), sn = Math.sin(spin), ct = Math.cos(view.tilt), st = Math.sin(view.tilt);
+  const f = 900*Math.min(W, H)/900;
+  const P = (x, y, z, rotate = true) => { let x1 = x, z1 = z; if (rotate){ x1 = x*cs - z*sn; z1 = x*sn + z*cs; }
+    const y2 = y*ct - z1*st, z2 = y*st + z1*ct, zc = z2 + view.dist; if (zc < 20) return null; const k = f/zc; return [ox + x1*k, oy + y2*k, k, zc]; };
+  cx.globalCompositeOperation = "lighter";
+  const sa = view.show;
+  for (let i=0;i<N;i++){ const j = i*5, p = P(stars[j], stars[j+1], stars[j+2]); if (!p) continue;
+    if (p[0] < -5 || p[0] > W+5 || p[1] < -5 || p[1] > H+5) continue; const t = stars[j+4];
+    cx.fillStyle = `rgba(255,${200 + t*45|0},${150 + t*105|0},${Math.min(1, (.25 + (1-t)*.6)*Math.min(1, 1500/p[3]))*sa})`;
+    const sz = Math.max(.4, stars[j+3]*p[2]*2.2); cx.fillRect(p[0], p[1], sz, sz); }
+  // the Daemon's light, beating
+  const pc = P(0, 0, 0), beat = heart(now)*.14, dfocus = view.focus === -2;
+  const glow = Math.min(Math.min(W, H)*.3, 190*pc[2] + 34) * (1 + beat) * (dfocus ? 1.25 + (now < talkUntil ? .06*Math.sin(now/140) + .06 : 0) : 1);
+  const g = cx.createRadialGradient(pc[0], pc[1], 0, pc[0], pc[1], glow);
+  g.addColorStop(0, `rgba(255,244,214,${.95*sa})`); g.addColorStop(.2, `rgba(240,207,138,${.5*sa})`); g.addColorStop(1, "rgba(240,207,138,0)");
+  cx.fillStyle = g; cx.beginPath(); cx.arc(pc[0], pc[1], glow, 0, 7); cx.fill();
+  // one shared orbit, four planets a quarter turn apart
+  cx.strokeStyle = `rgba(240,207,138,${.2*sa})`; cx.lineWidth = 1.1; cx.beginPath();
+  for (let i=0;i<=96;i++){ const a = i/96*6.2832, p = P(Math.cos(a)*ORBIT, 0, Math.sin(a)*ORBIT, false); i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1]); } cx.stroke();
+  // the cycle, running along the orbit: wood → fire → metal → water → wood
+  if (view.flow > .01){ const a0 = planetAngle(0, now), head = a0 + ((now/2600) % 1)*6.2832;
+    for (let i=0;i<46;i++){ const a = head - i*.028, p = P(Math.cos(a)*ORBIT, 0, Math.sin(a)*ORBIT, false);
+      const q = Math.floor(((a - a0) % 6.2832 + 6.2832) % 6.2832 / 1.5708), c = TEAM[q + 1].rgb, al = (1 - i/46)*.85*view.flow*sa;
+      cx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${al})`; cx.beginPath(); cx.arc(p[0], p[1], Math.max(1, p[2]*9*(1-i/60)), 0, 7); cx.fill(); } }
+  hits = [{id: "daemon", x: pc[0], y: pc[1], r: Math.max(26, glow*.35)}];
+  const planets = TEAM.filter(t => t.f >= 0).map(t => { const a = planetAngle(t.f, now); return {t, p: P(Math.cos(a)*ORBIT, 0, Math.sin(a)*ORBIT, false)}; })
+    .sort((u, v) => v.p[3] - u.p[3]);
+  for (const {t, p} of planets){ const [r, gg, b] = t.rgb, on = view.focus < 0 || view.focus === t.f, lit = (on ? 1 : .4)*sa;
+    const talking = view.focus === t.f && now < talkUntil ? .12*Math.sin(now/140) + .12 : 0;
+    const rad = Math.min(16, Math.max(4, p[2]*36)) * (view.focus === t.f ? 1.35 + talking : 1);
+    const gr = cx.createRadialGradient(p[0], p[1], 0, p[0], p[1], rad*3.2);
+    gr.addColorStop(0, `rgba(255,255,255,${.95*lit})`); gr.addColorStop(.22, `rgba(${r},${gg},${b},${.85*lit})`); gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+    cx.fillStyle = gr; cx.beginPath(); cx.arc(p[0], p[1], rad*3.2, 0, 7); cx.fill();
+    cx.globalCompositeOperation = "source-over"; cx.textAlign = "center";
+    cx.font = "500 11px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(243,241,236,${(on ? .85 : .35)*sa})`; cx.fillText(t.name.toUpperCase(), p[0], p[1] - rad*3.2 - 8);
+    cx.font = "400 10px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(${r},${gg},${b},${(on ? .85 : .3)*sa})`; cx.fillText(t.el.toUpperCase(), p[0], p[1] + rad*3.2 + 16);
+    cx.globalCompositeOperation = "lighter"; hits.push({id: t.id, x: p[0], y: p[1], r: Math.max(18, rad*2)}); }
+  if (view.beam > .01 && view.focus !== -1){ const src = view.focus === -2 ? {x: pc[0], y: pc[1]} : hits.find(h => h.id === TEAM[view.focus + 1].id);
+    const t = view.focus === -2 ? TEAM[0] : TEAM[view.focus + 1], c = t.rgb, x1 = W - Math.min(520, W*.46) + 20, y1 = 126;
+    if (src && x1 > src.x + 40){ const gr = cx.createLinearGradient(src.x, src.y, x1, y1);
+      gr.addColorStop(0, `rgba(${c[0]},${c[1]},${c[2]},${.45*view.beam})`); gr.addColorStop(1, `rgba(${c[0]},${c[1]},${c[2]},0)`);
+      cx.strokeStyle = gr; cx.lineWidth = 1.2; cx.beginPath(); cx.moveTo(src.x, src.y);
+      cx.bezierCurveTo(src.x + (x1 - src.x)*.5, src.y, x1 - (x1 - src.x)*.3, y1, x1, y1); cx.stroke();
+      // a mote travelling along it, out to the panel
+      const u = (now/1600) % 1, b = (u0, a, b2, c2, d) => { const v = 1 - u0; return v*v*v*a + 3*v*v*u0*b2 + 3*v*u0*u0*c2 + u0*u0*u0*d; };
+      const mx = b(u, src.x, src.x + (x1 - src.x)*.5, x1 - (x1 - src.x)*.3, x1), my = b(u, src.y, src.y, y1, y1);
+      cx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${.8*view.beam*(1 - u)})`; cx.beginPath(); cx.arc(mx, my, 2.2, 0, 7); cx.fill(); } }
+  cx.globalCompositeOperation = "source-over";
+  if (A.daemon_name){ cx.textAlign = "center"; cx.font = "300 24px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(255,240,205,${.92*sa})`;
+    cx.fillText(A.daemon_name, pc[0], pc[1] + Math.min(glow*.55, 90) + 28);
+    cx.font = "500 10px Hanken Grotesk, system-ui"; cx.fillStyle = `rgba(240,207,138,${.75*sa})`; cx.fillText("DAEMON  ·  EARTH", pc[0], pc[1] + Math.min(glow*.55, 90) + 47); }
+  requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+// bring one agent to the front of the orbit (the planets turn together, the cycle never breaks)
+function focusOn(id){ const t = byId(id); view.focus = t.f >= 0 ? t.f : -2;
+  if (t.f >= 0){ const now = performance.now(), cur = planetAngle(t.f, now) - view.rot, want = -.5; // right and slightly towards the viewer: it faces the panel
+    let d = want - cur - view.rotTo; d = ((d + Math.PI) % 6.2832 + 6.2832) % 6.2832 - Math.PI; view.rotTo += d; } }
+cv.addEventListener("click", e => { const h = hits.slice().reverse().find(h => Math.hypot(e.clientX - h.x, e.clientY - h.y) < h.r);
+  if (h && !$("home").hidden) openChat(h.id); });
+cv.addEventListener("mousemove", e => { cv.style.cursor = !$("home").hidden && hits.some(h => Math.hypot(e.clientX - h.x, e.clientY - h.y) < h.r) ? "pointer" : ""; });
+function tint(el, t){ el.style.setProperty("--c", t.rgb.join(",")); }
+
+/* ---------- meet the team: each agent introduces itself and asks its own questions ---------- */
+const MODEL = {local: "on this Mac", claude: "Claude (Anthropic)", codex: "Codex (OpenAI)"};
+const TOPICS = ["Today's meetings", "Mail that needs me", "Tasks due", "What happened overnight", "Weather"];
+const SCRIPTS = {
+  daemon: [
+    {ask: "daemon_name", type: "text", max: 24, q: "First, what would you like to call me?", placeholder: "A name for your Daemon", noLater: true,
+     intro: "Hello. I'm your Daemon, the light at the centre. I don't have a name yet."},
+    {say: () => `I'm ${dname()}. From now on, I'm the one you talk to. The four around me work with me, and you'll meet them in a minute.`},
+    {say: "Everything you tell me here stays on this Mac, and you can change any of it later."},
+    {ask: "model", type: "options", q: "Which mind should I think with?", opts: [
+      {v: "local", t: "On this Mac", d: "Nothing leaves, not even your questions. Slower, and best with 16 GB of memory or more.", tag: "Private"},
+      {v: "claude", t: "Claude", d: "Faster and sharper. What you ask me is sent to Anthropic to be answered."},
+      {v: "codex", t: "Codex", d: "Through your ChatGPT account. What you ask me is sent to OpenAI to be answered."},
+      {v: "tee", t: "Private cloud", d: "Encrypted end to end, so nobody can read it, not even us.", tag: "Soon", off: true}],
+     after: v => v === "local" ? "Then I'll think right here. Your memory and your questions never leave." :
+       `Then I'll think with ${v === "claude" ? "Claude" : "Codex"}. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time.`},
+    {ask: "telegram", type: "options", q: "Where do you want to talk to me?", opts: [
+      {v: "yes", t: "Here, and on my phone", d: "I'll be on Telegram too. You'll scan a code at the end."},
+      {v: "later", t: "Here in Alta for now", d: "You can add your phone later."}]},
+    {ask: "import_ai", type: "options", q: "Should I read your past ChatGPT or Claude conversations, so I don't start from zero?", opts: [
+      {v: "yes", t: "Yes, bring my history", d: "You export it, I read it here on your Mac and keep what matters."},
+      {v: "no", t: "Start fresh", d: "I'll learn as we go."}]},
+    {say: "Now meet the four who work with me. They turn around me like the seasons: each one feeds the next."}],
+  architect: [
+    {say: "I'm the Architect. Wood: I design and build the tools your team uses, and I learn from each one."},
+    {ask: "first_priority", type: "chips", max: 140, q: "What would you like to set up first? We can start with any of these, or your own.",
+     chips: ["Following up clients and quotes", "Sorting invoices and receipts", "Planning my week", "Keeping my inbox under control", "Turning my notes into tasks"],
+     placeholder: "Or in your own words", after: () => "Good. I'll start there, and show you before anything runs."}],
+  operator: [
+    {say: "I'm the Operator. Fire: I run your day. Mail, calendar, tasks, so you don't have to hold them in your head."},
+    {ask: "briefing", type: "options", q: "Would you like a short briefing each morning?", opts: [
+      {v: "yes", t: "Yes, every morning", d: "A few lines: what's on today, what needs you."},
+      {v: "no", t: "Not for now", d: "I'll just tell you when something needs you."}]},
+    {ask: "briefing_time", type: "time", when: () => A.briefing === "yes", q: "When should it arrive?", chips: ["06:30", "07:00", "07:30", "08:00"]},
+    {ask: "briefing_topics", type: "multi", when: () => A.briefing === "yes", q: "What should it cover?", chips: TOPICS, pre: 3},
+    {ask: "tablet", type: "options", q: "Do you write by hand on a tablet? I can read your notes and turn them into tasks.", opts: [
+      {v: "remarkable", t: "reMarkable"}, {v: "ipad", t: "iPad"}, {v: "none", t: "Neither"}]}],
+  reviewer: [
+    {say: "I'm the Reviewer. Metal: I check the work before it reaches you. If something isn't right, it goes back, not to you."},
+    {say: "Alta updates itself through me: I read each new version, test it here on your Mac, and only then let it in."},
+    {ask: "updates", type: "options", q: "How should I handle updates?", opts: [
+      {v: "ask", t: "Ask me first", d: "I check each update, tell you what changes, and wait for your yes.", tag: "Recommended"},
+      {v: "auto", t: "Install the safe ones", d: "Fixes go in on their own once I've tested them. Anything bigger still waits for you."}]}],
+  guardian: [
+    {say: "I'm the Guardian. Water: your secrets, your backups, and the door out of this Mac."},
+    {say: () => A.model === "local" ? "You chose to think on this Mac, so nothing goes out, not even your questions." :
+       A.model ? `You chose ${MODEL[A.model]}: your questions go out to be answered. Your memory and your secrets stay here, in the Keychain.` :
+       "Whatever mind you choose, your memory and your secrets stay here, in the Keychain."},
+    {ack: "Nothing leaves this Mac without your yes.", say: "One rule, and I hold it: nothing leaves this Mac without your yes."},
+    {ask: "backup", type: "options", q: "Where should I keep a copy of your memory?", opts: [
+      {v: "drive", t: "On an external drive", d: "Plugged into this Mac. Nothing goes online."},
+      {v: "cloud", t: "In your cloud, encrypted", d: "Locked here first. Only you hold the key."},
+      {v: "later", t: "Decide later", d: "I'll remind you once there's something worth keeping."}]},
+    {say: "Water feeds Wood: what I keep safe, the Architect builds on. That's the whole cycle."}]};
+const ORDER = ["daemon", "architect", "operator", "reviewer", "guardian"];
+
+function bubble(text, who, cls = ""){ const d = document.createElement("div"); d.className = "msg fade " + (who === "you" ? "you " : "") + cls;
+  d.textContent = text; $("stream").appendChild(d); $("stream").scrollTop = 1e9; return d; }
+function note(text){ if (!$("meet").hidden) bubble(text, "", "note"); }
+async function say(text){ const t = document.createElement("div"); t.className = "msg typing fade"; t.innerHTML = "<i></i><i></i><i></i>";
+  $("stream").appendChild(t); $("stream").scrollTop = 1e9; const ms = Math.min(1500, 380 + text.length*13); talkUntil = performance.now() + (FAST ? 0 : ms + 400);
+  await sleep(ms); t.remove(); bubble(text); await sleep(260); }
+function el(tag, cls, text){ const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+// Each question resolves to a value, or null for "Later".
+function ask(step){ return new Promise(done => {
+  const box = $("ask"); box.replaceChildren(); box.appendChild(el("p", "q fade", step.q));
+  const finish = v => { box.replaceChildren(); done(v); };
+  if (step.type === "options"){ const o = el("div", "opts fade");
+    for (const op of step.opts){ const b = el("button", "opt"); const t = el("b", "", op.t); if (op.tag) t.appendChild(el("span", "tag", op.tag));
+      b.appendChild(t); if (op.d) b.appendChild(el("small", "", op.d));
+      if (op.off){ b.setAttribute("aria-disabled", "true"); b.disabled = true; } else b.onclick = () => finish(op.v);
+      o.appendChild(b); } box.appendChild(o); }
+  if (step.type === "text" || step.type === "chips" || step.type === "time"){
+    if (step.chips){ const c = el("div", "chips fade"); for (const v of step.chips){ const b = el("button", "chip", v); b.onclick = () => finish(v); c.appendChild(b); } box.appendChild(c); }
+    const f = el("form", "row fade"), i = el("input", "field"), go = el("button", "go", "OK");
+    if (step.type === "time"){ i.type = "time"; i.value = "07:15"; f.prepend(el("span", "q", "Or at")); }
+    else { i.maxLength = step.max; i.placeholder = step.placeholder || ""; i.autocomplete = "off"; }
+    go.disabled = step.type !== "time"; i.oninput = () => go.disabled = !i.value.trim();
+    f.onsubmit = e => { e.preventDefault(); if (i.value.trim()) finish(i.value.trim()); };
+    f.append(i, go); box.appendChild(f); if (step.type === "text") setTimeout(() => i.focus(), 50); }
+  if (step.type === "multi"){ const c = el("div", "chips fade"), sel = new Set(step.chips.slice(0, step.pre || 0));
+    for (const v of step.chips){ const b = el("button", "chip", v); b.setAttribute("aria-pressed", String(sel.has(v)));
+      b.onclick = () => { sel.has(v) ? sel.delete(v) : sel.add(v); b.setAttribute("aria-pressed", String(sel.has(v))); go.disabled = !sel.size; }; c.appendChild(b); }
+    const go = el("button", "go", "That's it"); go.onclick = () => finish(step.chips.filter(v => sel.has(v)).join(", "));
+    const r = el("div", "row fade"); r.appendChild(go); box.append(c, r); }
+  if (step.ack){ const b = el("button", "go fade", "Understood"); b.onclick = () => finish(true); box.appendChild(b); return; }
+  if (!step.noLater){ const l = el("button", "later fade", "Later"); l.onclick = () => finish(null); box.appendChild(l); } }); }
+
+function showWho(t){ tint(document.documentElement, t); $("whoName").textContent = label(t); $("whoEl").textContent = t.id === "daemon" ? "Daemon · Earth" : t.el + " · " + t.name;
+  $("steps").querySelectorAll("b").forEach((b, i) => { b.className = ORDER[i] === t.id ? "now" : S.met.includes(ORDER[i]) ? "done" : ""; }); focusOn(t.id); }
+const shown = v => v === true ? "Understood" : v === "yes" ? "Yes" : v === "no" ? "No" : v;
+function display(step, v){ if (step.opts){ const o = step.opts.find(o => o.v === v); if (o) return o.t; } return shown(v); }
+
+// Run one agent's part. again: ask even what's already answered (from Settings).
+async function runAgent(id, again){ const t = byId(id); showWho(t); $("stream").replaceChildren(); $("ask").replaceChildren();
+  for (const step of SCRIPTS[id]){
+    if (step.when && !step.when()) continue;
+    if (step.ask && A[step.ask] !== undefined && !again) continue;
+    if (step.intro) await say(step.intro);
+    if (step.say) await say(typeof step.say === "function" ? step.say() : step.say);
+    if (step.ack){ await ask(step); bubble(step.ack, "you"); continue; }
+    if (!step.ask) continue;
+    const v = await ask(step);
+    if (v === null){ bubble("Later", "you"); if (step.ask === "briefing") delete A.briefing; continue; }
+    bubble(display(step, v), "you");
+    await saveAnswer({[step.ask]: v});
+    if (step.ask === "daemon_name"){ $("brandName").textContent = "· " + v; $("whoName").textContent = v; }
+    if (step.after) await say(step.after(v)); }
+  await sleep(700); }
+
+async function meet(only){ $("home").hidden = true; $("gear").hidden = true; $("meet").hidden = false; tween({cxf: innerWidth < 860 ? .5 : .3, dist: 1500, show: innerWidth < 860 ? .35 : 1, beam: innerWidth < 860 ? 0 : 1, flow: 0}, 1400);
+  $("steps").replaceChildren(...ORDER.map(() => el("b")));
+  for (const id of only || ORDER){
+    if (!only && S.met.includes(id)) continue;
+    await runAgent(id, !!only);
+    if (!S.met.includes(id)) await saveState({met: [...S.met, id]}); }
+  if (only){ view.focus = -1; return home(); }
+  await finale(); }
+
+async function finale(){ view.focus = -1; tween({flow: 1, beam: 0}, 1600); const box = $("ask"); $("stream").replaceChildren(); box.replaceChildren(); tint(document.documentElement, TEAM[0]);
+  $("whoName").textContent = "Your team is ready"; $("whoEl").textContent = "Earth · Wood · Fire · Metal · Water";
+  $("steps").querySelectorAll("b").forEach(b => b.className = "done");
+  const f = el("div", "finale fade"), h = el("h3"), p = el("p"), go = el("button", "primary", "Open your universe");
+  f.append(h, p, go); $("stream").appendChild(f);
+  const n = dname(); h.append(el("em", "", n), document.createTextNode(" is waking up."));
+  const set = (title, text) => { h.replaceChildren(el("em", "", n), document.createTextNode(title)); p.textContent = text; };
+  go.onclick = async () => { go.disabled = true; await saveState({onboarded: true}); home(); };
+  if (!SYS.installing){ set(" is awake.", "Your agents are in place. Everything you said is saved on this Mac."); return; }
+  go.disabled = true; go.textContent = "Finishing the install";
+  for (;;){ let s; try { s = await get("/api/status"); } catch { break; }
+    if (s.done){ if (s.done.ok) set(" is awake.", "The install is finished. Your team is in place.");
+      else set(" is almost awake.", `The install finished with ${s.done.fails || "some"} check${s.done.fails === 1 ? "" : "s"} to look at. ${n} will help you with ${s.done.fails === 1 ? "it" : "them"}.`);
+      if (s.done.telegram) SYS.telegram = s.done.telegram; break; }
+    set(" is waking up.", (s.status || "Installing your system").trim() + "…"); await sleep(1500); }
+  go.disabled = false; go.textContent = "Open your universe"; }
+
+/* ---------- home: the owner's universe ---------- */
+let current = "daemon", chats = {}, sending = false, pollT = 0;
+function home(){ $("meet").hidden = true; $("home").hidden = false; $("gear").hidden = false;
+  tween({cxf: homeX(), dist: 2150, show: 1, flow: .55, beam: 0}, 1400); view.focus = -1;
+  $("brandName").textContent = A.daemon_name ? "· " + A.daemon_name + "'s universe" : "";
+  $("hello").style.left = homeX()*100 + "%"; $("hello").textContent = `Click a light to talk to it. ${dname()} is at the centre.`;
+  renderTeam(); renderNext(); renderTelegram(); openChat(current); pollChats(); }
+// the galaxy sits in the space between the team (left) and the chat (right)
+function homeX(){ if (innerWidth < 860) return .5; const l = 22 + 300, r = innerWidth - 22 - Math.min(420, innerWidth*.36); return (l + r)/2/innerWidth; }
+addEventListener("resize", () => { if (!$("home").hidden) view.cxf = homeX(); });
+function renderTeam(){ const box = $("team"); box.replaceChildren();
+  for (const t of TEAM){ const b = el("button", "mate"); tint(b, t); b.setAttribute("aria-current", String(t.id === current));
+    const d = el("div"); d.append(el("b", "", label(t)), el("small", "", t.id === "daemon" ? "Daemon · Earth" : t.el + " · " + t.role));
+    const ok = SYS.agents[t.id], s = el("span", "st" + (ok ? " on" : ""), !SYS.probed ? "…" : ok ? "awake" : "not set up yet");
+    b.append(el("div", "orb"), d, s); b.onclick = () => openChat(t.id); box.appendChild(b); } }
+// Next steps, from what the owner said: each one a sentence the Daemon can act on.
+function renderNext(){ const n = dname(), items = [];
+  if (A.first_priority) items.push(["First project", A.first_priority, `Let's start on my first priority: ${A.first_priority}.`]);
+  if (A.briefing === "yes") items.push(["Morning briefing", `Every morning at ${A.briefing_time || "07:00"}${A.briefing_topics ? ": " + A.briefing_topics.toLowerCase() : ""}.`,
+    `Set up my morning briefing at ${A.briefing_time || "07:00"}${A.briefing_topics ? ", covering " + A.briefing_topics.toLowerCase() : ""}.`]);
+  if (A.model && A.model !== "local") items.push(["Connect " + (A.model === "claude" ? "Claude" : "Codex"), "Sign in once; the key stays in the Keychain.", `Help me connect ${A.model === "claude" ? "Claude" : "Codex"}.`]);
+  if (A.import_ai === "yes") items.push(["Bring your history", "Export from ChatGPT or Claude, then hand me the file.", "Help me import my past ChatGPT and Claude conversations."]);
+  if (A.tablet === "remarkable" || A.tablet === "ipad") items.push([A.tablet === "ipad" ? "iPad notes" : "reMarkable notes", "Your handwriting, turned into tasks.", `Connect my ${A.tablet === "ipad" ? "iPad" : "reMarkable"} notes.`]);
+  if (A.backup === "drive" || A.backup === "cloud") items.push(["Backups", A.backup === "drive" ? "On an external drive." : "Encrypted, in your cloud.", `Set up my backups ${A.backup === "drive" ? "on an external drive" : "in my cloud, encrypted"}.`]);
+  if (!items.length) items.push(["Tell " + n + " what you need", "Anything: a client to follow up, a week to plan.", "What can you do for me this week?"]);
+  $("nextTitle").textContent = "Next, with " + n; const ul = $("nexts"); ul.replaceChildren();
+  for (const [t, d, prompt] of items){ const li = el("li", "next"), b = el("button", "", "Set up with " + n);
+    b.onclick = () => { openChat("daemon"); $("text").value = prompt; $("text").focus(); grow(); };
+    li.append(el("b", "", t), el("small", "", d), b); ul.appendChild(li); } }
+function renderTelegram(){ const on = A.telegram === "yes" && SYS.telegram; $("tgCard").hidden = !on; if (!on) return;
+  if (!$("tgQr").src) $("tgQr").src = "/api/telegram-qr.svg"; $("tgText").textContent = `Scan to talk to ${dname()} from your phone, as @${SYS.telegram}.`; }
+function openChat(id){ current = id; const t = byId(id); tint($("chat"), t); focusOn(id);
+  $("chatName").textContent = label(t); $("chatRole").textContent = t.id === "daemon" ? "Daemon · Earth" : t.el + " · " + t.role;
+  const mode = $("chatMode"); mode.hidden = SYS.chat === "openclaw"; mode.textContent = SYS.chat === "demo" ? "Demo" : "Offline";
+  $("text").disabled = $("send").disabled = SYS.chat === "off";
+  $("text").placeholder = SYS.chat === "off" ? "Chat opens once OpenClaw is installed" : `Write to ${label(t)}`;
+  renderTeam(); renderLog(); }
+function renderLog(){ const log = $("log"), list = chats[current] || [], t = byId(current); log.replaceChildren();
+  if (!list.length){ log.appendChild(el("p", "empty", t.id === "daemon" ? `${dname()} is listening. Ask anything; for something big, ${dname()} brings in the right teammate.` : `${t.name}: ${t.role}`)); return; }
+  for (const m of list){ if (m.pending){ const d = el("div", "msg typing"); d.innerHTML = "<i></i><i></i><i></i>"; log.appendChild(d); continue; }
+    log.appendChild(el("div", "msg" + (m.from === "you" ? " you" : "") + (m.error ? " err" : ""), m.text)); }
+  log.scrollTop = 1e9; }
+async function pollChats(){ clearTimeout(pollT); if (!APP) return;
+  try { const c = await get("/api/chats"), before = JSON.stringify(chats[current] || []); chats = c; if (JSON.stringify(chats[current] || []) !== before) renderLog(); } catch {}
+  const busy = Object.values(chats).some(l => l.some(m => m.pending)); pollT = setTimeout(pollChats, busy ? 1500 : 6000); }
+function grow(){ const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(140, t.scrollHeight) + "px"; }
+$("text").addEventListener("input", grow);
+$("text").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing){ e.preventDefault(); $("composer").requestSubmit(); } });
+$("composer").onsubmit = async e => { e.preventDefault(); const text = $("text").value.trim(); if (!text || sending) return;
+  sending = true; $("send").disabled = true;
+  try { await post("/api/chat", {agent: current, text}); $("text").value = ""; grow(); }
+  catch (err){ (chats[current] = chats[current] || []).push({from: current, text: err.message, error: true}); renderLog(); }
+  sending = false; $("send").disabled = SYS.chat === "off"; pollChats(); };
+
+/* ---------- settings ---------- */
+const NAMES = {daemon_name: "Name", model: "Mind", telegram: "Telegram", import_ai: "Past conversations", first_priority: "First project",
+  briefing: "Morning briefing", briefing_time: "At", briefing_topics: "Covers", tablet: "Tablet", updates: "Updates", backup: "Backups"};
+function valueText(key, v){ for (const s of Object.values(SCRIPTS).flat()) if (s.ask === key) return display(s, v); return v; }
+function renderSettings(){ const box = $("sets"); box.replaceChildren();
+  for (const id of ORDER){ const t = byId(id), keys = SCRIPTS[id].filter(s => s.ask).map(s => s.ask), row = el("div", "set"); tint(row, t);
+    const d = el("div"), dl = el("dl"); d.append(el("b", "", label(t) + (id === "daemon" ? "" : " · " + t.el)), dl);
+    for (const k of keys) if (A[k] !== undefined) dl.append(el("dt", "", NAMES[k]), el("dd", "", valueText(k, A[k])));
+    if (!dl.children.length) dl.append(el("dt", "", "Nothing yet"), el("dd", "", ""));
+    const b = el("button", "ghost", "Change"); b.onclick = () => { $("sheet").hidden = true; meet([id]); };
+    row.append(el("div", "orb"), d, b); box.appendChild(row); } }
+$("gear").onclick = () => { renderSettings(); $("sheet").hidden = false; $("close").focus(); };
+$("close").onclick = () => $("sheet").hidden = true;
+$("sheet").addEventListener("click", e => { if (e.target === $("sheet")) $("sheet").hidden = true; });
+addEventListener("keydown", e => { if (e.key === "Escape") $("sheet").hidden = true; });
+$("again").onclick = () => { $("sheet").hidden = true; meet(ORDER); };
+$("film").onclick = () => { location.href = APP ? "/welcome.html" : "../journey/index.html"; };
+
+/* ---------- start ---------- */
+async function probe(){ try { SYS = await get("/api/system"); } catch {} if (!$("home").hidden){ renderTeam(); renderTelegram(); openChat(current); }
+  if (!SYS.probed) setTimeout(probe, 2500); }
+(async function start(){
+  if (APP){ try { A = await get("/api/answers"); } catch {} try { S = await get("/api/state"); } catch {} await probe(); }
+  else SYS.chat = "off";
+  if (A.daemon_name) $("brandName").textContent = "· " + A.daemon_name;
+  if (params.get("view") === "home" || S.onboarded){ tween({show: 1}, 1200); home(); } else meet();
+})();
+</script>
+</body>
+</html>

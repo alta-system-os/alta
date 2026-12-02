@@ -67,6 +67,7 @@ h2{font-weight:300;font-size:clamp(28px,4.2vw,54px);line-height:1.08;letter-spac
 .next li.lit{color:var(--ink);opacity:1}
 .acts{margin-top:30px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 body.app [data-web]{display:none!important}
+body.leaving{transition:opacity 1.2s;opacity:0}
 /* the end, in the app: the Daemon is awake, say hello (QR for the phone, or chat on this Mac) */
 #awake{margin-top:26px;display:flex;flex-direction:column;align-items:center;gap:16px}
 #awake[hidden]{display:none}
@@ -734,6 +735,14 @@ function askTime(){ return new Promise(res => { show("qTime"); setTimeout(() => 
   const go = () => { const v = $("time").value.trim().replace(/^(\d):/, "0$1:").replace(/^(\d\d)(\d\d)$/, "$1:$2"); $("time").value = v; if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { $("time").focus(); return; } res(v); };
   $("timeOk").onclick = go; $("time").onkeydown = e => { if (e.key === "Enter") go(); }; }); }
 
+// Alta.app: remember the film was seen (next launch goes straight to the team), then hand over to app.html.
+// false when the server predates the team page: the film's own setup questions and end screen run instead.
+async function toTeam(){
+  try { const r = await fetch("/api/state", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({film_seen: true})});
+    if (!r.ok) return false; } catch { return false; }
+  beat("to-team"); document.body.classList.add("leaving"); await new Promise(r => setTimeout(r, 1400 * SPEED));
+  location.href = "/app.html"; return true;
+}
 /* ---------- the film ---------- */
 async function film(){
   // beat 1 · the universe
@@ -838,6 +847,8 @@ async function film(){
   await say("n22", "Your universe begins here.", 2600);
   show(null);
   storyOn(false);
+  // in Alta.app the film ends here: the team takes over (app.html: each agent asks its own questions, then the dashboard)
+  if (APP && await toTeam()) return;
   // beat 10 · the setup: choices, one screen
   await questions();
   // end
@@ -988,7 +999,7 @@ $("zoomOut").onclick = zoomOut; $("back").onclick = zoomBack; $("replay").onclic
 $("redo").onclick = () => { for (const k of KEYS) if (k !== "daemon_name") delete answers[k];
   try { localStorage.setItem(STORE, JSON.stringify(answers)); } catch {}
   show(null); $("cmdBox").hidden = $("cmdNote").hidden = $("next").hidden = true; questions().then(handoff); };
-if (APP) document.body.classList.add("app");
+if (APP){ document.body.classList.add("app"); $("skip").textContent = "Skip the film"; }
 if (DEV){ const bar = document.createElement("div"); bar.id = "devbar";
   const opt = (v, l, on) => `<option value="${v}"${on ? " selected" : ""}>${l}</option>`;
   bar.innerHTML = `<b>DEV</b><select id="devSpeed">${[1,1.5,2,3].map(v => opt(v, v + "x", v === DEVSPEED)).join("")}</select>

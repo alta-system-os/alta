@@ -13,17 +13,25 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
 CHOICES = {'telegram': ('yes', 'later'), 'briefing': ('yes', 'no'),
-           'tablet': ('remarkable', 'ipad', 'none'), 'import_ai': ('yes', 'no')}
+           'tablet': ('remarkable', 'ipad', 'none'), 'import_ai': ('yes', 'no'),
+           # asked by the agents in the app (app.html, "meet your team"): the Daemon's mind, Reviewer's updates, Guardian's backup
+           'model': ('local', 'claude', 'codex'), 'updates': ('ask', 'auto'), 'backup': ('drive', 'cloud', 'later')}
 # Same keys and limits as the journey page (install/onboarding/journey/index.html) and install.sh --answers.
 TEXT = {'daemon_name': 24, 'briefing_time': 5, 'briefing_topics': 1000, 'first_priority': 140}
 VOICE = re.compile(r'/voice/(n\d{2})\.mp3')
 BOT = re.compile(r'[A-Za-z0-9_]{5,32}')
-AFTER_DONE = 1800  # once the install is done, the end screen stays up this long (seconds), then the server exits
+AFTER_DONE = 1800
+# The app's own progress (not answers): film seen, which agents the owner has met, onboarding finished. 0600 JSON.
+AGENTS = ('daemon', 'architect', 'operator', 'reviewer', 'guardian')
+OPENCLAW_ID = {'daemon': 'main', 'architect': 'architect', 'operator': 'operator', 'reviewer': 'reviewer', 'guardian': 'guardian'}
+CHAT_MAX = 4000        # one message, characters
+CHAT_KEEP = 200        # messages kept per agent in the app's local history  # once the install is done, the end screen stays up this long (seconds), then the server exits
 
 
 def read_done(path):
@@ -108,17 +116,151 @@ def static_page(path):
             .replace('__STATS__', '{"modules":0,"running":0,"building":0,"pulsars":3,"pulsarsAlert":0,"ships":4}'))
 
 
+def read_state(path):
+    """{film_seen, met, onboarded}; anything unreadable or unexpected counts as a fresh start."""
+    try:
+        d = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    met = d.get('met') if isinstance(d.get('met'), list) else []
+    return {'film_seen': d.get('film_seen') is True, 'met': [a for a in AGENTS if a in met],
+            'onboarded': d.get('onboarded') is True}
+
+
+def validate_state(data):
+    if not isinstance(data, dict) or set(data) - {'film_seen', 'met', 'onboarded'}:
+        raise ValueError('state')
+    for k in ('film_seen', 'onboarded'):
+        if k in data and not isinstance(data[k], bool):
+            raise ValueError('state')
+    if 'met' in data and (not isinstance(data['met'], list) or any(a not in AGENTS for a in data['met'])):
+        raise ValueError('state')
+    return data
+
+
+DEMO_REPLIES = {
+    'daemon': "I'm here. In this demo I can't act yet, but on your Mac I would take this, do most of it myself, "
+              "and hand the rest to the right teammate. Nothing leaves without your yes.",
+    'architect': "Noted. I'd sketch a plan first, build the tool on a branch, and hand it to the Reviewer before you see it.",
+    'operator': "On it. I'd fold this into your day and tell you only if something needs you.",
+    'reviewer': "I'll check it before it lands. If something isn't right, it goes back, not to you.",
+    'guardian': "Understood. Your secrets stay in the Keychain, and nothing goes out without your yes.",
+}
+
+
+class Chats:
+    """The app's own conversation history, one list per agent, kept on this Mac (0600). Replies come from
+    `openclaw agent` (one session per agent, key agent:<id>:alta-app) or, in demo mode, from fixed lines."""
+
+    def __init__(self, path, mode):
+        self.path, self.mode, self.lock = Path(path).expanduser(), mode, threading.Lock()
+        try:
+            d = json.loads(self.path.read_text())
+            self.data = {a: [m for m in d.get(a, []) if isinstance(m, dict)][-CHAT_KEEP:] for a in AGENTS}
+        except (OSError, ValueError, AttributeError):
+            self.data = {a: [] for a in AGENTS}
+        for msgs in self.data.values():   # a reply that never came (app closed mid-turn) is not pending forever
+            for m in msgs:
+                if m.get('pending'):
+                    m.update(pending=False, text='No reply (the app was closed). Ask again.', error=True)
+
+    def snapshot(self):
+        with self.lock:
+            return json.loads(json.dumps(self.data))
+
+    def _save(self):
+        atomic_json(self.path, self.data)
+
+    def send(self, agent, text):
+        if agent not in AGENTS or not isinstance(text, str) or not text.strip() or len(text) > CHAT_MAX:
+            raise ValueError('chat')
+        if self.mode == 'off':
+            raise ValueError('chat off')
+        now = time.time()
+        with self.lock:
+            if any(m.get('pending') for m in self.data[agent]):
+                raise ValueError('busy')
+            self.data[agent].append({'from': 'you', 'text': text.strip(), 't': now})
+            reply = {'from': agent, 'text': '', 't': now, 'pending': True}
+            self.data[agent].append(reply)
+            self.data[agent] = self.data[agent][-CHAT_KEEP:]
+            self._save()
+        threading.Thread(target=self._answer, args=(agent, text.strip(), reply), daemon=True).start()
+
+    def _answer(self, agent, text, reply):
+        error = False
+        if self.mode == 'demo':
+            time.sleep(1.2)
+            out = DEMO_REPLIES[agent]
+        else:
+            oc = openclaw()
+            try:
+                # Fixed argv, the message on stdin (never on the command line). Plain output = the final reply text.
+                r = subprocess.run([oc, 'agent', '--agent', OPENCLAW_ID[agent], '--session-key',
+                                    'agent:%s:alta-app' % OPENCLAW_ID[agent], '--message-file', '-', '--timeout', '600'],
+                                   input=text, capture_output=True, text=True, timeout=660) if oc else None
+                out = (r.stdout.strip() if r and r.returncode == 0 else '') or ''
+                if not out:
+                    error = True
+                    out = "I couldn't answer from here. Try again, or open the chat in OpenClaw." if oc else \
+                          'OpenClaw is not installed yet, so I cannot answer here.'
+            except (OSError, subprocess.SubprocessError):
+                error, out = True, "I couldn't answer from here. Try again, or open the chat in OpenClaw."
+        with self.lock:
+            reply.update(text=out[:20000], pending=False, t=time.time(), **({'error': True} if error else {}))
+            try:
+                self._save()
+            except OSError:
+                pass
+
+
+def probe_system(info, demo):
+    """Read-only, once, in the background: which core agents exist, the Telegram bot's public username."""
+    if demo:
+        info.update(agents={a: True for a in AGENTS}, probed=True)
+        return
+    oc = openclaw()
+    found = set()
+    if oc:
+        try:
+            r = subprocess.run([oc, 'agents', 'list', '--json'], capture_output=True, text=True, timeout=60)
+            found = {a.get('id') for a in json.loads(r.stdout) if isinstance(a, dict)}
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
+            pass
+    info['agents'] = {a: OPENCLAW_ID[a] in found for a in AGENTS}
+    if oc and not info.get('telegram'):
+        try:
+            r = subprocess.run([oc, 'channels', 'status', '--probe', '--json'], capture_output=True, text=True, timeout=60)
+            bot = json.loads(r.stdout)['channels']['telegram']['probe']['botInfo']['username']
+            if isinstance(bot, str) and BOT.fullmatch(bot):
+                info['telegram'] = bot
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            pass
+    info['probed'] = True
+
+
 def serve(args):
-    page = static_page(args.page).encode()
+    import base64
+    # Every page is one file with one inline script, pinned by its hash in the CSP. No remote assets, eval or frames.
+    pages = {}
+    here = Path(__file__).resolve().parent
+    app_page = Path(args.app_page) if args.app_page else here / 'app' / 'app.html'
+    for route, src in (('/welcome.html', args.page), ('/app.html', app_page)):
+        if src and Path(src).is_file():
+            body = static_page(src).encode()
+            script = re.search(rb'<script>(.*?)</script>', body, re.S).group(1)
+            pages[route] = (body, base64.b64encode(hashlib.sha256(script).digest()).decode())
     token, session = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     used = False
     last_activity = time.monotonic()
     answers_path = Path(args.answers).expanduser()
+    state_path = Path(args.state).expanduser()
     voice_dir = Path(args.page).resolve().parent / 'voice'
-    # Hash the exact inline script. No remote assets, eval, frames, forms or plugins.
-    script = re.search(rb'<script>(.*?)</script>', page, re.S).group(1)
-    import base64
-    digest = base64.b64encode(hashlib.sha256(script).digest()).decode()
+    chat_mode = args.chat or ('openclaw' if openclaw() else 'off')
+    chats = Chats(args.chats, chat_mode)
+    info = {'agents': {}, 'telegram': None, 'probed': False}
+    threading.Thread(target=probe_system, args=(info, chat_mode == 'demo'), daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *unused):
@@ -128,7 +270,7 @@ def serve(args):
             super().setup()
             self.connection.settimeout(3)
 
-        def reply(self, code, body=b'', mime='application/json', headers=None):
+        def reply(self, code, body=b'', mime='application/json', headers=None, digest=None):
             self.send_response(code)
             for k, v in (headers or {}).items():
                 self.send_header(k, v)
@@ -137,7 +279,8 @@ def serve(args):
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'sha256-" + digest + "'; style-src 'unsafe-inline'; connect-src 'self'; media-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            script = "'sha256-" + digest + "'" if digest else "'none'"
+            self.send_header('Content-Security-Policy', "default-src 'none'; script-src " + script + "; style-src 'unsafe-inline'; connect-src 'self'; media-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -150,6 +293,12 @@ def serve(args):
             except (KeyError, http.cookies.CookieError):
                 return False
 
+        def done(self):
+            d = read_done(args.done) if args.done else None
+            if d and not d['telegram'] and info.get('telegram'):
+                d['telegram'] = info['telegram']
+            return d
+
         def do_GET(self):
             nonlocal used, last_activity
             url = urlsplit(self.path)
@@ -157,19 +306,33 @@ def serve(args):
             if url.path == '/' and self.headers.get('Host') == host and not used and secrets.compare_digest(supplied, token):
                 used = True
                 last_activity = time.monotonic()
-                self.reply(303, headers={'Location': '/welcome.html', 'Set-Cookie': 'alta_onboarding=' + session + '; HttpOnly; SameSite=Strict; Path=/'})
+                self.reply(303, headers={'Location': '/start', 'Set-Cookie': 'alta_onboarding=' + session + '; HttpOnly; SameSite=Strict; Path=/'})
                 return
             if not self.authorized():
                 self.reply(403)
                 return
-            if url.path in ('/', '/welcome.html'):
+            if url.path in ('/', '/start'):
+                # First run: the film. Seen once: straight to the team (onboarding), then the owner's dashboard.
+                st = read_state(state_path)
+                target = '/app.html' if '/app.html' in pages and st['film_seen'] else '/welcome.html'
+                self.reply(303, headers={'Location': target})
+            elif url.path in pages:
                 last_activity = time.monotonic()
-                self.reply(200, page, 'text/html; charset=utf-8')
+                body, digest = pages[url.path]
+                self.reply(200, body, 'text/html; charset=utf-8', digest=digest)
             elif url.path == '/api/answers':
                 try:
                     self.reply(200, json.dumps(read_answers(answers_path)).encode())
                 except (ValueError, OSError):
                     self.reply(409, b'{"error":"Saved answers need attention in chat."}')
+            elif url.path == '/api/state':
+                self.reply(200, json.dumps(read_state(state_path)).encode())
+            elif url.path == '/api/system':
+                # What the dashboard shows about this Mac: which agents exist, how chat replies are made, Telegram.
+                self.reply(200, json.dumps({'agents': info['agents'], 'probed': info['probed'], 'chat': chat_mode,
+                                            'telegram': info.get('telegram'), 'installing': bool(args.status)}).encode())
+            elif url.path == '/api/chats':
+                self.reply(200, json.dumps(chats.snapshot()).encode())
             elif VOICE.fullmatch(url.path):
                 # Narration only: fixed names, one directory, no traversal. Missing files: the page shows subtitles.
                 try:
@@ -179,16 +342,18 @@ def serve(args):
             elif url.path == '/api/status':
                 if args.parent and not args.done or args.parent and not Path(args.done).exists():
                     last_activity = time.monotonic()  # polling counts only while the installer runs (it ends; --parent)
+                if not args.status:   # the app opened on its own, after the install: nothing is installing
+                    self.reply(200, json.dumps({'status': None, 'done': None, 'installing': False}).encode())
+                    return
                 try:
-                    status = Path(args.status).read_text()[:250] if args.status else 'Installing your system'
+                    status = Path(args.status).read_text()[:250]
                 except OSError:
                     status = 'Installing your system'
-                done = read_done(args.done) if args.done else None
-                self.reply(200, json.dumps({'status': status, 'done': done}).encode())
+                self.reply(200, json.dumps({'status': status, 'done': self.done(), 'installing': True}).encode())
             elif url.path == '/api/telegram-qr.svg':
-                done = read_done(args.done) if args.done else None
+                done = self.done() or {'telegram': info.get('telegram')}
                 if done and done['telegram']:
-                    sys.path.insert(0, str(Path(__file__).resolve().parent))
+                    sys.path.insert(0, str(here))
                     import qr  # next to this file, no packages
                     self.reply(200, qr.svg('https://t.me/' + done['telegram']).encode(), 'image/svg+xml')
                 else:
@@ -201,7 +366,7 @@ def serve(args):
             if not self.authorized() or self.headers.get('Origin') != 'http://' + host:
                 self.reply(403)
                 return
-            if self.path not in ('/api/answers', '/api/open'):
+            if self.path not in ('/api/answers', '/api/open', '/api/state', '/api/chat'):
                 self.reply(404)
                 return
             try:
@@ -210,34 +375,54 @@ def serve(args):
                     self.reply(400)
                     return
                 body = json.loads(self.rfile.read(size))
+                last_activity = time.monotonic()
                 if self.path == '/api/open':
-                    done = read_done(args.done) if args.done else None
+                    done = self.done() or {'telegram': info.get('telegram')}
                     target = body.get('to') if isinstance(body, dict) else None
-                    ok = bool(done) and open_for_user(target, done)
+                    ok = open_for_user(target, done)
                     self.reply(200 if ok else 409, json.dumps({'opened': ok}).encode())
+                    return
+                if self.path == '/api/state':
+                    st = read_state(state_path)
+                    st.update(validate_state(body))
+                    atomic_json(state_path, read_state_dict(st))
+                    self.reply(200, json.dumps(read_state(state_path)).encode())
+                    return
+                if self.path == '/api/chat':
+                    try:
+                        chats.send(body.get('agent') if isinstance(body, dict) else None,
+                                   body.get('text') if isinstance(body, dict) else None)
+                    except ValueError as e:
+                        msg = {'busy': 'Still answering your last message.', 'chat off': 'Chat is not available yet: OpenClaw is not installed.'}.get(str(e), 'Message not sent.')
+                        self.reply(409, json.dumps({'error': msg}).encode())
+                        return
+                    self.reply(200, b'{"sent":true}')
                     return
                 data = validate(body)
                 saved = read_answers(answers_path)
                 saved.update(data)
                 atomic_json(answers_path, saved)
-                last_activity = time.monotonic()
                 self.reply(200, b'{"saved":true}')
-            except (ValueError, UnicodeError):
+            except (ValueError, UnicodeError, AttributeError):
                 self.reply(400, b'{"error":"Please check your answers. Only the offered fields are accepted; no credentials."}')
             except OSError:
                 self.reply(500, b'{"error":"Could not save. Your agent can ask these questions in chat."}')
 
-    server = HTTPServer(('127.0.0.1', 0), Handler)
+    class Server(ThreadingHTTPServer):
+        daemon_threads = True
+
+    server = Server(('127.0.0.1', 0), Handler)
     host = '127.0.0.1:' + str(server.server_port)
-    server.timeout = .5
     atomic_json(Path(args.ready), {'url': 'http://' + host + '/?token=' + token})
     signal.signal(signal.SIGHUP, signal.SIG_IGN)  # closing Terminal must not close the end screen; --parent covers aborts
+    threading.Thread(target=server.serve_forever, kwargs={'poll_interval': .5}, daemon=True).start()
     done_at = None
     try:
-        while time.monotonic() - last_activity < args.idle_timeout:
+        while args.persistent or time.monotonic() - last_activity < args.idle_timeout:
+            time.sleep(.5)
             if done_at is None and args.done and read_done(args.done):
                 done_at = time.monotonic()
-            if done_at is not None:
+            if done_at is not None and not args.persistent:
                 if time.monotonic() - done_at > AFTER_DONE:
                     break
             elif args.parent:
@@ -245,20 +430,30 @@ def serve(args):
                     os.kill(args.parent, 0)
                 except ProcessLookupError:
                     break
-            server.handle_request()
     finally:
+        server.shutdown()
         server.server_close()
+
+
+def read_state_dict(st):
+    return {'film_seen': bool(st.get('film_seen')), 'met': [a for a in AGENTS if a in st.get('met', [])],
+            'onboarded': bool(st.get('onboarded'))}
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--workflows', metavar='ANSWERS', help='print validated workflow IDs, never shell code')
-    parser.add_argument('--page')
+    parser.add_argument('--page', help='the journey film (install/onboarding/journey/index.html)')
+    parser.add_argument('--app-page', help='the team onboarding and dashboard (default: app/app.html next to this file)')
     parser.add_argument('--ready')
     parser.add_argument('--status')
     parser.add_argument('--done', help="the installer's result file, written at the end (install.sh)")
     parser.add_argument('--answers', default='~/.config/alta/onboarding.json')
+    parser.add_argument('--state', default='~/.config/alta/app.json', help="the app's progress: film seen, agents met")
+    parser.add_argument('--chats', default='~/.local/share/alta/app/chats.json', help="the app's chat history (0600)")
+    parser.add_argument('--chat', choices=('openclaw', 'demo', 'off'), help='how chat replies are made (default: openclaw when installed)')
     parser.add_argument('--idle-timeout', type=float, default=1800)
+    parser.add_argument('--persistent', action='store_true', help='Alta.app on its own: run until --parent exits, no idle timeout')
     parser.add_argument('--parent', type=int)
     args = parser.parse_args()
     if args.workflows:

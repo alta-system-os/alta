@@ -25,6 +25,17 @@ confirm it in one line at most ("You called me Nova; your brief is set for 07:00
 - `import_ai` (`yes`/`no`): skip Q5's existing-AI question only. Yes: help with export and validation in chat;
   no: start the conversation. **Q5's 10–15 minute voice conversation always stays in chat.**
 - `first_priority`: Q6. Record it and propose the first concrete task, rather than asking again.
+- `model` (`local`/`claude`/`codex`): the mind the owner chose in the app (the Daemon asked). Never re-ask. If it is
+  `claude` or `codex` and that provider is not signed in yet, help with sign-in (keys only in the Keychain), and remind
+  once that questions go to that provider while memory stays on the Mac. `local`: nothing leaves. It can change any time.
+- `updates` (`ask`/`auto`): the Reviewer's update rule. `ask`: every update waits for the owner's yes after the
+  Reviewer's check. `auto`: tested fixes go in on their own; anything bigger still waits for a yes.
+- `backup` (`drive`/`cloud`/`later`): the Guardian's backup choice. Set it up with the owner when they are ready;
+  `later`: the Guardian offers once, after the first week. Never upload anything without a yes.
+In the Alta app, each core agent asked its own questions in turn (the Daemon: name, mind, Telegram, past
+conversations; Architect: first priority; Operator: brief, time, topics, tablet; Reviewer: updates; Guardian: the
+rule, backup). If `~/.config/alta/app.json` has `"onboarded": true`, the owner has met the whole team: skip Step 1's
+introduction of the team, say hello in one line and start from their first priority.
 The installer snapshots the selected workflows before its plan. Answers arriving later are still saved: check
 installed state and finish any missing briefing/tablet setup yourself. Selection is not permission to activate
 schedules or to send messages. Do not erase the saved answers until their effects are recorded successfully.
