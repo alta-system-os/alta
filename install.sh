@@ -403,7 +403,8 @@ os.chmod(tmp, 0o600); os.replace(tmp, env)
 GBRAIN_MCP_ENTRY='{"url":"http://127.0.0.1:3131/mcp","transport":"streamable-http","headers":{"Authorization":"Bearer ${GBRAIN_MCP_BEARER}"}}'
 gbrain_into_gateway() {
   local envf="$HOME/.openclaw/.env" gb
-  command -v openclaw >/dev/null 2>&1 && gb="$(command -v gbrain)" || return 0
+  command -v openclaw >/dev/null 2>&1 || return 0
+  gb="$(command -v gbrain 2>/dev/null)" || { warn "your memory (gbrain) is not installed yet: run this command again"; return 0; }
   if openclaw config get mcp.servers.gbrain >/dev/null 2>&1; then return 0; fi   # connected already, any form: kept
   launchctl print "gui/$(id -u)/ai.altasystem.gbrain-mcp" >/dev/null 2>&1 \
     || { warn "your memory's server is not running yet: run this command again"; return 0; }
