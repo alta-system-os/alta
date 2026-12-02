@@ -87,9 +87,9 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t11 | Where do you want to talk to me? |
 | t12 | Should I read your past ChatGPT or Claude conversations, so I don't start from zero? |
 | t13 | Now meet the four who work with me. They turn around me like the seasons: each one feeds the next. |
-| t14 | I'm the Architect. Wood: I design and build the tools your team uses, and I learn from each one. |
-| t15 | What would you like to set up first? We can start with any of these, or your own. |
-| t16 | Good. I'll start there, and show you before anything runs. |
+| t14 | I'm the Architect. Wood: when you need something Alta doesn't do yet, I build it. A tool, an automation, a link to an app you use. |
+| t15 | Is there something you'd like me to build? Here are a few ideas, or tell me yours. It can also wait. |
+| t16 | Good. I'll draw up a plan and show it to you before I build anything. |
 | t17 | I'm the Operator. Fire: I run your day. Mail, calendar, tasks, so you don't have to hold them in your head. |
 | t18 | Would you like a short briefing each morning? |
 | t19 | When should it arrive? |

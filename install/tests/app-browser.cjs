@@ -105,7 +105,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
       [/past ChatGPT/, () => opt(1)],
       [/how to export them/, async () => { if (!/Data controls/.test(await p.ev('document.querySelector("#ask ol").textContent'))) throw Error('export steps');
         await p.click('#ask .row .go'); }],
-      [/set up first/, async () => { shots.push(await p.shot('meet-architect')); await p.click('#ask input'); await p.type('Chasing unpaid invoices');
+      [/like me to build/, async () => { shots.push(await p.shot('meet-architect')); await p.click('#ask input'); await p.type('Chasing unpaid invoices');
         await p.click('#ask .go'); }],
       [/briefing each morning/, () => opt(1)],
       ['reload'],
@@ -151,7 +151,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     await p.until('document.querySelector("#team .st.on")', 6000, 'agents probed');
     const nexts = await p.ev('[...document.querySelectorAll("#nexts b")].map(b => b.textContent).join("|")');
     if (nexts.includes('Memory key')) throw Error('memory key still a next step: ' + nexts);
-    for (const n of ['First project', 'Morning briefing', 'Mail and calendar', 'Connect Claude', 'Bring your history', 'iPad notes', 'Backups', '1Password']) if (!nexts.includes(n)) throw Error('next steps: ' + nexts);
+    for (const n of ['First build', 'Morning briefing', 'Mail and calendar', 'Connect Claude', 'Bring your history', 'iPad notes', 'Backups', '1Password']) if (!nexts.includes(n)) throw Error('next steps: ' + nexts);
     await sleep(800); shots.push(await p.shot('home'));
     await p.click('#text'); await p.type('Hello Nova'); await p.click('#send');
     await p.until('[...document.querySelectorAll("#log .msg")].some(m => /Nothing goes out in your name without your yes/.test(m.textContent))', 8000, 'demo reply');
@@ -161,7 +161,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     if (!/Done: (Memory key, )?Backups$/.test(await p.ev('document.querySelector("#nexts .ok").textContent'))) throw Error('done line');
     if (!read('app.json').done.includes('backups')) throw Error('done not saved: ' + JSON.stringify(read('app.json')));
     await p.click('#nexts button');
-    if (!/first priority/.test(await p.ev('document.getElementById("text").value'))) throw Error('next step did not prefill the chat');
+    if (!/first build/.test(await p.ev('document.getElementById("text").value'))) throw Error('next step did not prefill the chat');
     await p.ev('document.getElementById("text").value = ""');
     await p.click('#team .mate:nth-child(3)');
     if (await p.ev('document.getElementById("chatName").textContent') !== 'Operator') throw Error('team click did not open the Operator');
