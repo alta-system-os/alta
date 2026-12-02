@@ -1,9 +1,10 @@
 #!/bin/zsh
 # scripts/install.sh [--dry-run] [--link-dir DIR] [--no-register]   (package google)
 #
-# Idempotent. Links alta-google into the link dir (--link-dir, $ALTA_GOOGLE_LINK_DIR, ~/.local/bin), then registers
-# its MCP server (`alta-google mcp`, stdio) with each agent runtime found on the Mac, so every agent reaches Gmail and
-# Calendar whatever the model:
+# Idempotent. Installs gog (openclaw/gogcli, through Homebrew) when missing, links alta-google into the link dir
+# (--link-dir, $ALTA_GOOGLE_LINK_DIR, ~/.local/bin), then registers its MCP server (`alta-google mcp`, stdio: gog's MCP
+# server, read-only, never sends) with each agent runtime found on the Mac, so every agent reaches Gmail and Calendar
+# whatever the model:
 #   OpenClaw     mcp.servers.alta-google   (openclaw config set: `openclaw mcp add` is refused while the Gateway runs)
 #   Claude Code  user scope                (claude mcp add -s user)
 #   Codex        [mcp_servers.alta-google] in ~/.codex/config.toml (appended, never rewritten)
@@ -20,13 +21,21 @@ while (( $# )); do
     --dry-run) DRY=1 ;;
     --link-dir) shift; LINKDIR=${1:?--link-dir needs a path} ;;
     --no-register) REG=0 ;;
-    -h|--help) sed -n '2,13p' $0; exit 0 ;;
+    -h|--help) sed -n '2,14p' $0; exit 0 ;;
     *) print -u2 "install.sh: unknown argument $1"; exit 2 ;;
   esac
   shift
 done
 run() { if (( DRY )); then print "  would run: ${(q)@}"; else "$@"; fi }
 rc=0
+gog=$(command -v gog || true); for g in /opt/homebrew/bin/gog /usr/local/bin/gog; do [[ -z $gog && -x $g ]] && gog=$g; done
+if [[ -n $gog ]]; then print "KEEP gog at $gog"
+else
+  brew=$(command -v brew || true); for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [[ -z $brew && -x $b ]] && brew=$b; done
+  if [[ -n $brew ]]; then print "INSTALL gog (brew install openclaw/tap/gogcli)"
+    run $brew install openclaw/tap/gogcli >/dev/null || { print "FAIL gog install"; rc=1; }
+  else print "FAIL gog missing and no Homebrew (see github.com/openclaw/gogcli)"; rc=1; fi
+fi
 src=$ROOT/$CMD; link=$LINKDIR/$CMD
 [[ -x $src ]] || { print "FAIL $src missing or not executable"; exit 1; }
 if [[ -L $link && ${link:A} == ${src:A} ]]; then print "KEEP $link -> $src"

@@ -1,12 +1,12 @@
 schema = 1
 id = "google"                    # = folder google/ of alta-system/workflows = MANIFEST module id
 kind = "workflow"
-version = "0.1.0"
+version = "0.2.0"
 
 [workflows]                      # none: a leaf workflow
 
 [packages]
-google = { version = ">=0.1, <0.2", used_for = "alta-google: OAuth, Keychain token, the MCP server every agent calls" }
+google = { version = ">=0.2, <0.3", used_for = "alta-google over gog: OAuth, Keychain token, the MCP server every agent calls" }
 
 [requires]
 bins = [ { name = "alta-google", how = "package google (installed first by alta-bootstrap)" } ]

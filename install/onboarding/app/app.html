@@ -458,7 +458,7 @@ function ask(step){ return new Promise(done => {
   if (step.type === "button"){ const b = el("button", "go fade", step.go); b.onclick = () => finish(true); const r = el("div", "row fade"); r.appendChild(b); box.appendChild(r); }
   if (step.type === "text" || step.type === "chips" || step.type === "time" || step.type === "secret"){
     if (step.chips){ const c = el("div", "chips fade"); for (const v of vid(step.chips)){ const b = el("button", "chip", v); b.onclick = () => finish(v); c.appendChild(b); } box.appendChild(c); }
-    const f = el("form", "row fade"), i = el("input", "field"), go = el("button", "go", "OK");
+    const f = el("form", "row fade"), i = el("input", "field"), go = el("button", "go", step.type === "text" && step.go || "OK");
     if (step.type === "time"){ i.type = "time"; i.value = "07:15"; f.prepend(el("span", "q", "Or at")); }
     else { if (step.type === "secret"){ i.type = "password"; i.spellcheck = false; } i.maxLength = step.max; i.placeholder = step.placeholder || ""; i.autocomplete = "off"; if (step.value) i.value = vid(step.value) || ""; }
     go.disabled = step.type !== "time" && !i.value.trim(); i.oninput = () => go.disabled = !i.value.trim();
@@ -573,8 +573,9 @@ async function memoryKeySetup(){
 
 // Mail and calendar: native, for every model. The owner signs in to Google in their browser; alta-google keeps the key in
 // the Keychain. Nothing here sees a token: the page only starts the sign-in and watches its status.
-async function googleConnect(b){
-  let r; try { r = await post("/api/google/connect", {}); } catch (e){ r = {error: e.message}; }
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/;
+async function googleConnect(b, email){
+  let r; try { r = await post("/api/google/connect", {email}); } catch (e){ r = {error: e.message}; }
   if (!r.started){ if (b) b.textContent = "Not installed yet"; return {error: r.error || "Mail and calendar tools are not installed on this Mac yet."}; }
   if (b) b.textContent = "Waiting for Google in your browser";
   for (let i = 0; i < 450; i++){ await sleep(2000);
@@ -587,12 +588,13 @@ async function googleSetup(){
   let g = {}; try { g = await get("/api/google"); } catch {}
   if (g.connected) return;
   for (;;){
-    const v = await ask({type: "button", go: "Connect Google", q: "For your mail and meetings, connect your Google account:", qv: "t58", later: "Later",
-      list: ["Google opens in your browser: choose your account, then allow.", "I read your mail and calendar here, on this Mac. The key stays in the Keychain.",
-        "I can draft, never send. Nothing leaves without your yes."]});
+    const v = await ask({type: "text", go: "Connect Google", max: 254, q: "For your mail and meetings, connect your Google account. Which address?", qv: "t58", later: "Later",
+      placeholder: "you@gmail.com", value: () => g.email || "", valid: x => EMAIL_RE.test(x), invalid: "A Google address, like you@gmail.com",
+      list: ["Google opens in your browser: choose this account, then allow.", "I read your mail and calendar here, on this Mac. The key stays in the Keychain.",
+        "Read only: I never send. Nothing leaves without your yes."]});
     if (v === null){ bubble("Later", "you"); return say("No problem. Connect Google from your dashboard whenever you like.", "t60"); }
-    bubble("Connect Google", "you"); note("Google is open in your browser. Choose your account, then allow.");
-    const r = await googleConnect(null);
+    bubble(v, "you"); note("Google is open in your browser. Choose " + v + ", then allow.");
+    const r = await googleConnect(null, v);
     if (r.connected) return say("Perfect. I can read your mail and meetings now, here on this Mac.", "t59");
     note(r.error); if (/not installed/i.test(r.error || "")) return; } }
 
@@ -738,7 +740,10 @@ function renderNext(){ const n = dname(), items = [], C = SYS.connected || {}, D
   const G = C.google || {};
   items.push(["google", "Mail and calendar", G.connected ? `Connected as ${G.email || "you"}.` : G.state === "revoked" ? "Google access expired. Connect again, once."
     : "Connect your Google account, once: mail and calendar, read here on this Mac.", null, "Connect Google",
-    async b => { const r = await googleConnect(b); if (!r.connected){ b.textContent = r.error && r.error.length < 60 ? r.error : "Try again"; } else renderNext(); },
+    async b => { let i = b.parentNode.querySelector("input.gmail"), email = G.email;
+      if (!email && !i){ i = el("input", "field gmail"); i.type = "email"; i.placeholder = "you@gmail.com"; b.before(i); i.focus(); return; }
+      if (i){ email = i.value.trim(); if (!EMAIL_RE.test(email)){ i.value = ""; i.placeholder = "A Google address, like you@gmail.com"; return; } }
+      const r = await googleConnect(b, email); if (!r.connected){ b.textContent = r.error && r.error.length < 60 ? r.error : "Try again"; } else renderNext(); },
     C.gmail && C.calendar]);
   if (A.embeddings === "cloud") items.push(["memory_key", "Memory key", "Add your OpenAI or Voyage key, so I can map your notes.", "Help me add my key for memory embeddings.", null, null, !!SYS.embeddings_key]);
   if (A.onepassword === "yes") items.push(["onepassword", "1Password", "Sign in, then turn on its CLI integration (Settings, Developer).", "Help me connect 1Password."]);

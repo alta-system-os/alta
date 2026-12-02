@@ -435,7 +435,7 @@ class EmbeddingsKey:
 
 
 class GoogleLink:
-    """Gmail and Google Calendar, native (packages/google: alta-google). The owner signs in to Google in their own
+    """Gmail and Google Calendar, native (packages/google: alta-google, over gog). The owner signs in to Google in their own
     browser; the token goes to the Keychain through alta-google, never through here. This only starts that sign-in and
     reads its status (email, state, which services): no token, no mail, no event ever passes through the server."""
 
@@ -471,18 +471,22 @@ class GoogleLink:
     def connecting(self):
         return bool(self.proc and self.proc.poll() is None)
 
-    def connect(self, write=False):
+    def connect(self, email=None, write=False):
         """Start `alta-google connect`: it opens Google's consent page in the owner's browser and waits for the answer
         on 127.0.0.1. Returns at once with the page's URL (to open it again); the dashboard polls status()."""
         b = self.binary()
         if self.demo or not b:
             return 409, {'error': 'Mail and calendar tools are not installed on this Mac yet.'}
+        email = (email or '').strip() if isinstance(email, str) else ''
+        if email and not re.fullmatch(r'[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}', email):
+            return 400, {'error': 'That is not a Google address.'}
         with self.lock:
             if self.connecting():
                 return 200, {'started': True, 'url': self.url}
             self.url, self.error, self.cache = None, None, None
             try:
-                self.proc = subprocess.Popen([b, 'connect', '--json', '--timeout', '900'] + (['--write'] if write else []),
+                self.proc = subprocess.Popen([b, 'connect', '--json', '--timeout', '900'] + (['--email', email] if email else [])
+                                             + (['--write'] if write else []),
                                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
             except OSError:
                 return 500, {'error': 'Could not start the Google sign-in.'}
@@ -593,8 +597,9 @@ def mac_context(info, answers):
               '', 'Gmail and Google Calendar:',
               *(([f"- Connected natively for {(c.get('google') or {}).get('email') or 'the owner'}: "
                   f"Gmail {yn((c.get('google') or {}).get('gmail'))}, Calendar {yn((c.get('google') or {}).get('calendar'))}.",
-                  '- Read them yourself with the alta-google MCP tools (gmail_search, gmail_read, calendar_events; gmail_draft',
-                  '  and calendar_create only with the write permission). Drafts only, never send; nothing leaves without a yes.']
+                  '- Read them yourself with the google MCP tools (gog: gmail_search, gmail_get_message, gmail_get_thread,',
+                  '  calendar_events), or `alta-google mail` / `alta-google events` in a shell. Read only: never send;',
+                  '  nothing leaves without a yes.']
                  if (c.get('google') or {}).get('connected') else [])),
               *(["- Connected to the owner's Claude account (claude.ai connectors): "
                  f"Gmail {yn(c.get('gmail'))}, Calendar {yn(c.get('calendar'))}.",
@@ -848,7 +853,8 @@ def serve(args):
                     self.reply(code, json.dumps(out).encode())
                     return
                 if self.path == '/api/google/connect':
-                    code, out = google.connect(write=isinstance(body, dict) and body.get('write') is True)
+                    code, out = google.connect(email=body.get('email') if isinstance(body, dict) else None,
+                                               write=isinstance(body, dict) and body.get('write') is True)
                     if code == 200:
                         last_connected[0] = 0.0   # the next /api/system looks again
                     self.reply(code, json.dumps(out).encode())

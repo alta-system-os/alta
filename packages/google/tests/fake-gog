@@ -1,0 +1,52 @@
+#!/usr/bin/python3 -I
+"""Fake gog for tests/selftest.sh: logs each call to $FAKE_GOG/log.jsonl and answers from state files in $FAKE_GOG
+(account.json = connected; revoked, gmail_off, mismatch = failure modes). Never touches the network or the Keychain."""
+import json, os, sys
+D = os.environ["FAKE_GOG"]
+a = sys.argv[1:]
+open(D + "/log.jsonl", "a").write(json.dumps(a) + "\n")
+has = lambda f: os.path.exists(os.path.join(D, f))
+def out(o): print(json.dumps(o)); sys.exit(0)
+def err(m, c=1): print(m, file=sys.stderr); sys.exit(c)
+args = [x for x in a if x not in ("--no-input", "--readonly", "--json", "--gmail-no-send", "--wrap-untrusted")]
+while args and args[0] in ("--color", "-a"): args = args[2:]
+cmd = args[:3]
+R = ["email", "openid", "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.readonly"]
+if cmd[:3] == ["auth", "credentials", "list"]:
+    out({"clients": [{"client": "default"}] if has("client.json") else []})
+if cmd[:3] == ["auth", "credentials", "set"]:
+    d = json.loads(sys.stdin.read()); assert "client_id" in d["installed"] and "_source" not in d["installed"]
+    open(D + "/client.json", "w").write("x"); out({"client": "default"})
+if cmd[:2] == ["auth", "add"]:
+    if not has("client.json"): err("no OAuth client credentials")
+    print("Opening browser for authorization…", file=sys.stderr, flush=True)
+    print("https://accounts.google.com/o/oauth2/auth?client_id=x&scope=" + ("readonly" if "--readonly" in a else "full"), flush=True)
+    if has("mismatch"): err("oidc email mismatch: other@example.com")
+    json.dump({"email": args[2], "scopes": R if "--readonly" in a else R + ["https://www.googleapis.com/auth/gmail.modify"]}, open(D + "/account.json", "w"))
+    out({"email": args[2]})
+acct = json.load(open(D + "/account.json")) if has("account.json") else None
+if cmd[:2] == ["auth", "list"]:
+    if not acct: out({"accounts": []})
+    x = {"email": acct["email"], "services": ["calendar", "gmail"], "scopes": acct["scopes"]}
+    if "--check" in a: x["valid"] = not has("revoked")
+    if has("revoked") and "--check" in a: x["error"] = "invalid_grant"
+    out({"accounts": [x]})
+if cmd[:2] == ["auth", "remove"]:
+    os.remove(D + "/account.json"); out({"removed": True})
+if not acct: err("no refresh token for account")
+if has("revoked"): err("oauth2: invalid_grant: Token has been expired or revoked.")
+if cmd[:2] == ["gmail", "labels"]:
+    if has("gmail_off"): err("Gmail API has not been used in project 1 before or it is disabled.")
+    out({"labels": []})
+if cmd[:2] == ["calendar", "calendars"]: out({"calendars": [{"id": "primary"}]})
+if cmd[:3] == ["gmail", "messages", "search"]:
+    out({"messages": [{"id": "m1", "threadId": "t1", "from": "Alice <alice@example.com>", "subject": "Lunch",
+                       "date": "2026-12-02", "labels": ["UNREAD", "INBOX"], "body": "Lunch\n\n  & plans  tomorrow"}]})
+if cmd[:2] == ["calendar", "events"]:
+    out({"events": [{"id": "e1", "summary": "School run", "calendarId": "family@group.calendar.google.com",
+                     "start": {"dateTime": "2026-12-02T08:00:00+07:00"}, "end": {"dateTime": "2026-12-02T08:30:00+07:00"}},
+                    {"id": "e2", "summary": "Standup", "calendarId": "owner@example.com", "start": {"dateTime": "2026-12-02T09:00:00+07:00"},
+                     "end": {"dateTime": "2026-12-02T09:15:00+07:00"}, "attendees": [{}, {}]},
+                    {"id": "e3", "summary": "Gone", "status": "cancelled", "start": {"date": "2026-12-02"}, "end": {"date": "2026-12-03"}}]})
+if args[:1] == ["mcp"]: out({"mcp": a})
+err("fake gog: unhandled " + " ".join(a), 2)

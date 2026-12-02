@@ -14,6 +14,8 @@ then ok "alta-google executable, syntax clean"; else fail "alta-google missing o
 if [[ -L $link && ${link:A} == ${src:A} ]]; then ok "$link -> $src"
 elif [[ -e $link ]]; then warn "$link points elsewhere (run scripts/install.sh)"
 else fail "$link missing (run scripts/install.sh)"; fi
+gog=$(command -v gog || true); for g in /opt/homebrew/bin/gog /usr/local/bin/gog; do [[ -z $gog && -x $g ]] && gog=$g; done
+[[ -n $gog ]] && ok "gog at $gog" || fail "gog missing (brew install openclaw/tap/gogcli)"
 oc=$(command -v openclaw || true); [[ -z $oc && -x $HOME/.openclaw/bin/openclaw ]] && oc=$HOME/.openclaw/bin/openclaw
 if [[ -n $oc ]]; then
   [[ $($oc config get mcp.servers.alta-google 2>/dev/null) == *alta-google* ]] && ok "OpenClaw mcp.servers.alta-google" \
@@ -22,9 +24,9 @@ fi
 st=$($src status --json 2>/dev/null); s=$(print -r -- $st | /usr/bin/python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d["state"], d.get("email") or "")' 2>/dev/null)
 case ${s%% *} in
   ok) ok "Google connected: ${s#* }" ;;
-  revoked) warn "Google access revoked for ${s#* }: reconnect with alta-google connect" ;;
-  no_client) warn "no Google OAuth client yet (alta-google connect --client <file>)" ;;
-  *) warn "Google not connected (${s:-unknown}): alta-google connect" ;;
+  revoked) warn "Google access revoked for ${s#* }: reconnect with alta-google connect --email <address>" ;;
+  no_gog) warn "gog missing: Google cannot connect" ;;
+  *) warn "Google not connected (${s:-unknown}): alta-google connect --email <address>" ;;
 esac
 print END
 (( fails == 0 ))
