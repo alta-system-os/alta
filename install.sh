@@ -1375,11 +1375,13 @@ printf '\nLog: %s\n' "$LOG"
 # What is left for the owner: Alta.app first (the dashboard checks its own next steps off), then only what needs you
 # outside it, and only what applies to this Mac (Tailscale if installed, 1Password if chosen, Telegram if skipped).
 ALTA_APP=""; for a in /Applications/Alta.app "$HOME/Applications/Alta.app"; do [ -d "$a" ] && { ALTA_APP="$a"; break; }; done
+# where it sits, worked out here: a case pattern's ")" inside "$(...)" breaks macOS bash 3.2
+ALTA_APP_DIR="~/Applications"; [ "${ALTA_APP#/Applications/}" = "$ALTA_APP" ] || ALTA_APP_DIR="Applications"
 n=0; next_line() { n=$((n + 1)); printf '  %d. %s\n' "$n" "$1"; [ -z "${2:-}" ] || printf '     %s\n' "$2"; }
 printf '\nAfter the install:\n'
 if [ -n "$ALTA_APP" ]; then
   next_line "Alta: your team, your dashboard and its next steps (they check themselves off as you go)." \
-    "Open it any time from $(case "$ALTA_APP" in /Applications/*) echo "Applications" ;; *) echo "~/Applications" ;; esac), Spotlight (type Alta) or Launchpad."
+    "Open it any time from $ALTA_APP_DIR, Spotlight (type Alta) or Launchpad."
 else next_line "Talk to your Daemon: openclaw dashboard (or Telegram, below)."; fi
 if [ "${TG_SKIP:-1}" = 0 ] && [ -n "${TG_BOT:-}" ]; then next_line "Telegram: your Daemon is @$TG_BOT, in your group."
 else next_line "Telegram (optional): ask your Daemon to set it up, in Alta or in chat."; fi

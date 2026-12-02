@@ -33,7 +33,13 @@ if [[ -n $gog ]]; then print "KEEP gog at $gog"
 else
   brew=$(command -v brew || true); for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [[ -z $brew && -x $b ]] && brew=$b; done
   if [[ -n $brew ]]; then print "INSTALL gog (brew install openclaw/tap/gogcli)"
-    run $brew install openclaw/tap/gogcli >/dev/null || { print "FAIL gog install"; rc=1; }
+    # brew can exit 1 for a side issue (a caveat, a cleanup) once gog is in place: judge by gog itself, and on a real
+    # failure say what brew said (its progress bars stripped)
+    blog=$(mktemp -t alta-gog); run $brew install openclaw/tap/gogcli >/dev/null 2>$blog || true
+    if (( ! DRY )) && [[ ! -x ${brew:h}/gog ]]; then
+      print "FAIL gog install: $(tr '\r' '\n' < $blog | grep -E '^(Error|Warning|==>)' | tail -3 | tr '\n' ' ')"; rc=1
+    elif (( ! DRY )); then print "OK gog installed at ${brew:h}/gog"; fi
+    rm -f $blog
   else print "FAIL gog missing and no Homebrew (see github.com/openclaw/gogcli)"; rc=1; fi
 fi
 src=$ROOT/$CMD; link=$LINKDIR/$CMD

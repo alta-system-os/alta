@@ -4293,6 +4293,16 @@ def workflows_checkout_step(opts):
     return path
 
 
+def script_failure(out, err):
+    """What a package script said went wrong: its own FAIL lines first (stdout), else the end of stderr without the
+    progress bars a download draws there."""
+    fails = [l.strip() for l in (out or "").splitlines() if l.startswith("FAIL")]
+    if fails:
+        return " | ".join(fails)[-500:]
+    lines = [l.strip() for l in (err or out or "").replace("\r", "\n").splitlines() if l.strip() and "#" * 3 not in l]
+    return " | ".join(lines[-3:])[-500:]
+
+
 def package_step(opts, pid, pin, env):
     mode = opts["mode"]
     path = os.path.join(expand(PACKAGES_DIR), pid)
@@ -4306,7 +4316,7 @@ def package_step(opts, pid, pin, env):
             script = os.path.join(path, pin.get(action) or f"scripts/{action}.sh")
             rc, out, err = run([script], env=env, cwd=path, timeout=600)
             if rc:
-                R.line("FAIL", label, f"{action} exited {rc}: {(err or out).strip()[-500:]}")
+                R.line("FAIL", label, f"{action} exited {rc}: {script_failure(out, err)}")
                 return False
         R.line("OK" if mode != "plan" else "DIFF", label, f"{pin['path']} (in Alta System OS)" + (" check passed" if mode != "plan" else ": install, check"))
         return True
@@ -4324,7 +4334,7 @@ def package_step(opts, pid, pin, env):
         script = os.path.join(path, pin.get(action) or f"scripts/{action}.sh")
         rc, out, err = run([script], env=env, cwd=path, timeout=600)
         if rc:
-            R.line("FAIL", label, f"{action} exited {rc}: {(err or out).strip()[-500:]}")
+            R.line("FAIL", label, f"{action} exited {rc}: {script_failure(out, err)}")
             return False
     R.line("OK", label, f"{pin.get('tag', '')} check passed")
     return True
