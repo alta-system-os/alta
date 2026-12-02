@@ -61,6 +61,13 @@ ol.next .c{font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums;wh
 .detail h3{margin:0 0 4px;font-size:17px}
 .detail p{margin:6px 0;color:var(--ink2);font-size:14px}
 .detail .who{color:var(--muted);font-size:13px}
+.detail .who a{color:var(--ink2);text-decoration:none;border-bottom:1px solid var(--line)}
+.detail .who a:hover{color:var(--ink)}
+.detail .who.step{margin-top:8px}
+.detail .io{margin-top:10px;font-size:13px;color:var(--muted)}
+.detail .io b{display:block;margin:8px 0 2px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
+.detail .io ul{margin:0;padding-left:16px}
+.detail .io li{margin:1px 0}
 .rule{margin-top:10px;font-size:13px;color:var(--muted)}
 details{margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
 summary{cursor:pointer;font-weight:600;font-size:15px}
@@ -386,6 +393,8 @@ function showDetail(id) {
   $('detail').innerHTML = `<h3>${esc(e.title)}</h3>
     <div class="who">${fmtDate(e.at)} at ${fmtTime(e.at)}${r.length ? ' · ' + esc(r[0][1].cadence) : ''}</div>` +
     (r.length ? r.map(([k, x]) => `<p>${esc(x.does)}</p><div class="who">Led by the ${esc(x.agent)}, reads the work of the ${esc(x.with.join(' and the '))} · skill ${esc(x.skill)}</div>` +
+      (x.reads ? `<div class="io"><b>Reads</b><ul>${x.reads.map(v => `<li>${esc(v)}</li>`).join('')}</ul><b>Gives</b><div>${esc(cap1(x.gives))}, and one question.</div></div>` : '') +
+      ($('links').hidden ? '' : `<div class="who step"><a href="universe.html?run=${esc(k)}#run">See it step by step</a></div>`) +
       insp(`<b>Inspiration</b> · ${esc(x.sky)}, ${esc(x.element)}, Holling ${HOLL[x.holling] || esc(x.holling)}<br>${esc(x.inspiration)}`)).join('') :
       `<p>The ${SKY.earth_days} days before each quarter turns: mode ${esc(SKY.earth.mode)}, ${esc(SKY.earth.work)}.</p>` +
       insp(`<b>Inspiration</b> · ${esc(cap1(SKY.earth.says))}: in the Chinese five-phase calendar, Earth closes every season.`)) +

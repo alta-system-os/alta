@@ -103,12 +103,67 @@ svg text{font-family:var(--font)}
 .reveal{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s ease}
 .reveal.in{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}}
+.sec.wide{grid-template-columns:minmax(0,1fr);gap:30px;align-items:start}
+.sec.wide .txt{max-width:780px}
+.stage{display:grid;gap:18px}
+.pick{display:flex;flex-wrap:wrap;gap:8px}
+.pick button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 14px;border-radius:999px;border:1px solid var(--line);font-size:14px;color:var(--ink2)}
+.pick button i{width:8px;height:8px;border-radius:50%;flex:none}
+.pick button small{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.pick button:hover{background:rgba(255,255,255,.04)}
+.pick button[aria-pressed=true]{color:var(--ink);background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.2)}
+.pick button:focus-visible,.ctrl button:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
+.run{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:22px;align-items:start}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:8px;counter-reset:st}
+.steps li{position:relative;padding:12px 14px 12px 50px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.02);transition:background .35s,border-color .35s,opacity .35s}
+.steps li::before{counter-increment:st;content:counter(st);position:absolute;left:14px;top:12px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:12.5px;font-weight:650;color:#08090A;background:var(--sun);transition:background .35s}
+.stage.playing .steps li{opacity:.4}
+.stage.playing .steps li::before{background:var(--faint)}
+.stage.playing .steps li.on{opacity:1;border-color:rgba(243,215,166,.5);background:rgba(243,215,166,.06)}
+.stage.playing .steps li.done{opacity:1}
+.stage.playing .steps li.on::before,.stage.playing .steps li.done::before{background:var(--sun)}
+.steps b{display:block;font-size:15.5px;font-weight:620}
+.steps code{display:block;margin-top:4px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--sun);white-space:pre-wrap;word-break:break-word}
+.steps span{display:block;margin-top:4px;color:var(--ink2);font-size:14px;line-height:1.45}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips em{font-style:normal;font-size:12.5px;padding:3px 9px;border-radius:999px;border:1px solid rgba(124,197,138,.45);background:rgba(124,197,138,.08);color:var(--ink);transition:all .3s}
+.stage.playing .chips em:not(.lit){color:var(--muted);border-color:var(--line);background:none}
+.out{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;position:sticky;top:72px}
+.steps .rl{display:block;padding-left:12px;text-indent:-12px;margin-top:3px}
+.paper{padding:16px 18px;border-radius:12px;background:#ECE6DA;color:#1d1c19;box-shadow:0 12px 34px rgba(0,0,0,.4);font-size:14px;min-height:236px}
+.paper h4,.board h4{margin:0;font-size:12px;font-weight:650;letter-spacing:.07em;text-transform:uppercase}
+.paper h4{color:#6b665c}
+.paper .fn{margin-top:2px;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#6b665c;word-break:break-all}
+.paper ul{margin:12px 0 0;padding-left:18px}
+.paper li{margin:5px 0;line-height:1.4;transition:opacity .35s,transform .35s}
+.paper .sig{margin-top:12px;font-size:12.5px;color:#6b665c}
+.board{padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);min-height:236px}
+.board h4{display:flex;justify-content:space-between;color:var(--muted)}
+.board h4 b{color:var(--ink);font-weight:650}
+.card{padding:10px 12px;border-radius:10px;background:#15171b;border:1px solid var(--line);margin-top:8px;border-left:3px solid var(--sun);transition:opacity .4s,transform .4s}
+.card b{display:block;font-size:13.5px;font-weight:600;line-height:1.35}
+.card small{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.card small span{font-size:11px;padding:1px 6px;border-radius:6px;background:rgba(255,255,255,.06);color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.ask{grid-column:1 / -1;display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:12px;border:1px solid rgba(243,215,166,.4);background:rgba(243,215,166,.06);transition:opacity .4s,transform .4s}
+.ask .av{flex:none;width:30px;height:30px;border-radius:50%;background:radial-gradient(circle,#F3D7A6 0 38%,rgba(210,163,92,.9) 39% 64%,transparent 66%)}
+.ask p{margin:0;font-size:15.5px;color:var(--ink)}
+.ask small{display:block;color:var(--muted);font-size:12.5px}
+.stage.playing .paper li:not(.in),.stage.playing .card:not(.in),.stage.playing .ask:not(.in){opacity:0;transform:translateY(6px)}
+.ctrl{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ctrl button{min-height:38px;padding:0 16px;border-radius:999px;border:1px solid rgba(243,215,166,.45);background:rgba(243,215,166,.1);color:var(--sun);font:600 14px var(--font);cursor:pointer}
+.ctrl small{color:var(--faint);font-size:13px}
+.yes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.yes div{padding:12px 14px;border-radius:12px;border:1px solid var(--line);font-size:14.5px;color:var(--ink2);line-height:1.5}
+.yes b{color:var(--ink);font-weight:620}
+@media (prefers-reduced-motion:reduce){.steps li,.chips em,.paper li,.card,.ask{transition:none}}
 @media (max-width:900px){
   .sec{grid-template-columns:minmax(0,1fr);gap:28px;padding:64px 0}
   .sec.flip .txt{order:0}
   .foot{grid-template-columns:minmax(0,1fr)}
   .wk{grid-template-columns:repeat(4,minmax(0,1fr))}
   .lv{grid-template-columns:minmax(0,1fr)}
+  .run,.out,.yes{grid-template-columns:minmax(0,1fr)}
+  .out{position:static}
   .hero .in{padding-bottom:40px}
 }
 @media (max-width:520px){
@@ -131,7 +186,7 @@ svg text{font-family:var(--font)}
 </header>
 
 <div class="bar"><div class="in">
-  <a href="#pulse">Pulse</a><a href="#day">Day</a><a href="#week">Week</a><a href="#cycle">Cycle</a><a href="#quarter">Quarter</a><a href="#year">Year</a><a href="#agents">Agents</a><a href="#rules">Rules</a>
+  <a href="#pulse">Pulse</a><a href="#day">Day</a><a href="#week">Week</a><a href="#cycle">Cycle</a><a href="#quarter">Quarter</a><a href="#year">Year</a><a href="#run">Inside a checkpoint</a><a href="#agents">Agents</a><a href="#rules">Rules</a>
   <span class="sp"></span>
   <div class="tog" role="group" aria-label="What to show"><button id="tTech" aria-pressed="false">Tech only</button><button id="tInsp" aria-pressed="true">With inspirations</button></div>
 </div></div>
@@ -202,6 +257,28 @@ svg text{font-family:var(--font)}
       <aside class="insp"><h3>Where it comes from</h3><p><em>The winter solstice</em>, the longest night of the year, when the days start to grow again. In the five phases winter is Water: rest, and the seed of what comes next.</p></aside>
     </div>
     <div class="vis"><svg id="vYear" viewBox="0 0 640 260" role="img" aria-label="One year of cycles"></svg></div>
+  </section>
+
+  <section class="sec wide reveal" id="run">
+    <div class="txt">
+      <p class="tag">Inside a checkpoint · <i id="runNow"></i></p>
+      <h2>A checkpoint, step by step</h2>
+      <p>Each checkpoint is a skill your Daemon follows on its own, on its day. It reads, it writes a note, it puts its proposals on the board as cards, and it asks you <strong>one question</strong>. It takes a few minutes. Nothing in your system changes until you say yes.</p>
+    </div>
+    <div class="stage" id="stage">
+      <div class="pick" id="runPick" role="group" aria-label="Choose a checkpoint"></div>
+      <div class="run">
+        <ol class="steps" id="runSteps"></ol>
+        <div class="out">
+          <div class="paper" id="runNote"></div>
+          <div class="board" id="runBoard"></div>
+          <div class="ask" id="runAsk"></div>
+        </div>
+      </div>
+      <div class="ctrl"><button id="runPlay">Play the run again</button><small>An example run: the note, the cards and the question are illustrations, not your data.</small></div>
+      <div class="yes"><div><b>You say yes.</b> The Daemon does it as a normal task and closes the card with its proof: a commit, a path, a command output.</div><div><b>You say no, or nothing.</b> The card stays or closes, and nothing moves. The next checkpoint sees your answer and does not ask again unless something changed.</div></div>
+      <aside class="insp"><h3>Where it comes from</h3><p id="runInsp"></p></aside>
+    </div>
   </section>
 
   <section class="sec reveal" id="agents">
@@ -488,8 +565,7 @@ function drawHolling(st) {
 function ritDetail() {
   const st = state(now()), rid = pick || SKY.phases[(MOONS.find(e => e.at > st.t) || {}).phase || 'new'].ritual, R = SKY.rituals[rid];
   const ph = Object.keys(SKY.phases).find(k => SKY.phases[k].ritual === rid), ev = MOONS.find(e => e.phase === ph && e.at > st.t);
-  const reads = { planning: 'how the last cycle ended, the board, the ideas waiting, the building slots, dated commitments', checkin: 'the cycle\'s goals, cards moved since planning, commits and merges, the Operator\'s status, modules running clean', scorecard: 'the pulse log, the board, merged work, backups and restore tests, the Reviewer\'s reports, the hypotheses H1 to H9', cleanup: 'the scorecard, dormant modules, dead automations, stale cards, the limits that were hit or never reached' }[rid];
-  const gives = { planning: 'a note, one card with up to three goals, building-slot proposals', checkin: 'a note, a comment on the goals card, up to two template proposals', scorecard: 'a note with the H1 to H9 table and a five-line reading for you; cards only for a decision', cleanup: 'a note, up to three archive proposals with their evidence, one card for the limits' }[rid];
+  const reads = R.reads.join(', '), gives = R.gives;
   $('cards').innerHTML = ['planning', 'checkin', 'scorecard', 'cleanup'].map(k => { const x = SKY.rituals[k], p = Object.keys(SKY.phases).find(q => SKY.phases[q].ritual === k), e = MOONS.find(m => m.phase === p && m.at > st.t);
     return `<button data-r="${k}" class="${k === rid ? 'on' : ''}"><b style="color:${EL[x.element]}">${esc(x.name)}</b><small>${e ? fmtDay(e.at) + ' · ' + until(e.at - st.t) : ''}</small><span>${esc(x.does.split('. ')[0].replace(/\.$/, ''))}.</span></button>`; }).join('');
   $('rit').innerHTML = `<h3>${esc(R.name)}</h3><div class="meta">${esc(R.cadence)}${ev ? ' · next ' + fmtDay(ev.at) + ' at ' + fmtTime(ev.at) : ''}</div><p>${esc(R.does)}</p>
@@ -588,6 +664,53 @@ function drawAgents() {
   $('ctl').innerHTML = CTL.map(([f, t, rule, how]) => `<li><b style="color:${EL[FN[f][3]]}">${FN[f][0]} limits ${FN[t][0]}</b><span>${esc(rule)}: ${esc(how)}${INSP ? ` <span class="iv" style="color:${MUTED}">(${FN[f][3]} restrains ${FN[t][3]})</span>` : ''}</span></li>`).join('');
 }
 
+/* ---------- inside a checkpoint: one run, step by step (example content from SKY.rituals[...].example) */
+const RUN_IDS = ['planning', 'checkin', 'scorecard', 'cleanup', 'quarterly', 'charter'];
+let runPick = null, runTimers = [];
+try { const q = new URLSearchParams(location.search).get('run'); if (RUN_IDS.includes(q)) runPick = q; } catch (e) {}   // universe.html?run=cleanup#run
+const nextOf = (rid, t) => EV.find(e => e.at > t && e.rituals.includes(rid));
+const ymd = t => { const d = L(t); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); };
+function runSel() { if (runPick) return runPick; const n = state(now()).nextRit; return n ? n.rituals[0] : 'planning'; }
+function runDraw() {
+  const st = state(now()), rid = runSel(), R = SKY.rituals[rid], ev = nextOf(rid, st.t), X = R.example || {};
+  const eid = ev ? ev.id : 'manual-' + ymd(st.t), day = ev ? ymd(ev.at) : ymd(st.t), nx = st.nextRit;
+  $('runNow').textContent = nx ? `next: ${SKY.rituals[nx.rituals[0]].name}, ${fmtDay(nx.at)}` : '';
+  $('runPick').innerHTML = RUN_IDS.map(k => { const x = SKY.rituals[k], e = nextOf(k, st.t);
+    return `<button data-r="${k}" aria-pressed="${k === rid}"><i style="background:${EL[x.element]}"></i>${esc(x.name)}<small>${e ? fmtShort(e.at) : ''}</small></button>`; }).join('');
+  const steps = [
+    ['On its day', `${ev ? fmtDay(ev.at) : 'today'} · 08:15 · alta-rhythm due`, `${R.name} falls today and its skill is installed: the Daemon wakes. Until then no AI model runs; the check is a small program.`],
+    ['Its context', `alta-rhythm context ${rid} --event ${eid}`, 'The period to read, the note to write, and your own rules for this checkpoint, when you wrote some.'],
+    ['It reads', '', 'Written work only: it never wakes or messages another agent.', R.reads],
+    ['It decides', '', '', null, R.rules],
+    ['It writes', `~/.local/share/rhythms/${day}-${rid}.md`, cap1(R.gives) + '.'],
+    ['It asks, then records', `alta-rhythm record ${rid} ${eid}`, 'One question for you, then the run is recorded. A run that left no record is tried once more after 6 hours, then left to you.'],
+  ];
+  $('runSteps').innerHTML = steps.map(([b, code, txt, chips, list]) => `<li><b>${esc(b)}</b>${code ? `<code>${esc(code)}</code>` : ''}${txt ? `<span>${esc(txt)}</span>` : ''}${list ? `<span>${list.map(r => `<span class="rl">· ${esc(cap1(r))}</span>`).join('')}</span>` : ''}${chips ? `<div class="chips">${chips.map(c => `<em>${esc(cap1(c))}</em>`).join('')}</div>` : ''}</li>`).join('');
+  $('runNote').innerHTML = `<h4>Note · ${esc(R.name)}</h4><div class="fn">${esc(day)}-${esc(rid)}.md</div><ul>${(X.note || []).map(l => `<li>${esc(l)}</li>`).join('')}</ul><div class="sig">Proposals: ${(X.cards || []).length} card${(X.cards || []).length === 1 ? '' : 's'} · Question: 1</div>`;
+  $('runBoard').innerHTML = `<h4><span>Waiting on you</span><b>${(X.cards || []).length}</b></h4>` + (X.cards || []).map(c => `<div class="card"><b>${esc(c)}</b><small><span>blocked</span><span>wait:you</span><span>src:rhythms</span><span>rhythm:${esc(rid)}</span></small></div>`).join('');
+  $('runAsk').innerHTML = `<span class="av" aria-hidden="true"></span><p>${esc(X.question || '')}<small>Your Daemon asks one thing. Everything else waits on the board.</small></p>`;
+  $('runInsp').textContent = `${cap1(R.sky)} · ${R.element}${HOLL[R.holling] ? ' · Holling ' + HOLL[R.holling] : ''}. ${R.inspiration}`;
+}
+function runPlay() {
+  runTimers.forEach(clearTimeout); runTimers = [];
+  const stage = $('stage'); runDraw();
+  if (RM) { stage.classList.remove('playing'); return; }
+  stage.classList.add('playing');
+  const lis = [...$('runSteps').children], at = (ms, fn) => runTimers.push(setTimeout(fn, ms));
+  let t = 250;
+  lis.forEach((li, i) => {
+    at(t, () => { lis.forEach((x, j) => { x.classList.toggle('on', j === i); x.classList.toggle('done', j < i); }); }); t += 650;
+    if (i === 2) li.querySelectorAll('.chips em').forEach(em => { at(t, () => em.classList.add('lit')); t += 230; });
+    if (i === 4) { $('runNote').querySelectorAll('li').forEach(x => { at(t, () => x.classList.add('in')); t += 260; });
+                   $('runBoard').querySelectorAll('.card').forEach(x => { at(t, () => x.classList.add('in')); t += 330; }); }
+    if (i === 5) { at(t, () => $('runAsk').classList.add('in')); t += 500; }
+  });
+  at(t + 600, () => { lis.forEach(x => { x.classList.remove('on'); x.classList.add('done'); }); stage.classList.remove('playing'); });
+}
+$('runPick').onclick = e => { const b = e.target.closest('button[data-r]'); if (b) { runPick = b.dataset.r; runPlay(); } };
+$('runPlay').onclick = runPlay;
+new IntersectionObserver((es, o) => { if (es.some(e => e.isIntersecting)) { o.disconnect(); runPlay(); } }, { threshold: 0.3 }).observe($('stage'));
+
 /* ---------- footer, links, reveal, nav */
 $('src').textContent = `Computed on this machine on ${fmtDay(SKY.now.unix)} at ${fmtTime(SKY.now.unix)} (${SKY.now.tz}, ${SKY.now.hemisphere}ern hemisphere). The checkpoints fall on the four main phases of the Moon and the quarters on the equinoxes and solstices, computed with the algorithms of Jean Meeus to about a minute, with no network.`;
 if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) $('back').hidden = true;
@@ -599,7 +722,7 @@ const links = [...document.querySelectorAll('.bar a')];
 const nav = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) links.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id)); }, { rootMargin: '-45% 0px -50% 0px' });
 document.querySelectorAll('main .sec').forEach(s => nav.observe(s));
 
-function drawAll() { live(); drawPulse(); drawDay(); drawWeek(); drawCycle(); ritDetail(); drawQuarter(); modesList(); drawYear(); drawAgents(); }
+function drawAll() { live(); drawPulse(); drawDay(); drawWeek(); drawCycle(); ritDetail(); drawQuarter(); modesList(); drawYear(); drawAgents(); if (!$('stage').classList.contains('playing')) runDraw(); }
 heroSize(); addEventListener('resize', heroSize);
 setInsp(INSP);
 setInterval(() => { live(); }, 1000);

@@ -140,6 +140,80 @@ RITUALS = {
 }
 RITUAL_ORDER = ["planning", "checkin", "scorecard", "cleanup", "quarterly", "charter"]
 
+# Inside each checkpoint: what its skill reads, how it decides, what it gives (workflows/rhythms/skills/<skill>/SKILL.md
+# is the procedure; this is its summary for the pages and `alta-rhythm rituals`). `example` is an illustrative run with
+# generic content, always shown as an example, never as the owner's data.
+RUNBOOK = {
+    "planning": {
+        "reads": ["the last Scorecard and Cleanup notes", "the board: open, waiting on you, closed",
+                  "MANIFEST: the modules in build", "the Architect's inbox: ideas and questions", "the mode and the quarter"],
+        "rules": ["one to three goals, each measurable at the Scorecard", "at most two modules in build at once (H2)",
+                  "what you refused stays refused, unless something changed"],
+        "gives": "a note, one card per goal, build-slot proposals",
+        "example": {"note": ["The last cycle in three lines", "Proposed goals: 3", "Build slots: 1 of 2 in use",
+                             "What waits: 4 ideas, named"],
+                    "cards": ["Planning · finish the notes sync before a new build", "Planning · ship the weekly digest",
+                              "Planning · open a build slot for the reader app"],
+                    "question": "Which goal comes first?"}},
+    "checkin": {
+        "reads": ["the Planning cards of this cycle", "the commits since the cycle started",
+                  "operator-act status: pulse and anomalies", "the improve loop's ledger", "cards with no move for 7 days"],
+        "rules": ["each goal: moving, stuck or not started, with its evidence", "a stuck goal names its one missing input",
+                  "a pattern that ran clean all period can become a template (H8)"],
+        "gives": "a note, up to two cards: unblock a goal, make a template",
+        "example": {"note": ["Goals: 2 moving, 1 stuck", "What moved: 23 commits in 4 modules",
+                             "Health: pulse green, 1 anomaly cleared", "Template candidate: 1"],
+                    "cards": ["Check-in · unblock the weekly digest (needs your sources)",
+                              "Check-in · make the restore check a template"],
+                    "question": "Can you send the sources for the digest?"}},
+    "scorecard": {
+        "reads": ["alta-rhythm measure: the pulse log in numbers", "alta-backup status: snapshots, restore test",
+                  "operator-act status: runtime errors", "the Reviewer's reports", "the Planning goals on the board"],
+        "rules": ["each hypothesis H1 to H9: holds, fails or no data", "never invent a number",
+                  "three failing Scorecards in a row: proposed for removal at the Charter review"],
+        "gives": "a note with the numbers table, up to two cards: a fix, a missing measure",
+        "example": {"note": ["H1 resources: 2 RAM-low samples, 1 overlap", "H2 build: 2 of 2 slots, 1 module shipped",
+                             "H3 backups: restore test green", "Goals: 2 of 3 done"],
+                    "cards": ["Scorecard · fix two heavy jobs that overlapped at night (H1)",
+                              "Scorecard · measure the lead time from build to run (H2)"],
+                    "question": "Space the night jobs 30 minutes apart?"}},
+    "cleanup": {
+        "reads": ["30 days of usage: commits, runs, readers", "automations that failed every run",
+                  "cards idle for 30 days", "the Reviewer's retention proposals", "the limits, next to the last Scorecard"],
+        "rules": ["no proposal without 30 days of evidence (H5)", "something depends on it: not proposed",
+                  "at most three endings, all reversible: archive, never delete"],
+        "gives": "a note, up to three ending cards with their evidence and how to undo",
+        "example": {"note": ["Considered: 9 candidates", "Proposed: 3 endings, with evidence",
+                             "How to undo: listed for each", "Limits: the RAM threshold was never hit"],
+                    "cards": ["Cleanup · archive the old export job (no run in 41 days)",
+                              "Cleanup · retire the duplicate calendar sync", "Cleanup · close 6 idle cards"],
+                    "question": "Archive the old export job?"}},
+    "quarterly": {
+        "reads": ["the quarter's checkpoint notes", "alta-rhythm measure over the quarter",
+                  "the invariants (lifecycle.md section 4)", "decision-cache.py due: decisions expiring",
+                  "alta-mode get: the current mode"],
+        "rules": ["each invariant: holds or not, with its evidence", "a mode proposed with one line of why: you choose",
+                  "never changes the mode itself"],
+        "gives": "a note, up to three cards: the mode, the decisions due, an invariant to fix",
+        "example": {"note": ["The quarter: 3 cycles, 7 of 9 goals", "Invariants: all hold", "Decisions due: 2",
+                             "Proposed mode: rest"],
+                    "cards": ["Quarterly review · mode rest for the next quarter",
+                              "Quarterly review · 2 decisions expire next quarter"],
+                    "question": "Mode rest for the next quarter?"}},
+    "charter": {
+        "reads": ["every checkpoint note of the year", "the rules registry", "the hypotheses H1 to H9",
+                  "the charter and its addendum"],
+        "rules": ["in: a rule that held all year, never excepted", "out: a hypothesis that failed three Scorecards",
+                  "the exact amendment text in the note: no edit, no branch"],
+        "gives": "a note with the exact amendment text, one card",
+        "example": {"note": ["The year: 12 cycles, 4 quarters", "Hypotheses: 6 hold, 1 fails, 2 no data",
+                             "In: 2 rules", "Out: 1 hypothesis"],
+                    "cards": ["Charter review · amendments for the year (2 in, 1 out)"],
+                    "question": "Do you accept these amendments?"}},
+}
+for _rid, _run in RUNBOOK.items():
+    RITUALS[_rid].update(_run)
+
 
 # ---------------------------------------------------------------- time helpers
 def jd_from_unix(t):

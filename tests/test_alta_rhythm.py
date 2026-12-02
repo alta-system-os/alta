@@ -62,6 +62,21 @@ class Calendar(unittest.TestCase):
             self.assertEqual(r["skill"], f"rhythm-{rid}")
             self.assertTrue(r["name"] and r["does"] and r["sky"] and r["inspiration"])
 
+    def test_every_ritual_has_its_runbook(self):
+        # What the pages show inside a checkpoint: reads, rules, gives, and one example run with one question.
+        self.assertEqual(set(R.RUNBOOK), set(R.RITUAL_ORDER))
+        for rid in R.RITUAL_ORDER:
+            r = R.RITUALS[rid]
+            self.assertGreaterEqual(len(r["reads"]), 3, rid)
+            self.assertGreaterEqual(len(r["rules"]), 2, rid)
+            self.assertTrue(r["gives"].startswith("a note"), rid)
+            ex = r["example"]
+            self.assertTrue(1 <= len(ex["cards"]) <= 3, rid)
+            self.assertTrue(all(c.startswith(r["name"] + " · ") for c in ex["cards"]), rid)
+            self.assertTrue(ex["note"] and ex["question"].endswith("?"), rid)
+            text = json.dumps(r, ensure_ascii=False)
+            self.assertNotIn("\u2014", text, rid)
+
     def test_event_ids_carry_the_utc_date_and_tech_title_first(self):
         ev = R.events(NEW_MOON - 3600, NEW_MOON + 3600)
         e = [x for x in ev if x["kind"] == "moon"][0]

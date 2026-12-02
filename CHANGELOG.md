@@ -19,6 +19,9 @@ Rhythms (lifecycle v2 section 7): maintenance on a fixed calendar, tech first.
 - Pages next to the galaxy: the live clock (`views/rhythms/rhythms.html`) and "How your system keeps time"
   (`views/rhythms/universe.html`), tech first with the inspirations behind a toggle. `alta-map build` renders them;
   the galaxy header links to them.
+- Inside a checkpoint: each checkpoint carries what its skill reads, the rules it applies and what it gives
+  (`RUNBOOK` in `lib/alta_rhythm.py`). The universe page plays one run step by step (due, context, reads, decides,
+  writes the note, asks one question, records) with a generic example; the live clock links to it.
 - `docs/rhythms.md`, `tests/test_alta_rhythm.py`; `pulse.py` and `lifecycle.md` point to the module.
 
 ## v0.2.2 (2026-11-30)
