@@ -35,10 +35,10 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     send(404, {ok: false}); }); });
   await new Promise(r => tg.listen(0, '127.0.0.1', r));
   const TG_API = 'http://127.0.0.1:' + tg.address().port;
-  const start = async () => { const ready = F('ready' + Date.now());
+  const start = async (extra = []) => { const ready = F('ready' + Date.now());
     server = spawn('python3', [path.join(ROOT, 'install/onboarding/server.py'), '--page', PAGE, '--ready', ready,
       '--answers', F('onboarding.json'), '--state', F('app.json'), '--chats', F('chats.json'), '--chat', 'demo', '--idle-timeout', '300',
-      '--telegram-handoff', F('telegram.json'), '--embeddings-handoff', F('embeddings.json')],
+      '--telegram-handoff', F('telegram.json'), '--embeddings-handoff', F('embeddings.json'), ...extra],
       {stdio: 'ignore', env: {...process.env, ALTA_TELEGRAM_API: TG_API, ALTA_BOOTSTRAP_FULLNAME: 'Maya Lopez', ALTA_BOOTSTRAP_LOCALE: 'fr_FR', ALTA_BOOTSTRAP_TZ: 'Europe/Paris'}});
     for (let i = 0; i < 100 && !fs.existsSync(ready); i++) await sleep(50);
     await sleep(50); return JSON.parse(fs.readFileSync(ready)).url; };
@@ -190,7 +190,23 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     if (!await p2.ev('[...document.querySelectorAll("#log .msg")].some(m => m.textContent === "Move my 3pm")')) throw Error('history lost');
     console.log('PASS restart: the app opens on the dashboard, chat history kept');
 
-    // ---- 6. narrow window
+    // ---- 6. waiting while the install runs: a tip tied to the step, a question to keep for the chat
+    server.kill(); await sleep(200);
+    fs.writeFileSync(F('app.json'), JSON.stringify({film_seen: true, met: ['daemon', 'architect', 'operator', 'reviewer', 'guardian']}), {mode: 0o600});
+    fs.writeFileSync(F('status'), 'Telegram (your agents\' chat)\n'); fs.writeFileSync(F('progress'), '17 24\n');
+    url = await start(['--status', F('status'), '--done', F('done.json')]); const p3 = await c.page(1440, 900);
+    await p3.go(url, 'body'); await p3.go(url.split('/?')[0] + '/app.html?fast=1', 'body');
+    await p3.until('document.querySelector(".wtry")', 8000, 'waiting panel');
+    if (!/talk to you from my phone/.test(await p3.ev('document.querySelector(".wtry").textContent'))) throw Error('tip not tied to the Telegram step');
+    if (!/step 17 of 24/.test(await p3.ev('document.querySelector(".wmeta").textContent'))) throw Error('progress missing');
+    shots.push(await p3.shot('waiting'));
+    await p3.click('.wtry'); fs.writeFileSync(F('done.json'), '{"ok": true, "fails": 0}');
+    await p3.until('[...document.querySelectorAll("#stream .primary")].some(b => !b.disabled)', 8000, 'install done');
+    await p3.click('#stream .primary'); await sleep(400);
+    if (!/talk to you from my phone/.test(await p3.ev('document.getElementById("text").value'))) throw Error('picked question not in the chat box');
+    console.log('PASS waiting: tip follows the install step, progress shown, the picked question waits in the chat box');
+
+    // ---- 7. narrow window
     await p2.size(390, 844); await sleep(400); shots.push(await p2.shot('home-mobile'));
     if (await p2.ev('document.documentElement.scrollWidth > innerWidth')) throw Error('narrow overflow');
     if (c.errors.length) throw Error('page errors:\n' + c.errors.join('\n'));

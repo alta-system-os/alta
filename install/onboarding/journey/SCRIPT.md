@@ -136,6 +136,17 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t60 | One thing: for now, I read mail and calendar through Claude. Your briefing starts with your tasks and notes; mail and calendar join the day you add Claude. |
 | t61 | Here's how to export them. It takes a minute, then a link comes by email. |
 | t62 | The file stays on this Mac. I keep what matters, and you can see everything I kept. |
+| t63 | Right now I'm fetching the tools I'll work with, from trusted sources only. Nothing of yours leaves this Mac while I do it. |
+| t64 | This is where your memory will live. Each night I sort what you told me: what matters stays, the rest fades. A bit like sleep does for you. |
+| t65 | Now my mind is being set up. You can change it any time: a local model keeps every word here, Claude or Codex think faster. |
+| t66 | Now I get my hands: the part that lets me act on this Mac, and only here. Anything that would leave it waits for your yes. |
+| t67 | Telegram is how you'll reach me from your phone. Each of the four gets its own topic, so things stay tidy. |
+| t68 | Now the four arrive: the Architect, the Operator, the Reviewer and the Guardian. Each gets its own space, and its own rules. |
+| t69 | Last step: I check that everything really works, one thing at a time. If something doesn't, I'll tell you, and we fix it together. |
+| t70 | One rule never changes: nothing goes out in your name without your yes. A message, a payment, a post: I always ask first. |
+| t71 | Talk to me the way you'd talk to a person. Tell me what's on your mind: I'll remember it, and sort it tonight. |
+| t72 | If you ask me the same thing three times, the Architect will offer to build a tool for it. You decide. |
+| t73 | Each morning, the Operator can send you a short briefing: what's on today, and what needs you. |
 
 ## Beats
 

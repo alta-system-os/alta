@@ -107,6 +107,12 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
 #log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
 #log .empty{color:var(--dim);font-size:14px;margin:auto;text-align:center;max-width:300px}
 .sugs{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:18px}.sugs .chip{font-size:13px}
+.wait{margin:0 0 20px;padding:14px 16px;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:rgba(255,255,255,.03)}
+.wlabel{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--soft);margin-bottom:8px}
+.wtip p{margin:6px 0 10px;color:var(--ink);font-size:14.5px;line-height:1.45}.wtag{font-size:12px;font-weight:500;color:var(--gold)}
+.wtry{font-size:12.5px;text-align:left}.wnav{display:flex;justify-content:space-between;margin-top:6px}
+.wbar{height:3px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:12px}.wbar i{display:block;height:100%;width:0;background:var(--gold);transition:width .8s}
+.wmeta{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--soft);margin-top:6px}
 .recap{list-style:none;padding:0;display:flex;flex-direction:column;gap:10px;margin:4px 0 22px}
 .recap li{display:grid;grid-template-columns:22px 92px 1fr;align-items:center;gap:10px;font-size:13.5px}
 .recap li b{font-weight:500;color:var(--ink)}.recap li span{color:var(--soft)}.recap .orb{width:18px;height:18px}
@@ -585,15 +591,81 @@ async function finale(){ view.focus = -1; tween({flow: 1, beam: 0}, 1600); const
   f.append(h, p, recap, go); $("stream").appendChild(f);
   const n = dname(); h.append(el("em", "", n), document.createTextNode(" is waking up."));
   const set = (title, text) => { h.replaceChildren(el("em", "", n), document.createTextNode(title)); p.textContent = text; };
-  go.onclick = async () => { go.disabled = true; await saveState({onboarded: true}); home(); };
+  go.onclick = async () => { go.disabled = true; await saveState({onboarded: true}); home();
+    if (afterPrompt){ $("text").value = afterPrompt; $("text").focus(); } };
   if (!SYS.installing){ set(" is awake.", "Your agents are in place. Everything you said is saved on this Mac."); return; }
   go.disabled = true; go.textContent = "Finishing the install";
+  const w = waitPanel(n); f.insertBefore(w.el, recap);
   for (;;){ let s; try { s = await get("/api/status"); } catch { break; }
-    if (s.done){ if (s.done.ok) set(" is awake.", "The install is finished. Your team is in place.");
+    w.update(s);
+    if (s.done){ w.end(); if (s.done.ok) set(" is awake.", "The install is finished. Your team is in place.");
       else set(" is almost awake.", `The install finished with ${s.done.fails || "some"} check${s.done.fails === 1 ? "" : "s"} to look at. ${n} will help you with ${s.done.fails === 1 ? "it" : "them"}.`);
       if (s.done.telegram) SYS.telegram = s.done.telegram; probe(); break; }
-    set(" is waking up.", (s.status || "Installing your system").trim() + "…"); await sleep(1500); }
+    set(" is waking up.", "Your Mac is setting everything up. It takes a few minutes; here is what is happening."); await sleep(1500); }
   go.disabled = false; go.textContent = "Open your universe"; }
+
+// While the install runs: what it is doing now, in plain words, voiced once, with something to try afterwards.
+// re: matched against the installer's current step (install.sh step()); tips without re fill the quiet stretches.
+const TIPS = [
+  {id: "t63", re: /Preflight|Machine|Power|Homebrew|CLI packages|Apps|PATH/, tag: "Tools",
+   text: "Right now I'm fetching the tools I'll work with, from trusted sources only. Nothing of yours leaves this Mac while I do it.",
+   try: "What did you install on my Mac, and why?"},
+  {id: "t64", re: /Bun|gbrain|Folders/, tag: "Memory",
+   text: "This is where your memory will live. Each night I sort what you told me: what matters stays, the rest fades. A bit like sleep does for you.",
+   try: "What do you remember about me so far?"},
+  {id: "t65", re: /model|Claude Code/, tag: "Mind",
+   text: "Now my mind is being set up. You can change it any time: a local model keeps every word here, Claude or Codex think faster.",
+   try: "Which mind are you using, and what leaves the Mac?"},
+  {id: "t66", re: /OpenClaw|Alta System OS/, tag: "Body",
+   text: "Now I get my hands: the part that lets me act on this Mac, and only here. Anything that would leave it waits for your yes.",
+   try: "What can you do on this Mac without asking me?"},
+  {id: "t67", re: /Telegram/, tag: "Phone",
+   text: "Telegram is how you'll reach me from your phone. Each of the four gets its own topic, so things stay tidy.",
+   try: "Show me how to talk to you from my phone."},
+  {id: "t68", re: /Your setup|1Password/, tag: "Team",
+   text: "Now the four arrive: the Architect, the Operator, the Reviewer and the Guardian. Each gets its own space, and its own rules.",
+   try: "Who does what in my team?"},
+  {id: "t69", re: /Verification/, tag: "Check",
+   text: "Last step: I check that everything really works, one thing at a time. If something doesn't, I'll tell you, and we fix it together.",
+   try: "Did everything install correctly?"},
+  {id: "t70", tag: "Your yes",
+   text: "One rule never changes: nothing goes out in your name without your yes. A message, a payment, a post: I always ask first.",
+   try: "What will you always ask me before doing?"},
+  {id: "t71", tag: "Talking",
+   text: "Talk to me the way you'd talk to a person. Tell me what's on your mind: I'll remember it, and sort it tonight.",
+   try: "Here's what's on my mind this week:"},
+  {id: "t72", tag: "Building",
+   text: "If you ask me the same thing three times, the Architect will offer to build a tool for it. You decide.",
+   try: "What could the Architect build for me?"},
+  {id: "t73", tag: "Mornings",
+   text: "Each morning, the Operator can send you a short briefing: what's on today, and what needs you.",
+   try: "What will my morning briefing look like?"}];
+let afterPrompt = "";   // a "try asking" the owner picked while waiting: it waits in the chat box once the universe opens
+function waitPanel(n){
+  const box = el("div", "wait fade"), bar = el("div", "wbar"), fill = el("i"), meta = el("div", "wmeta"), stepEl = el("span"), cnt = el("span");
+  const card = el("div", "wtip"), tag = el("b", "wtag"), txt = el("p"), tryB = el("button", "chip wtry"), nav = el("div", "wnav");
+  const prev = el("button", "later", "‹"), next = el("button", "later", "Another one ›");
+  bar.appendChild(fill); meta.append(stepEl, cnt); nav.append(prev, next); card.append(tag, txt, tryB, nav);
+  box.append(el("small", "wlabel", "While you wait"), card, bar, meta);
+  const seen = [], quiet = TIPS.filter(t => !t.re); let at = -1, shownAt = 0, lastStatus = "", over = false;
+  const show = (t, voice) => { tag.textContent = t.tag; txt.textContent = t.text; shownAt = performance.now();
+    tryB.textContent = "Ask " + n + ": " + t.try; tryB.setAttribute("aria-pressed", String(afterPrompt === t.try));
+    tryB.onclick = () => { afterPrompt = afterPrompt === t.try ? "" : t.try; tryB.setAttribute("aria-pressed", String(!!afterPrompt));
+      tryB.title = afterPrompt ? "It will wait in the chat box when you open your universe" : ""; };
+    card.classList.remove("fade"); void card.offsetWidth; card.classList.add("fade");
+    if (voice && !playing) speak(t.id); };
+  const go = (i, voice) => { at = i; if (!seen.includes(TIPS[i])) seen.push(TIPS[i]); show(TIPS[i], voice); };
+  prev.onclick = () => { const k = seen.indexOf(TIPS[at]); if (k > 0) show(seen[k - 1], false), at = TIPS.indexOf(seen[k - 1]); };
+  next.onclick = () => { const left = TIPS.filter(t => !seen.includes(t)); go(TIPS.indexOf(left[0] || TIPS[(at + 1) % TIPS.length]), true); };
+  return {el: box,
+    update(s){ if (over) return; const st = (s.status || "").trim();
+      if (s.total){ fill.style.width = Math.round(100 * (s.step || 0) / s.total) + "%"; cnt.textContent = `step ${s.step || 0} of ${s.total}`; }
+      stepEl.textContent = st || "Installing your system";
+      if (st !== lastStatus){ lastStatus = st; const t = TIPS.find(t => t.re && t.re.test(st));
+        if (t && !seen.includes(t)) return go(TIPS.indexOf(t), true); }
+      if (at < 0) return go(TIPS.indexOf(quiet[0]), true);
+      if (!playing && performance.now() - shownAt > 18000){ const t = quiet.find(t => !seen.includes(t)); if (t) go(TIPS.indexOf(t), true); } },
+    end(){ over = true; fill.style.width = "100%"; cnt.textContent = ""; stepEl.textContent = "Done"; }}; }
 
 // What each agent took on, in one line, from the answers.
 function recapLines(){ const out = [], M = {local: "a local model, nothing leaves", claude: "Claude, once you sign in", codex: "Codex, once you sign in"};
