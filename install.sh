@@ -352,6 +352,37 @@ for name,value in json.loads(gzip.decompress(base64.b64decode(sys.stdin.read()))
   ) </dev/null >/dev/null 2>&1 &
   WELCOME_PID=$!
 }
+# "Daemon · rhythm" (key alta:rhythms:ritual) is created disabled by alta-bootstrap; a fresh install turns it on once
+# (the owner chose Alta's rhythms by installing). The marker keeps a later run from turning it back on after the owner
+# turned it off. The trigger needs no model: it fires an agent turn only on a checkpoint day.
+RHYTHM_PYCODE='
+import json, subprocess, sys
+oc = sys.argv[1]
+def call(argv):
+    r = subprocess.run([oc] + argv, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+page = call(["automations", "list", "--all", "--json"]); jobs = []
+while page:
+    jobs += page.get("jobs") or []
+    if not page.get("hasMore"): break
+    page = call(["gateway", "call", "cron.list", "--params", json.dumps({"includeDisabled": True, "offset": page.get("nextOffset", len(jobs)), "limit": 200})])
+for j in jobs:
+    if j.get("declarationKey") == "alta:rhythms:ritual" or j.get("name") == "Daemon · rhythm":
+        print(("on " if j.get("enabled") else "off ") + str(j.get("id"))); break
+'
+rhythm_on() {
+  local mark="$HOME/.config/alta/rhythm-enabled" st id
+  [ ! -f "$mark" ] && command -v openclaw >/dev/null 2>&1 || return 0
+  read -r st id < <("$(answers_python)" -I -c "$RHYTHM_PYCODE" "$(command -v openclaw)" 2>/dev/null) || true
+  case "${st:-}" in
+    on) : ;;
+    off) openclaw automations enable "$id" >/dev/null 2>&1 \
+           || { warn "could not turn on \"Daemon · rhythm\": ask your Daemon to turn it on"; return 0; } ;;
+    *) warn "\"Daemon · rhythm\" is not there yet: run this command again"; return 0 ;;
+  esac
+  mkdir -p "$(dirname "$mark")" && : >"$mark"
+  ok "\"Daemon · rhythm\" is on: your Daemon runs the checkpoints of the cycle (planning, check-in, scorecard, cleanup)"
+}
 # Snapshot once before plan, so apply/check cannot silently change the reviewed workflow selection.
 welcome_selection() {
   local selected="" id
@@ -361,9 +392,10 @@ welcome_selection() {
     fi
   elif [ "${ANSWERS_IMPORTED:-0}" = 1 ]; then selected="$ANSWERS_WORKFLOWS"   # answered on the website, no app
   else return 0; fi
-  # Every onboarded install: native Gmail and Calendar tools for every agent (nothing connects until the owner signs in to Google)
-  selected="google${selected:+,$selected}"
-  for id in google briefing remarkable ipad; do
+  # Every onboarded install: native Gmail and Calendar tools for every agent (nothing connects until the owner signs in to
+  # Google), and the rhythms (the maintenance checkpoints: skills, the Rhythms and How it works pages, "Daemon · rhythm")
+  selected="google,rhythms${selected:+,$selected}"
+  for id in google rhythms briefing remarkable ipad; do
     case ",$selected," in *",$id,"*) case ",$WORKFLOW_SELECTION," in *",$id,"*) ;; *) WORKFLOW_SELECTION="${WORKFLOW_SELECTION:+$WORKFLOW_SELECTION,}$id" ;; esac ;; esac
   done
   [ -z "$WORKFLOW_SELECTION" ] || PILOT_ARGS=(--with "$WORKFLOW_SELECTION")
@@ -1301,7 +1333,8 @@ else
       if [ -n "$TG_TOKEN" ]; then TELEGRAM_BOT_TOKEN="$TG_TOKEN" bootstrap_run apply --yes ${BOOT_ARGS[@]+"${BOOT_ARGS[@]}"} </dev/tty
       else bootstrap_run apply --yes ${BOOT_ARGS[@]+"${BOOT_ARGS[@]}"} </dev/tty; fi
       BOOT_RC=$?
-      [ "$BOOT_RC" = 0 ] || warn "alta-bootstrap apply stopped (exit $BOOT_RC): read its FAIL line above, fix it, run this command again" ;;
+      [ "$BOOT_RC" = 0 ] || warn "alta-bootstrap apply stopped (exit $BOOT_RC): read its FAIL line above, fix it, run this command again"
+      [ "$BOOT_RC" != 0 ] || case ",$WORKFLOW_SELECTION," in *,rhythms,*) rhythm_on ;; esac ;;
   esac
   if [ -n "$EMB_KEY" ]; then
     if [ "$EMB_PROV" = openai ]; then unset OPENAI_API_KEY; else unset VOYAGE_API_KEY; fi

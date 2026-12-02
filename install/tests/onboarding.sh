@@ -76,18 +76,35 @@ WORKFLOW_SELECTION=sunrise,ipad
 PILOT_ARGS=()
 warn(){ echo "$*"; }
 welcome_selection
-[ "$WORKFLOW_SELECTION" = sunrise,ipad,google,briefing ]
+[ "$WORKFLOW_SELECTION" = sunrise,ipad,google,rhythms,briefing ]
 [ "${PILOT_ARGS[0]}" = --with ]
-[ "${PILOT_ARGS[1]}" = sunrise,ipad,google,briefing ]
+[ "${PILOT_ARGS[1]}" = sunrise,ipad,google,rhythms,briefing ]
 WELCOME_STARTED=0; TTY_OK=0
 welcome_start
 [ "$WELCOME_STARTED" = 0 ]
 TTY_OK=1; ALTA_NO_WELCOME=1
 welcome_start
 [ "$WELCOME_STARTED" = 0 ]
+# "Daemon · rhythm": turned on once (a fake openclaw: list then enable), marker written, never again after that
+ok(){ echo "ok $*"; }
+FAKE="$HOME/fakebin"; mkdir -p "$FAKE"
+cat >"$FAKE/openclaw" <<'OC'
+#!/bin/bash
+echo "$*" >>"$HOME/oc.log"
+case "$1 $2" in
+  "automations list") printf '{"jobs":[{"id":"a1","name":"Other","enabled":false},{"id":"r9","name":"Daemon \\u00b7 rhythm","declarationKey":"alta:rhythms:ritual","enabled":false}],"hasMore":false}' ;;
+  "automations enable") echo '{"ok":true}' ;;
+esac
+OC
+chmod +x "$FAKE/openclaw"
+PATH="$FAKE:$PATH" rhythm_on | grep -q 'Daemon · rhythm" is on'
+grep -qx 'automations enable r9' "$HOME/oc.log"
+[ -f "$HOME/.config/alta/rhythm-enabled" ]
+: >"$HOME/oc.log"; PATH="$FAKE:$PATH" rhythm_on; [ ! -s "$HOME/oc.log" ]
+rm -f "$HOME/.config/alta/rhythm-enabled" "$FAKE/openclaw"
 # Do not let the EXIT trap remove the repository fixture.
 WELCOME_TMP=""
-echo 'PASS actual installer mapping deduplication / no-TTY / opt-out'
+echo 'PASS actual installer mapping deduplication / no-TTY / opt-out; Daemon · rhythm turned on once'
 ''')
  fixture=t/'fixture'; (fixture/'install/onboarding').mkdir(parents=True); (fixture/'install/onboarding/server.py').write_bytes((root/'install/onboarding/server.py').read_bytes())
  home=t/'home'; (home/'.config/alta').mkdir(parents=True);(home/'.config/alta/onboarding.json').write_text(json.dumps(saved))
