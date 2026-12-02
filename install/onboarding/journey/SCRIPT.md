@@ -80,8 +80,8 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t03 | From now on, I'm the one you talk to. The four around me work with me, and you'll meet them in a minute. |
 | t05 | Which mind should I think with? |
 | t06 | Then I'll think right here. Your memory and your questions never leave. |
-| t07 | Then I'll think with Claude. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time. |
-| t08 | Then I'll think with Codex. Your memory files stay here; only what you ask me goes out to be answered. You can switch to this Mac any time. |
+| t07 | Then I'll think with Claude. Your memory files stay here; only what you ask me goes out to be answered. You can switch to another LLM provider at any time. |
+| t08 | Then I'll think with Codex. Your memory files stay here; only what you ask me goes out to be answered. You can switch to another LLM provider at any time. |
 | t09 | When the install gets there, a Terminal window opens with Claude. Sign in there, once. |
 | t10 | When the install gets there, your browser opens to sign in to ChatGPT, once. I'll show you the steps here. |
 | t11 | Where do you want to talk to me? |

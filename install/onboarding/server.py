@@ -183,6 +183,80 @@ def static_page(path):
             .replace('__STATS__', '{"modules":0,"running":0,"building":0,"pulsars":3,"pulsarsAlert":0,"ships":4}'))
 
 
+# The owner's system pages, built by the engine (alta-map, alta-rhythm) and rebuilt while the app runs: read from disk on
+# every request. Each inline script is pinned by its hash; the pages load nothing remote.
+SITE_PAGES = {'/galaxy.html': 'index.html', '/rhythms.html': 'rhythms.html', '/universe.html': 'universe.html'}
+DEMO_PULSE = {
+    'pulse': {'age_s': 240, 'mem_free_pct': 36, 'disk_free_pct': 39, 'anomalies': [], 'warnings': 0,
+              'failing_automations': 0, 'gateway_ok': True},
+    'rhythm': {'cycle': {'day': 23.01, 'length': 29.74, 'next': {'name': 'Planning', 'at': '2026-12-09T00:51+00:00',
+                                                                 'in_days': 6.73, 'sky': 'new moon'}},
+               'next': [{'kind': 'earth', 'title': 'Stability window', 'sky': 'Earth interlude, end of autumn',
+                         'at': '2026-12-03T20:50+00:00', 'in_days': 1.56, 'rituals': []},
+                        {'kind': 'moon', 'title': 'Planning', 'sky': 'new moon', 'at': '2026-12-09T00:51+00:00',
+                         'in_days': 6.73, 'rituals': [{'id': 'planning', 'name': 'Planning'}]}],
+               'moon': {'phase': 'waning-crescent', 'label': 'waning crescent', 'age_days': 23.01, 'illumination': 0.389},
+               'mode': {'suggested': 'debug', 'current': 'build', 'aligned': False,
+                        'why': 'debug quarter: repair and simplify: fix what broke, cut what is unused'}},
+    'mode': {'mode': 'build', 'since': '2026-12-01T12:41:18+0700', 'element': 'Wood',
+             'says': 'build fast, breaking changes allowed with every caller updated'}}
+
+
+def galaxy_site():
+    return Path(os.environ.get('ALTA_GALAXY_SITE') or Path.home() / '.local' / 'share' / 'galaxy' / 'site')
+
+
+def site_page(route):
+    """(body, [script hashes]) for a system page, None when it is not built yet."""
+    import base64
+    try:
+        body = (galaxy_site() / SITE_PAGES[route]).read_bytes()
+    except (OSError, KeyError):
+        return None
+    scripts = re.findall(rb'<script(?:\s[^>]*)?>(.*?)</script>', body, re.S)
+    return body, [base64.b64encode(hashlib.sha256(s).digest()).decode() for s in scripts]
+
+
+def alta_json(name, *argv):
+    """stdout of ~/.local/bin/<name> ... --json, parsed; None when the tool is missing, slow or says nothing useful."""
+    exe = Path(os.environ.get('ALTA_BIN') or Path.home() / '.local' / 'bin') / name
+    if not os.access(exe, os.X_OK):
+        return None
+    try:
+        out = subprocess.run([str(exe), *argv, '--json'], capture_output=True, text=True, timeout=5,
+                             stdin=subprocess.DEVNULL).stdout
+        d = json.loads(out)
+        return d if isinstance(d, dict) else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def read_pulse_status():
+    """A subset of the lifecycle pulse (status.json): no hostname, no tailnet."""
+    f = Path(os.environ.get('ALTA_LIFECYCLE_STATUS') or Path.home() / '.local' / 'share' / 'lifecycle' / 'status.json')
+    try:
+        d = json.loads(f.read_text())
+        v = d.get('vitals') if isinstance(d.get('vitals'), dict) else {}
+        auto = v.get('automations') if isinstance(v.get('automations'), dict) else {}
+        num = lambda x: x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+        return {'age_s': max(0, int(time.time() - d['ts_s'])) if num(d.get('ts_s')) else None,
+                'mem_free_pct': num(v.get('mem_free_pct')), 'disk_free_pct': num(v.get('disk_free_pct')),
+                'anomalies': [str(a)[:80] for a in d.get('anomalies') or [] if isinstance(a, str)][:10],
+                'warnings': len(d.get('warnings') or []),
+                'failing_automations': len(auto.get('failing') or []),
+                'gateway_ok': v.get('gateway_ok') if isinstance(v.get('gateway_ok'), bool) else None}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def system_pulse(demo):
+    pages = {k[1:-5]: (galaxy_site() / v).is_file() for k, v in SITE_PAGES.items()}
+    if demo:
+        return {**DEMO_PULSE, 'pages': pages}
+    return {'pulse': read_pulse_status(), 'rhythm': alta_json('alta-rhythm', 'now'), 'mode': alta_json('alta-mode', 'get'),
+            'pages': pages}
+
+
 def read_state(path):
     """{film_seen, met, onboarded}; anything unreadable or unexpected counts as a fresh start."""
     try:
@@ -680,6 +754,7 @@ def serve(args):
     last_probe = [time.monotonic()]
     connecting = threading.Lock()
     last_connected = [0.0]
+    pulse_lock, pulse_cache = threading.Lock(), [0.0, None]
 
     def recheck_connected():
         """Next steps (Claude, Codex, Gmail, Calendar): looked at again at most every 30 s, in the background."""
@@ -741,7 +816,8 @@ def serve(args):
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('X-Content-Type-Options', 'nosniff')
-            script = "'sha256-" + digest + "'" if digest else "'none'"
+            digests = [digest] if isinstance(digest, str) else digest or []
+            script = " ".join("'sha256-" + d + "'" for d in digests) or "'none'"
             self.send_header('Content-Security-Policy', "default-src 'none'; script-src " + script + "; style-src 'unsafe-inline'; connect-src 'self'; media-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             self.end_headers()
             self.wfile.write(body)
@@ -782,6 +858,19 @@ def serve(args):
                 last_activity = time.monotonic()
                 body, digest = pages[url.path]
                 self.reply(200, body, 'text/html; charset=utf-8', digest=digest)
+            elif url.path in SITE_PAGES:
+                page = site_page(url.path)
+                if page:
+                    last_activity = time.monotonic()
+                    self.reply(200, page[0], 'text/html; charset=utf-8', digest=page[1])
+                else:
+                    self.reply(404)
+            elif url.path == '/api/pulse':
+                with pulse_lock:   # the tools run at most once a minute, whatever the number of windows
+                    if not pulse_cache[1] or time.monotonic() - pulse_cache[0] > 60:
+                        pulse_cache[:] = [time.monotonic(), system_pulse(chat_mode == 'demo')]
+                    body = json.dumps(pulse_cache[1]).encode()
+                self.reply(200, body)
             elif url.path == '/api/answers':
                 try:
                     self.reply(200, json.dumps(read_answers(answers_path)).encode())

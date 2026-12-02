@@ -39,10 +39,14 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     server = spawn('python3', [path.join(ROOT, 'install/onboarding/server.py'), '--page', PAGE, '--ready', ready,
       '--answers', F('onboarding.json'), '--state', F('app.json'), '--chats', F('chats.json'), '--chat', 'demo', '--idle-timeout', '300',
       '--telegram-handoff', F('telegram.json'), '--embeddings-handoff', F('embeddings.json'), ...extra],
-      {stdio: 'ignore', env: {...process.env, ALTA_TELEGRAM_API: TG_API, ALTA_BOOTSTRAP_FULLNAME: 'Maya Lopez', ALTA_BOOTSTRAP_LOCALE: 'fr_FR', ALTA_BOOTSTRAP_TZ: 'Europe/Paris'}});
+      {stdio: 'ignore', env: {...process.env, ALTA_TELEGRAM_API: TG_API, ALTA_BOOTSTRAP_FULLNAME: 'Maya Lopez', ALTA_BOOTSTRAP_LOCALE: 'fr_FR', ALTA_BOOTSTRAP_TZ: 'Europe/Paris', ALTA_GALAXY_SITE: F('site')}});
     for (let i = 0; i < 100 && !fs.existsSync(ready); i++) await sleep(50);
     await sleep(50); return JSON.parse(fs.readFileSync(ready)).url; };
   try {
+    // the owner's system pages: the galaxy has two inline scripts (data, code), rhythms one, no universe yet
+    fs.mkdirSync(F('site'), {recursive: true});
+    fs.writeFileSync(F('site') + '/index.html', '<!doctype html><title>g</title><script>window.D = {n: 2}</script><script>document.title = "galaxy " + D.n</script><a href="/app.html">Back</a>');
+    fs.writeFileSync(F('site') + '/rhythms.html', '<!doctype html><title>r</title><script>document.title = "rhythms ok"</script>');
     // ---- 1. routing
     fs.writeFileSync(F('onboarding.json'), '{"daemon_name":"Nova"}\n', {mode: 0o600});
     let url = await start(); const base = url.split('/?')[0];
@@ -236,6 +240,29 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
       && m.querySelector("pre code").textContent === "code <b>" && !window.pwned; })()`);
     if (!mdOk) throw Error('markdown not rendered safely: ' + await p2.ev('document.querySelector("#log .msg") && document.querySelector("#log .msg").innerHTML'));
     shots.push(await p2.shot('chat-markdown')); await p2.ev('chats.daemon = []; renderLog()');
+    // ---- 5c. the chat steps aside for "Your system"; the system pages behind it
+    await p2.ev('localStorage.removeItem("alta-chat")'); await p2.click('#chatHide'); await sleep(500);
+    if (await p2.ev('!document.getElementById("chat").classList.contains("away") || document.getElementById("sys").hidden || document.getElementById("chatTab").hidden')) throw Error('chat did not step aside');
+    await p2.until('/Day 23 of 29.7/.test(document.getElementById("srows").textContent)', 5000, 'system card');
+    const sys = await p2.ev('document.getElementById("srows").textContent');
+    for (const want of [/All clear · checked 4 min ago/, /RAM 36% free · disk 39% free/, /Build, since 1 Dec/, /the quarter suggests debug/, /Planning in 6\.7 days/, /new moon/, /waning crescent · 39% lit/, /Agents/])
+      if (!want.test(sys)) throw Error('system card misses ' + want + ': ' + sys);
+    if (/Stability window/.test(sys)) throw Error('a window without a ritual shown as the next ritual');
+    if (await p2.ev('localStorage.getItem("alta-chat")') !== 'hidden') throw Error('choice not kept');
+    if (await p2.ev('[document.getElementById("goGalaxy").disabled, document.getElementById("goRhythms").disabled, document.getElementById("goUniverse").disabled].join()') !== 'false,false,true')
+      throw Error('page buttons do not follow the pages that exist');
+    if (!/ready after the install/.test(await p2.ev('document.getElementById("goUniverse").textContent'))) throw Error('missing page not explained');
+    if (!/the whole system/.test(await p2.ev('document.getElementById("goGalaxy").textContent'))) throw Error('built page lost its line');
+    if (!/^Builds what Alta.* · Wood$/.test(await p2.ev('[...document.querySelectorAll("#team .mate small")][1].textContent'))) throw Error('role should come before the element');
+    shots.push(await p2.shot('home-system'));
+    const pg = await p2.ev(`Promise.all(["/galaxy.html", "/rhythms.html", "/universe.html"].map(u => fetch(u).then(r => r.status + " " + (r.headers.get("Content-Security-Policy").match(/script-src ([^;]*)/) || [])[1])))`);
+    if (!/^200 'sha256-[^ ']+' 'sha256-[^ ']+'$/.test(pg[0]) || !/^200 'sha256-[^ ']+'$/.test(pg[1]) || !/^404/.test(pg[2])) throw Error('system pages: ' + pg.join(' | '));
+    await p2.ev('location.href = "/galaxy.html"; 0'); await p2.until('document.title === "galaxy 2"', 5000, 'galaxy page scripts run under its CSP');
+    await p2.ev('history.back(); 0'); await p2.until('document.getElementById("sys") && !document.getElementById("home").hidden', 8000, 'back to the dashboard');
+    await p2.until('!document.getElementById("sys").hidden', 5000, 'card kept after reload');
+    await p2.click('#chatTab'); await sleep(450);
+    if (await p2.ev('document.getElementById("chat").classList.contains("away") || !document.getElementById("sys").hidden')) throw Error('tab did not bring the chat back');
+    console.log('PASS system card: the chat hides and comes back, health, mode, next ritual and cycle tech first, page buttons follow the pages, CSP pins every script');
     console.log('PASS markdown: headings, bold, code, lists and https links rendered as elements; raw HTML and javascript: links stay text');
     console.log('PASS model wait: holds until Claude is connected, then its screen; a chip keeps its question for the chat; another mind can be chosen');
 
