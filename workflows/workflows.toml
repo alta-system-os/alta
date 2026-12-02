@@ -72,7 +72,7 @@ status = "ready"
 
 [workflows.google]
 summary = "Gmail and Google Calendar for every agent, whatever the model: read mail, drafts, events (alta-google MCP)."
-version = "0.1.0"
+version = "0.2.0"
 requires = []
 packages = ["google"]
 apps = []
