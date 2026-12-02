@@ -18,7 +18,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
   const F = n => path.join(tmp, n), read = n => JSON.parse(fs.readFileSync(F(n), 'utf8'));
   let server;
   // a stand-in for the Telegram Bot API: one good token, a forum group seen on the second getUpdates
-  const GOOD = '123456:' + 'A'.repeat(35), calls = [];
+  const GOOD = '123456:' + 'A'.repeat(35), KEY = 'sk-proj-' + 'k'.repeat(40), calls = [];
   let updates = 0;
   const tg = http.createServer((req, res) => { let body = ''; req.on('data', d => body += d); req.on('end', () => {
     const m = req.url.match(/^\/bot([^/]+)\/(\w+)$/) || [], [, tok, method] = m; calls.push(method);
@@ -36,7 +36,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
   const start = async () => { const ready = F('ready' + Date.now());
     server = spawn('python3', [path.join(ROOT, 'install/onboarding/server.py'), '--page', PAGE, '--ready', ready,
       '--answers', F('onboarding.json'), '--state', F('app.json'), '--chats', F('chats.json'), '--chat', 'demo', '--idle-timeout', '300',
-      '--telegram-handoff', F('telegram.json')],
+      '--telegram-handoff', F('telegram.json'), '--embeddings-handoff', F('embeddings.json')],
       {stdio: 'ignore', env: {...process.env, ALTA_TELEGRAM_API: TG_API, ALTA_BOOTSTRAP_FULLNAME: 'Maya Lopez', ALTA_BOOTSTRAP_LOCALE: 'fr_FR', ALTA_BOOTSTRAP_TZ: 'Europe/Paris'}});
     for (let i = 0; i < 100 && !fs.existsSync(ready); i++) await sleep(50);
     await sleep(50); return JSON.parse(fs.readFileSync(ready)).url; };
@@ -69,7 +69,15 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
         await p.click('#ask .chip:nth-child(1)'); }],
       [/Which mind/, async () => { shots.push(await p.shot('meet-daemon-model'));
         if (!await p.ev('document.querySelector("#ask .opt:nth-child(4)").disabled')) throw Error('private cloud should be Soon'); await opt(2); }],
-      [/build those maps/, async () => { shots.push(await p.shot('meet-setup-memory')); await opt(1); }],
+      [/build those maps/, async () => { shots.push(await p.shot('meet-setup-memory')); await opt(2); }],
+      // the memory key, right here: a malformed one first, then a good one; handed to the installer, never in the answers
+      [/Which one do you use/, () => opt(1)],
+      [/Your OpenAI key/, async () => { shots.push(await p.shot('meet-memory-key'));
+        if (await p.ev('document.querySelector("#ask input").type') !== 'password') throw Error('key field not hidden');
+        if (await p.ev('document.querySelectorAll("#ask ol li").length') !== 3 || !await p.ev('document.querySelector("#ask .tgopen .go")')) throw Error('key steps');
+        await p.click('#ask input'); await p.type('sk-short'); await p.click('#ask form .go');
+        await p.until('[...document.querySelectorAll("#stream .note")].some(n => /look like an OpenAI key/.test(n.textContent))', 8000, 'bad key refused');
+        await ready(); await p.click('#ask input'); await p.type(KEY); await p.click('#ask form .go'); }],
       [/1Password/, () => opt(1)],
       [/Where do you want to talk/, () => opt(1)],
       // Telegram, right here: a refused token, then the real one; the group check before and after the hello
@@ -84,13 +92,18 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
         await p.until('[...document.querySelectorAll("#stream .note")].some(n => /No group seen yet/.test(n.textContent))', 8000, 'no group yet');
         await ready(); shots.push(await p.shot('meet-telegram-group')); await p.click('#ask .go'); }],
       [/Nova HQ.*Maya \(@maya_l\).*Is this you/, () => opt(1)],
-      [/past ChatGPT/, () => p.click('#ask .later')],
+      [/past ChatGPT/, () => opt(1)],
+      [/how to export them/, async () => { if (!/Data controls/.test(await p.ev('document.querySelector("#ask ol").textContent'))) throw Error('export steps');
+        await p.click('#ask .row .go'); }],
       [/set up first/, async () => { shots.push(await p.shot('meet-architect')); await p.click('#ask input'); await p.type('Chasing unpaid invoices');
         await p.click('#ask .go'); }],
       [/briefing each morning/, () => opt(1)],
       ['reload'],
       [/When should it arrive/, () => p.click('#ask .chip:nth-child(3)')],
       [/What should it cover/, async () => { shots.push(await p.shot('meet-operator')); await p.click('#ask .go'); }],
+      [/connect them to Claude/, async () => { shots.push(await p.shot('meet-google'));
+        if (!/Google Calendar/.test(await p.ev('document.querySelector("#ask ol").textContent')) || !await p.ev('document.querySelector("#ask .tgopen .go")')) throw Error('connector steps');
+        await p.click('#ask .row .go'); }],
       [/tablet/, () => opt(2)],
       [/updates/, async () => { shots.push(await p.shot('meet-reviewer')); await opt(1); }],
       [/^$/, async () => { shots.push(await p.shot('meet-guardian')); await p.click('#ask .go'); }],   // the rule: "Understood"
@@ -101,7 +114,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
       if (!re.test(text)) throw Error(`expected ${re}, got "${text}"`); await act(); await sleep(120); }
     await p.until('[...document.querySelectorAll("#stream .primary")].some(b => !b.disabled)', 15000, 'finale');
     await sleep(1600); shots.push(await p.shot('meet-ready'));
-    const want = {daemon_name: 'Nova', owner_name: 'Maya Lopez', language: 'French', timezone: 'Europe/Paris', embeddings: 'local',
+    const want = {daemon_name: 'Nova', owner_name: 'Maya Lopez', language: 'French', timezone: 'Europe/Paris', embeddings: 'cloud', import_ai: 'yes',
       onepassword: 'yes', setup: 'done', model: 'claude', telegram: 'yes', first_priority: 'Chasing unpaid invoices', briefing: 'yes',
       briefing_time: '07:30', briefing_topics: "Today's meetings, Mail that needs me, Tasks due", tablet: 'ipad', updates: 'ask', backup: 'drive'};
     const hand = read('telegram.json');
@@ -109,13 +122,17 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     if ((fs.statSync(F('telegram.json')).mode & 0o777) !== 0o600) throw Error('telegram handoff not 0600');
     if (fs.readFileSync(F('onboarding.json'), 'utf8').includes(GOOD)) throw Error('token in the answers file');
     if (calls.filter(c => c === 'getMe').length !== 2) throw Error('getMe calls: ' + calls);
+    const ek = read('embeddings.json');
+    if (ek.provider !== 'openai' || ek.key !== KEY || (fs.statSync(F('embeddings.json')).mode & 0o777) !== 0o600) throw Error('memory key handoff');
+    if (fs.readFileSync(F('onboarding.json'), 'utf8').includes(KEY)) throw Error('memory key in the answers file');
+    console.log('PASS memory key: hidden field, malformed key refused, handed over 0600, never in the answers');
     console.log('PASS telegram: token hidden and checked (a refused one first), group seen after the hello, owner confirmed, handed over 0600, never in the answers');
     const saved = read('onboarding.json');
     if (JSON.stringify(Object.keys(saved).sort()) !== JSON.stringify(Object.keys(want).sort())) throw Error('saved keys: ' + Object.keys(saved));
     for (const k in want) if (saved[k] !== want[k]) throw Error(`saved ${k}: ${saved[k]}`);
     if ((fs.statSync(F('onboarding.json')).mode & 0o777) !== 0o600) throw Error('answers not 0600');
     if (read('app.json').met.join() !== 'daemon,architect,operator,reviewer,guardian') throw Error('met: ' + read('app.json').met);
-    console.log('PASS meet: five agents in turn, setup first (name prefilled, bad time zone refused), 16 answers saved 0600 ("Later" saves nothing), the reload resumed mid-Operator');
+    console.log('PASS meet: five agents in turn, setup first (name prefilled, bad time zone refused), 18 answers saved 0600 ("Later" saves nothing), the reload resumed mid-Operator');
 
     // ---- 3. dashboard + demo chat
     await p.click('#stream .primary');
@@ -123,7 +140,8 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     if (read('app.json').onboarded !== true) throw Error('onboarded not saved');
     await p.until('document.querySelector("#team .st.on")', 6000, 'agents probed');
     const nexts = await p.ev('[...document.querySelectorAll("#nexts b")].map(b => b.textContent).join("|")');
-    for (const n of ['First project', 'Morning briefing', 'Connect Claude', 'iPad notes', 'Backups', '1Password']) if (!nexts.includes(n)) throw Error('next steps: ' + nexts);
+    if (nexts.includes('Memory key')) throw Error('memory key still a next step: ' + nexts);
+    for (const n of ['First project', 'Morning briefing', 'Mail and calendar', 'Connect Claude', 'Bring your history', 'iPad notes', 'Backups', '1Password']) if (!nexts.includes(n)) throw Error('next steps: ' + nexts);
     await sleep(800); shots.push(await p.shot('home'));
     await p.click('#text'); await p.type('Hello Nova'); await p.click('#send');
     await p.until('[...document.querySelectorAll("#log .msg")].some(m => /Nothing goes out in your name without your yes/.test(m.textContent))', 8000, 'demo reply');

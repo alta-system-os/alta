@@ -34,6 +34,8 @@ TZ = re.compile(r'UTC|[A-Za-z_]+(?:/[A-Za-z0-9_+\-]+)+')   # alta-bootstrap TZ_R
 VOICE = re.compile(r'/voice/([nt]\d{2})\.mp3')
 BOT = re.compile(r'[A-Za-z0-9_]{5,32}')
 AFTER_DONE = 1800
+CONSOLES = {'connectors': 'https://claude.ai/settings/connectors', 'openai-keys': 'https://platform.openai.com/api-keys',
+            'voyage-keys': 'https://dashboard.voyageai.com/'}
 # The app's own progress (not answers): film seen, which agents the owner has met, onboarding finished. 0600 JSON.
 AGENTS = ('daemon', 'architect', 'operator', 'reviewer', 'guardian')
 OPENCLAW_ID = {'daemon': 'main', 'architect': 'architect', 'operator': 'operator', 'reviewer': 'reviewer', 'guardian': 'guardian'}
@@ -76,6 +78,8 @@ def open_for_user(target, done):
         cmd = ['/usr/bin/open', 'https://t.me/' + done['telegram']]
     elif target == 'botfather':   # Telegram's own bot for making bots (fixed public URL)
         cmd = ['/usr/bin/open', 'https://t.me/BotFather']
+    elif target in CONSOLES:   # fixed public pages: Claude's connectors, the API key pages
+        cmd = ['/usr/bin/open', CONSOLES[target]]
     elif target == 'chat' and openclaw():
         cmd = [openclaw(), 'dashboard']
     elif target == 'claude' and claude_cli():
@@ -375,6 +379,35 @@ class Telegram:
         return 400, {'error': 'Unknown step.'}
 
 
+class EmbeddingsKey:
+    """The OpenAI or Voyage key for cloud memory embeddings, pasted in the Alta window while the installer runs. Checked
+    for its shape only (nothing is sent anywhere from here), never saved with the answers, written once to the
+    installer's private handoff file (0600, in its 0700 temp folder). install.sh reads it, deletes it, gives it to
+    alta-bootstrap in its environment only, then saves it in gbrain's own config file (0600), where gbrain reads keys."""
+    SHAPE = {'openai': re.compile(r'sk-[A-Za-z0-9_-]{20,200}'), 'voyage': re.compile(r'pa-[A-Za-z0-9_-]{20,200}')}
+
+    def __init__(self, handoff):
+        self.path = Path(handoff) if handoff else None
+        self.given = None
+
+    def give(self, body):
+        """-> (http code, reply)."""
+        if not self.path:
+            return 409, {'error': 'Your Daemon helps you add the key after the install.'}
+        prov, key = body.get('provider'), body.get('key')
+        if prov not in self.SHAPE:
+            return 400, {'error': 'Choose OpenAI or Voyage.'}
+        if not isinstance(key, str) or not self.SHAPE[prov].fullmatch(key.strip()):
+            return 422, {'error': "That doesn't look like an OpenAI key (sk-...)." if prov == 'openai'
+                         else "That doesn't look like a Voyage key (pa-...)."}
+        try:
+            atomic_json(self.path, {'provider': prov, 'key': key.strip()})
+        except OSError:
+            return 500, {'error': 'Could not hand it to the installer. Your Daemon helps you add it later.'}
+        self.given = prov
+        return 200, {'saved': True, 'provider': prov}
+
+
 def probe_system(info, demo):
     """Read-only, once, in the background: which core agents exist, the Telegram bot's public username."""
     if demo:
@@ -421,6 +454,7 @@ def serve(args):
     chats = Chats(args.chats, chat_mode)
     # the handoff file sits next to the installer's status file (its private temp folder); none once the app runs alone
     telegram = Telegram(args.telegram_handoff or (Path(args.status).with_name('telegram.json') if args.status else None))
+    embkey = EmbeddingsKey(args.embeddings_handoff or (Path(args.status).with_name('embeddings.json') if args.status else None))
     info = {'agents': {}, 'telegram': None, 'probed': False}
     threading.Thread(target=probe_system, args=(info, chat_mode == 'demo'), daemon=True).start()
 
@@ -494,7 +528,9 @@ def serve(args):
                 self.reply(200, json.dumps({'agents': info['agents'], 'probed': info['probed'], 'chat': chat_mode,
                                             'telegram': info.get('telegram'), 'installing': bool(args.status),
                                             'mac': mac_defaults(),
-                                            'telegram_setup': bool(telegram.path) and not (args.done and read_done(args.done))}).encode())
+                                            'telegram_setup': bool(telegram.path) and not (args.done and read_done(args.done)),
+                                            'embeddings_setup': bool(embkey.path) and not (args.done and read_done(args.done)),
+                                            'embeddings_key': embkey.given}).encode())
             elif url.path == '/api/chats':
                 self.reply(200, json.dumps(chats.snapshot()).encode())
             elif VOICE.fullmatch(url.path):
@@ -541,7 +577,7 @@ def serve(args):
             if not self.authorized() or self.headers.get('Origin') != 'http://' + host:
                 self.reply(403)
                 return
-            if self.path not in ('/api/answers', '/api/open', '/api/state', '/api/chat', '/api/telegram'):
+            if self.path not in ('/api/answers', '/api/open', '/api/state', '/api/chat', '/api/telegram', '/api/embeddings-key'):
                 self.reply(404)
                 return
             try:
@@ -559,6 +595,10 @@ def serve(args):
                     return
                 if self.path == '/api/telegram':
                     code, out = telegram.step(body if isinstance(body, dict) else {})
+                    self.reply(code, json.dumps(out).encode())
+                    return
+                if self.path == '/api/embeddings-key':
+                    code, out = embkey.give(body if isinstance(body, dict) else {})
                     self.reply(code, json.dumps(out).encode())
                     return
                 if self.path == '/api/state':
@@ -626,6 +666,7 @@ if __name__ == '__main__':
     parser.add_argument('--app-page', help='the team onboarding and dashboard (default: app/app.html next to this file)')
     parser.add_argument('--ready')
     parser.add_argument('--status')
+    parser.add_argument('--embeddings-handoff', help='where the memory key from the window goes (default: next to --status)')
     parser.add_argument('--telegram-handoff', help="where the Telegram setup from the window goes (default: next to --status)")
     parser.add_argument('--done', help="the installer's result file, written at the end (install.sh)")
     parser.add_argument('--answers', default='~/.config/alta/onboarding.json')

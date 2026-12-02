@@ -330,9 +330,11 @@ const SCRIPTS = {
     {say: "Now my memory. Everything you tell me is kept in plain files, here on this Mac. To find things again by what they mean, not just by their words, I turn each note into a map of meaning.", sv: "t38"},
     {ask: "embeddings", type: "options", noLater: true, q: "Where should I build those maps?", qv: "t39", opts: [
       {v: "local", t: "On this Mac", d: "Nothing leaves. A few GB to download once, while the rest installs.", tag: "Private"},
-      {v: "cloud", t: "With your OpenAI or Voyage key", d: "Lighter on a small Mac. Your notes are sent out to be mapped. You add the key yourself, after the install."}],
-     after: v => [v === "local" ? ["Good. Your memory stays entirely here.", "t40"] :
-       ["Then once the install ends, you add your key. It goes in the Keychain, never in a file.", "t41"]]},
+      {v: "cloud", t: "With your OpenAI or Voyage key", d: "Lighter on a small Mac. Your notes are sent out to be mapped, with your own key."}],
+     after: v => v === "local" ? [["Good. Your memory stays entirely here.", "t40"]] : keyHere() ? [] :
+       [["Then you add your key once the install ends. I'll help you, and it stays on this Mac.", "t41"]]},
+    // the key pasted right here while the installer runs; the installer gives it to your memory, never to the answers
+    {when: () => A.embeddings === "cloud" && keyHere(), run: () => memoryKeySetup()},
     {ask: "onepassword", type: "options", noLater: true, q: "Do you use 1Password? It's optional. I can install it, so your agents reach only the secrets you allow.", qv: "t42", opts: [
       {v: "yes", t: "Yes, install 1Password", d: "You sign in yourself. Nothing is read without your yes."},
       {v: "no", t: "Not now", d: "Your secrets stay in the macOS Keychain. You can add it later."}]},
@@ -344,6 +346,7 @@ const SCRIPTS = {
     {ask: "import_ai", type: "options", q: "Should I read your past ChatGPT or Claude conversations, so I don't start from zero?", qv: "t12", opts: [
       {v: "yes", t: "Yes, bring my history", d: "You export it, I read it here on your Mac and keep what matters."},
       {v: "no", t: "Start fresh", d: "I'll learn as we go."}]},
+    {when: () => A.import_ai === "yes", run: () => importGuide()},
     {mark: "setup", say: () => SYS.installing ? "That's the ground set. The install is using it right now, to set up your memory and your agents." :
        "That's the ground set: your memory and your agents are built on it.", sv: () => SYS.installing ? "t43" : "t44"},
     {say: "Now meet the four who work with me. They turn around me like the seasons: each one feeds the next.", sv: "t13"}],
@@ -359,6 +362,10 @@ const SCRIPTS = {
       {v: "no", t: "Not for now", d: "I'll just tell you when something needs you."}]},
     {ask: "briefing_time", type: "time", when: () => A.briefing === "yes", q: "When should it arrive?", qv: "t19", chips: ["06:30", "07:00", "07:30", "08:00"]},
     {ask: "briefing_topics", type: "multi", when: () => A.briefing === "yes", q: "What should it cover?", qv: "t20", chips: TOPICS, pre: 3},
+    // mail and calendar reach the briefing through the owner's Claude connectors (Gmail, Google Calendar)
+    {when: () => A.briefing === "yes" && A.model === "claude", run: () => googleSetup()},
+    {when: () => A.briefing === "yes" && A.model && A.model !== "claude",
+     say: "One thing: for now, I read mail and calendar through Claude. Your briefing starts with your tasks and notes; mail and calendar join the day you add Claude.", sv: "t60"},
     {ask: "tablet", type: "options", q: "Do you write by hand on a tablet? I can read your notes and turn them into tasks.", qv: "t21", opts: [
       {v: "remarkable", t: "reMarkable"}, {v: "ipad", t: "iPad"}, {v: "none", t: "Neither"}]}],
   reviewer: [
@@ -504,6 +511,52 @@ async function telegramSetup(){
     if (o.done){ await say("That's it. Once the install has set me up there, scan the code at the end and I'm on your phone.", "t51"); return; }
     if (o.error){ note(o.error); return tgLater(); } } }
 
+// A fixed public page opened on this Mac by the local server (Claude's connectors, an API key page).
+function openButton(label, to, done){ const b = el("button", "go", label);
+  b.onclick = async () => { try { await post("/api/open", {to}); b.textContent = done; } catch { b.textContent = "Couldn't open it: use the steps below"; } }; return b; }
+function opener(label, to, done, hint){ return () => { const d = el("div", "tgopen fade"), t = el("div"); t.append(openButton(label, to, done), el("small", "", hint)); d.append(t); return d; }; }
+
+// The memory key (cloud embeddings): OpenAI or Voyage, checked for its shape by the local server and handed to the
+// installer once; it never goes in the answers. "Add it later" keeps it for after the install.
+const keyHere = () => APP && SYS.embeddings_setup && !SYS.embeddings_key;
+const KEYS = {openai: {name: "OpenAI", page: "openai-keys", ph: "sk-...",
+    list: ["Sign in at platform.openai.com, and open API keys (the button above).", "Create a new secret key, and name it Alta.", "Copy it (it starts with sk-) and paste it here."]},
+  voyage: {name: "Voyage", page: "voyage-keys", ph: "pa-...",
+    list: ["Sign in at voyageai.com, and open API keys in your dashboard (the button above).", "Create a new key, and name it Alta.", "Copy it (it starts with pa-) and paste it here."]}};
+async function keyLater(){ bubble("Later", "you"); await say("Fine. Once the install ends, ask me and we'll add it together.", "t56"); }
+async function memoryKeySetup(){
+  await say("Then let's add your key now, so I can map your notes from day one.", "t53");
+  const prov = await ask({type: "options", q: "Which one do you use?", qv: "t54", later: "Add it later", opts: [
+    {v: "openai", t: "OpenAI", d: "A key from platform.openai.com."}, {v: "voyage", t: "Voyage", d: "A key from voyageai.com."}]});
+  if (prov === null) return keyLater();
+  bubble(KEYS[prov].name, "you");
+  for (;;){
+    const v = await ask({type: "secret", max: 220, q: `Your ${KEYS[prov].name} key:`, qv: "t55", later: "Add it later", list: KEYS[prov].list,
+      extra: opener("Open the key page", KEYS[prov].page, "Opened in your browser", "Opens your browser, signed in as you."), placeholder: KEYS[prov].ph});
+    if (v === null) return keyLater();
+    let r; try { r = await post("/api/embeddings-key", {provider: prov, key: v}); } catch (e){ r = {error: e.message}; }
+    if (r.saved){ bubble("Key pasted", "you"); SYS.embeddings_key = prov;
+      return say("Got it. The install hands it to your memory, here on this Mac. It never goes in your answers.", "t57"); }
+    note(r.error || "That key didn't go through. Try again."); } }
+
+// Mail and calendar: the briefing reads them through the owner's Claude connectors (Gmail, Google Calendar).
+async function googleSetup(){
+  const v = await ask({type: "button", go: "Done", q: "For your mail and meetings, connect them to Claude, once:", qv: "t58", later: "Later",
+    extra: opener("Open Claude connectors", "connectors", "Opened in your browser", "Opens claude.ai in your browser."),
+    list: ["Sign in to claude.ai with the account you use for Alta.", "In Settings, open Connectors.", "Connect Gmail, then Google Calendar, and allow access.",
+      "I read them for your briefing only. Nothing is sent without your yes."]});
+  if (v === null){ bubble("Later", "you"); return; }
+  bubble("Done", "you");
+  await say("Perfect. Your briefing will bring your mail and meetings too.", "t59"); }
+
+// Past conversations: how to export them; the file stays on this Mac and the Daemon reads it once it is here.
+async function importGuide(){
+  const v = await ask({type: "button", go: "Got it", q: "Here's how to export them. It takes a minute, then a link comes by email:", qv: "t61", later: "Later",
+    list: ["ChatGPT: Settings, Data controls, Export data, then Confirm.", "Claude: Settings, Privacy, Export data.",
+      "Each one emails you a download link. Download the file, and leave it in Downloads.", "Then tell me \"my export is here\", and I'll read it on this Mac."]});
+  bubble(v === null ? "Later" : "Got it", "you");
+  if (v !== null) await say("The file stays on this Mac. I keep what matters, and you can see everything I kept.", "t62"); }
+
 async function meet(only){ $("home").hidden = true; $("gear").hidden = true; $("meet").hidden = false; tween({cxf: innerWidth < 860 ? .5 : .3, dist: 1500, show: innerWidth < 860 ? .35 : 1, beam: innerWidth < 860 ? 0 : 1, flow: 0}, 1400);
   $("steps").replaceChildren(...ORDER.map(() => el("b")));
   for (const id of only || ORDER){
@@ -567,9 +620,11 @@ function renderNext(){ const n = dname(), items = [];
     async b => { try { const r = await fetch("/api/open", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to: "claude"})});
       b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; if (r.ok){ guideFor("claude"); claudeGuide(true, true); } } catch { b.textContent = "Run 'claude' in Terminal"; } }]);
   else if (A.model === "codex") items.push(["Connect Codex", "Sign in once; the key stays in the Keychain.", "Help me connect Codex."]);
-  if (A.embeddings === "cloud") items.push(["Memory key", "Add your OpenAI or Voyage key, so I can map your notes.", "Help me add my key for memory embeddings."]);
+  if (A.briefing === "yes" && A.model === "claude") items.push(["Mail and calendar", "Connect Gmail and Google Calendar in Claude, once, for your briefing.", null, "Open Claude connectors",
+    async b => { try { await post("/api/open", {to: "connectors"}); b.textContent = "Opened in your browser"; } catch { b.textContent = "claude.ai, Settings, Connectors"; } }]);
+  if (A.embeddings === "cloud" && !SYS.embeddings_key) items.push(["Memory key", "Add your OpenAI or Voyage key, so I can map your notes.", "Help me add my key for memory embeddings."]);
   if (A.onepassword === "yes") items.push(["1Password", "Sign in, then turn on its CLI integration (Settings, Developer).", "Help me connect 1Password."]);
-  if (A.import_ai === "yes") items.push(["Bring your history", "Export from ChatGPT or Claude, then hand me the file.", "Help me import my past ChatGPT and Claude conversations."]);
+  if (A.import_ai === "yes") items.push(["Bring your history", "Export from ChatGPT or Claude (Settings, then Export data), then tell me it's in Downloads.", "Help me import my past ChatGPT and Claude conversations."]);
   if (A.tablet === "remarkable" || A.tablet === "ipad") items.push([A.tablet === "ipad" ? "iPad notes" : "reMarkable notes", "Your handwriting, turned into tasks.", `Connect my ${A.tablet === "ipad" ? "iPad" : "reMarkable"} notes.`]);
   if (A.backup === "drive" || A.backup === "cloud") items.push(["Backups", A.backup === "drive" ? "On an external drive." : "Encrypted, in your cloud.", `Set up my backups ${A.backup === "drive" ? "on an external drive" : "in my cloud, encrypted"}.`]);
   if (!items.length) items.push(["Tell " + n + " what you need", "Anything: a client to follow up, a week to plan.", "What can you do for me this week?"]);

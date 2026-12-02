@@ -114,7 +114,7 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t38 | Now my memory. Everything you tell me is kept in plain files, here on this Mac. To find things again by what they mean, not just by their words, I turn each note into a map of meaning. |
 | t39 | Where should I build those maps? |
 | t40 | Good. Your memory stays entirely here. |
-| t41 | Then once the install ends, you add your key. It goes in the Keychain, never in a file. |
+| t41 | Then you add your key once the install ends. I'll help you, and it stays on this Mac. |
 | t42 | Do you use 1Password? It's optional. I can install it, so your agents reach only the secrets you allow. |
 | t43 | That's the ground set. The install is using it right now, to set up your memory and your agents. |
 | t44 | That's the ground set: your memory and your agents are built on it. |
@@ -126,6 +126,16 @@ Daemon's chosen name is never voiced (t03 is the line after "I'm <name>.").
 | t50 | In Telegram, create a group and turn on Topics. Add me as an admin who can manage topics, send a hello there, then tell me to check. |
 | t51 | That's it. Once the install has set me up there, scan the code at the end and I'm on your phone. |
 | t52 | No problem. Ask me any time, and we'll set it up together. |
+| t53 | Then let's add your key now, so I can map your notes from day one. |
+| t54 | Which one do you use? |
+| t55 | Open the key page with the button, create a key named Alta, then copy it and paste it here. |
+| t56 | Fine. Once the install ends, ask me and we'll add it together. |
+| t57 | Got it. The install hands it to your memory, here on this Mac. It never goes in your answers. |
+| t58 | For your mail and meetings, connect them to Claude, once. Open Claude's connectors with the button, then connect Gmail and Google Calendar. |
+| t59 | Perfect. Your briefing will bring your mail and meetings too. |
+| t60 | One thing: for now, I read mail and calendar through Claude. Your briefing starts with your tasks and notes; mail and calendar join the day you add Claude. |
+| t61 | Here's how to export them. It takes a minute, then a link comes by email. |
+| t62 | The file stays on this Mac. I keep what matters, and you can see everything I kept. |
 
 ## Beats
 
