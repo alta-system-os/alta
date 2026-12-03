@@ -401,12 +401,16 @@ if NAME == "linux":
                   "google-chrome": "google-chrome", "obsidian": "obsidian", "1password": "1password", "1password-cli": "op"}
     LINUX_HINTS = {"uv": "curl -LsSf https://astral.sh/uv/install.sh | sh",
                    "ollama": "curl -fsSL https://ollama.com/install.sh | sh",
-                   "whisper.cpp": "build it from https://github.com/ggml-org/whisper.cpp",
+                   "whisper.cpp": "build whisper.cpp v1.9.6 from source (cmake) into ~/.local/bin/whisper-cli",
                    "tailscale-app": "curl -fsSL https://tailscale.com/install.sh | sh",
                    "google-chrome": "https://www.google.com/chrome/", "obsidian": "https://obsidian.md/download",
                    "1password": "https://1password.com/downloads/linux", "1password-cli": "https://developer.1password.com/docs/cli/get-started/"}
     # not packaged by the distributions, installed with their publisher's own script (the documented Linux install)
     LINUX_SCRIPTS = {"uv": "https://astral.sh/uv/install.sh", "ollama": "https://ollama.com/install.sh"}
+    # not packaged either, and no publisher script: built from its pinned release (the one Homebrew ships)
+    WHISPER_URL = "https://github.com/ggml-org/whisper.cpp"
+    WHISPER_TAG, WHISPER_SHA = "v1.9.6", "00c1630c14fc8fc187aa4c5ae3975d81ac2e6517"
+    BUILD_DEPS = {"apt": ("build-essential", "cmake", "git"), "dnf": ("gcc-c++", "make", "cmake", "git")}
     SLEEP_TARGETS = ("sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target")
     _apt_updated = []
 
@@ -496,6 +500,8 @@ if NAME == "linux":
             env = dict(os.environ, UV_NO_MODIFY_PATH="1")
             rc = run(["/bin/sh", "-c", 'curl -fsSL "$1" | sh', "_", LINUX_SCRIPTS[name]], timeout=timeout or 1800, env=env)[0]
             return rc == 0, rc
+        if name == "whisper.cpp" and pm in ("apt", "dnf"):
+            return build_whisper(timeout)
         if dn is None or pm not in ("apt", "dnf"):
             return False, 2
         if pm == "apt":
@@ -510,6 +516,49 @@ if NAME == "linux":
 
     def _local_bin():
         return os.path.join(os.path.expanduser("~"), ".local", "bin")
+
+    def build_whisper(timeout=None):
+        """(ok, rc). whisper.cpp at WHISPER_TAG (checked against WHISPER_SHA) built with cmake in
+        ~/.local/share/alta/src/whisper.cpp, static (no shared library to find later), and whisper-cli copied to
+        ~/.local/bin. Its build tools come from the distribution first. rc 3: the checkout is not the pinned commit."""
+        for d in BUILD_DEPS.get(pkg_manager(), ()):
+            if not pkg_installed(d):
+                ok, rc = pkg_install(d, timeout=timeout)
+                if not ok:
+                    return False, rc
+        base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+        src = os.path.join(base, "alta", "src", "whisper.cpp")
+        git, cmake = _bin("git", "/usr/bin/git"), _bin("cmake", "/usr/bin/cmake")
+        if os.path.isdir(os.path.join(src, ".git")):
+            steps = [[git, "-C", src, "fetch", "--quiet", "--depth", "1", "origin", "tag", WHISPER_TAG],
+                     [git, "-C", src, "checkout", "--quiet", "--detach", WHISPER_TAG]]
+        else:
+            os.makedirs(os.path.dirname(src), exist_ok=True)
+            steps = [[git, "clone", "--quiet", "--depth", "1", "--branch", WHISPER_TAG, WHISPER_URL, src]]
+        for argv in steps:
+            rc = run(argv, timeout=900)[0]
+            if rc != 0:
+                return False, rc
+        rc, out, _ = run([git, "-C", src, "rev-parse", "HEAD"], timeout=30)
+        if rc != 0 or out.strip() != WHISPER_SHA:
+            return False, 3
+        build = os.path.join(src, "build")
+        for argv in ([cmake, "-S", src, "-B", build, "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF",
+                      "-DWHISPER_BUILD_TESTS=OFF"],
+                     [cmake, "--build", build, "--config", "Release", "--target", "whisper-cli", "-j",
+                      str(os.cpu_count() or 2)]):
+            rc = run(argv, timeout=timeout or 3600)[0]
+            if rc != 0:
+                return False, rc
+        built = os.path.join(build, "bin", "whisper-cli")
+        if not os.access(built, os.X_OK):
+            return False, 1
+        os.makedirs(_local_bin(), exist_ok=True)
+        dst = os.path.join(_local_bin(), "whisper-cli")
+        shutil.copyfile(built, dst + ".new")
+        os.chmod(dst + ".new", 0o755)
+        os.replace(dst + ".new", dst)
+        return True, 0
 
     def pkg_hint(name, cask=False):
         pm = pkg_manager()

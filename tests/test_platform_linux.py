@@ -165,8 +165,8 @@ t("apt: installed check by dpkg-query; installs through sudo -n apt-get -y with 
   and sum("apt-get update" in x for x in c if x.startswith("sudo")) == 1
   and "sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q nodejs" in " | ".join(c).replace(FAKES + "/", "")
   and any(x.endswith("install -y -q sqlite3") and x.startswith("sudo") for x in c), (inst, r1, r2, c))
-reset(ALTA_PLATFORM_PKG="apt")
-t("apt: not packaged and no publisher script (whisper.cpp) or a desktop app -> rc 2 and a hint, nothing run",
+reset(ALTA_PLATFORM_PKG="none")
+t("no apt/dnf: not packaged and no publisher script (whisper.cpp) or a desktop app -> rc 2 and a hint, nothing run",
   P.pkg_install("whisper.cpp") == (False, 2) and P.pkg_install("obsidian", cask=True) == (False, 2) and calls() == []
   and "astral.sh/uv" in P.pkg_hint("uv") and P.pkg_hint("jq") == "sudo apt-get install jq"
   and "obsidian.md" in P.pkg_hint("obsidian", cask=True), calls())
@@ -183,6 +183,29 @@ t("dnf: rpm -q, sudo -n dnf install -y with the Fedora name",
   P.pkg_installed("sqlite") and P.pkg_install("node") == (True, 0)
   and any(x.startswith("sudo -n") and x.endswith("dnf install -y -q nodejs") for x in calls())
   and P.pkg_hint("sqlite") == "sudo dnf install sqlite", calls())
+
+reset(ALTA_PLATFORM_PKG="apt", FAKE_INSTALLED="build-essential cmake git")
+wbin = os.path.join(os.environ["HOME"], ".local", "bin", "whisper-cli")
+before = P.pkg_installed("whisper.cpp")
+r = P.pkg_install("whisper.cpp")
+c = [x.replace(FAKES + "/", "") for x in calls()]
+src = os.path.join(os.environ["HOME"], ".local", "share", "alta", "src", "whisper.cpp")
+t("apt: whisper.cpp built from its pinned tag (cmake, static) into ~/.local/bin/whisper-cli, found there afterwards",
+  not before and r == (True, 0) and os.access(wbin, os.X_OK) and P.pkg_installed("whisper.cpp")
+  and f"git clone --quiet --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp {src}" in c
+  and any(x.startswith("cmake -S") and "-DBUILD_SHARED_LIBS=OFF" in x for x in c)
+  and any(x.startswith("cmake --build") and "--target whisper-cli" in x for x in c)
+  and not any("apt-get install" in x for x in c), c)
+reset(ALTA_PLATFORM_PKG="apt", FAKE_INSTALLED="build-essential cmake git", FAKE_SHA="0" * 40)
+r = P.pkg_install("whisper.cpp")
+t("apt: whisper.cpp at another commit than the pin -> rc 3, nothing built (rerun fetches the tag in the clone)",
+  r == (False, 3) and not any(x.startswith("cmake") for x in calls())
+  and any("fetch --quiet --depth 1 origin tag v1.9.6" in x for x in calls()), calls())
+reset(ALTA_PLATFORM_PKG="apt")
+os.remove(wbin)
+P.pkg_install("whisper.cpp")
+t("apt: whisper.cpp build tools come from apt first", any(x.endswith("install -y -q build-essential") for x in calls())
+  and any(x.endswith("install -y -q cmake") for x in calls()), calls())
 
 # --- Postgres: the distribution's binaries, the owner's own cluster
 PGROOT = os.path.join(TMP, "pgroot")
