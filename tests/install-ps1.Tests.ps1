@@ -126,7 +126,7 @@ Describe "install.ps1 flow (mocked Windows)" {
                 "^--install -d (\S+) --no-launch$" { $F.Distros.Add($Matches[1]) }
                 "--exec id -un$" { $r.Out = $(if ($F.User) { $F.User } else { "root" }) }
                 "--exec id -u (\S+)$" { $r.Code = $(if ($F.UserExists) { 0 } else { 1 }) }
-                "--exec useradd" { $F.UserExists = $true }
+                "--exec /usr/sbin/useradd " { $F.UserExists = $true }
                 "chpasswd" { $F.Password = $InputText }
                 "--exec test -f /etc/wsl.conf$" { $r.Code = $(if ($null -ne $F.Conf) { 0 } else { 1 }) }
                 "--exec cat /etc/wsl.conf$" { $r.Out = $F.Conf }
@@ -173,7 +173,7 @@ Describe "install.ps1 flow (mocked Windows)" {
         $rc | Should -Be 0
         $global:F.Elevated.Count | Should -Be 0
         $global:F.Distros | Should -Contain "Ubuntu-24.04"
-        ($global:F.Calls | Where-Object { $_.Args -match "useradd -m -s /bin/bash -G sudo -- marialopez" }) | Should -Not -BeNullOrEmpty
+        ($global:F.Calls | Where-Object { $_.Args -match "--exec /usr/sbin/useradd -m -s /bin/bash -G sudo -- marialopez" }) | Should -Not -BeNullOrEmpty
         $global:F.Password | Should -Be "marialopez:s3cr3t-pw"
         ($global:F.Calls | Where-Object { $_.Args -match "s3cr3t" }) | Should -BeNullOrEmpty
         ($global:F.Calls | Where-Object { $_.Input -match "s3cr3t" -and $_.Args -notmatch "chpasswd" }) | Should -BeNullOrEmpty

@@ -287,6 +287,7 @@ function Get-AltaWslEnv {
 }
 
 # ---------- The install ----------
+# wsl --exec does not search /usr/sbin (its PATH is /usr/local/bin:/usr/bin:/bin plus Windows'): sbin tools by full path.
 function Invoke-AltaInstall {
     param([string[]]$ArgList)
     Set-StrictMode -Version 2.0
@@ -382,7 +383,7 @@ function Invoke-AltaInstall {
         $exists = ((Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "id", "-u", $linuxUser)).Code -eq 0)
         if ($exists) { Write-AltaOk "$linuxUser (already in $distro)" }
         else {
-            $r = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "useradd", "-m", "-s", "/bin/bash", "-G", "sudo", "--", $linuxUser)
+            $r = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "/usr/sbin/useradd", "-m", "-s", "/bin/bash", "-G", "sudo", "--", $linuxUser)
             if ($r.Code -ne 0) { Write-Host "    FAIL useradd $linuxUser : $($r.Out)" -ForegroundColor Red; return 1 }
             while ($true) {
                 $pw = Read-AltaSecret -Prompt "    Choose a password for $linuxUser in Linux (used by sudo)"
@@ -391,7 +392,7 @@ function Invoke-AltaInstall {
                 Write-AltaWarn "the two passwords differ or are empty, try again"
             }
             # stdin only: never argv, never a file.
-            $r = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' | chpasswd") -InputText "${linuxUser}:$pw"
+            $r = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' | /usr/sbin/chpasswd") -InputText "${linuxUser}:$pw"
             $pw = $null; $pw2 = $null
             if ($r.Code -ne 0) { Write-Host "    FAIL could not set the password of $linuxUser" -ForegroundColor Red; return 1 }
             $created = $true
@@ -451,7 +452,7 @@ function Invoke-AltaInstall {
     $sudoers = "/etc/sudoers.d/alta-install"
     if ($created) {
         # The password was just chosen here: sudo does not ask it again during this install. Removed right after.
-        [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' > $sudoers.tmp && chmod 0440 $sudoers.tmp && visudo -cqf $sudoers.tmp && mv $sudoers.tmp $sudoers") -InputText "$linuxUser ALL=(ALL) NOPASSWD:ALL")
+        [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' > $sudoers.tmp && chmod 0440 $sudoers.tmp && /usr/sbin/visudo -cqf $sudoers.tmp && mv $sudoers.tmp $sudoers") -InputText "$linuxUser ALL=(ALL) NOPASSWD:ALL")
     }
     $url = $AltaInstallShUrl; if ($env:ALTA_INSTALL_URL) { $url = $env:ALTA_INSTALL_URL }
     $savedWslEnv = $env:WSLENV

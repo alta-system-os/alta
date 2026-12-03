@@ -83,7 +83,8 @@ $conf = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "cat", "
 Test-Check "/etc/wsl.conf: systemd=true" ($conf -match "(?m)^systemd=true")
 Test-Check "systemd runs in $distro" ((Invoke-Wsl -Arguments @("-d", $distro, "--exec", "test", "-d", "/run/systemd/system")).Code -eq 0)
 Test-Check "sudoers drop-in removed" ((Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "test", "-e", "/etc/sudoers.d/alta-install")).Code -ne 0)
-Test-Check ".wslconfig: vmIdleTimeout=-1" ((Get-Content -Raw (Join-Path $env:USERPROFILE ".wslconfig")) -match "(?m)^vmIdleTimeout=-1")
+$wcPath = Join-Path $env:USERPROFILE ".wslconfig"
+Test-Check ".wslconfig: vmIdleTimeout=-1" ((Test-Path $wcPath) -and ((Get-Content -Raw $wcPath) -match "(?m)^vmIdleTimeout=-1"))
 
 # ---------- 2. The Alta window from Windows ----------
 if ($script:Watcher) {
