@@ -209,6 +209,17 @@ os.unlink(os.path.join(c.home, "oc.log"))
 c.run(code)
 t("rhythm: never again once the marker is there (the owner may have turned it off)",
   not os.path.exists(os.path.join(c.home, "oc.log")), c.show())
+code = 'm = M.Machine("apply", M.Out("install")); M.automations_on(m)'
+out = c.run(code)
+log1 = read(os.path.join(c.home, "oc.log"))
+marker = os.path.join(c.home, ".local", "state", "alta", "bootstrap", "installed")
+t("install's last step: every disabled automation turned on, then the install marker",
+  "automations enable a1\n" in log1 and "automations enable r9\n" in log1 and os.path.isfile(marker) and "automations are on" in out,
+  c.show() + log1)
+os.unlink(os.path.join(c.home, "oc.log"))
+c.run(code)
+t("install's last step: never again once the marker is there (what the owner paused stays paused)",
+  not os.path.exists(os.path.join(c.home, "oc.log")), c.show())
 
 # ====================================================================== R2 the model
 c = Case("model")

@@ -1644,8 +1644,8 @@ def gbrain_into_gateway(m):
     o.ok("your agents reach your memory (gbrain, on this Mac only)")
 
 
-def rhythm_job():
-    """("on"|"off", id) of "Daemon · rhythm" (key alta:rhythms:ritual), or None. Every page of the list is read."""
+def all_jobs():
+    """Every OpenClaw automation, disabled ones too (every page of the list is read), or None when it cannot be read."""
     def call(argv):
         rc, out, _ = oc(argv)
         try:
@@ -1659,7 +1659,12 @@ def rhythm_job():
             break
         page = call(["gateway", "call", "cron.list", "--params",
                      json.dumps({"includeDisabled": True, "offset": page.get("nextOffset", len(jobs)), "limit": 200})])
-    for j in jobs:
+    return jobs if jobs or page is not None else None
+
+
+def rhythm_job():
+    """("on"|"off", id) of "Daemon · rhythm" (key alta:rhythms:ritual), or None."""
+    for j in all_jobs() or []:
         if j.get("declarationKey") == "alta:rhythms:ritual" or j.get("name") == "Daemon · rhythm":
             return ("on" if j.get("enabled") else "off"), str(j.get("id"))
     return None
@@ -1683,6 +1688,31 @@ def rhythm_on(m):
     os.makedirs(os.path.dirname(mark), exist_ok=True)
     open(mark, "a").close()
     o.ok("\"Daemon · rhythm\" is on: your Daemon runs the checkpoints of the cycle (planning, check-in, scorecard, cleanup)")
+
+
+INSTALL_MARKER = os.path.join(HOME, ".local", "state", "alta", "bootstrap", "installed")
+
+
+def automations_on(m):
+    """The install's last step: alta-bootstrap creates every automation disabled; a fresh install turns them all on once
+    (the owner's choice, 2026-12-03: everything on, each can be paused in the Alta app), then writes the install marker.
+    With the marker there, nothing is turned back on: what the owner paused stays paused."""
+    o = m.out
+    if os.path.exists(INSTALL_MARKER) or not which("openclaw"):
+        return
+    jobs = all_jobs()
+    if jobs is None:
+        o.warn("could not read your automations: run this command again to turn them on")
+        return
+    off = [j for j in jobs if not j.get("enabled") and j.get("id")]
+    failed = [j.get("name") or str(j.get("id")) for j in off if oc(["automations", "enable", str(j["id"])])[0] != 0]
+    if failed:
+        o.warn(f"could not turn on {len(failed)} automation(s) ({', '.join(failed[:3])}): run this command again")
+        return
+    os.makedirs(os.path.dirname(INSTALL_MARKER), exist_ok=True)
+    with open(INSTALL_MARKER, "w") as f:
+        f.write(time.strftime("%Y-%m-%dT%H:%M:%S%z") + "\n")
+    o.ok(f"your {len(jobs)} automations are on ({len(off)} turned on now); pause any of them in the Alta app, Automations")
 
 
 def welcome_selection(m, selection):
@@ -1875,6 +1905,7 @@ class Install:
                 gbrain_into_gateway(m)
                 if "rhythms" in self.selection.split(","):
                     rhythm_on(m)
+                automations_on(m)
         if emb:
             if gbrain_key_save(os.path.join(HOME, ".gbrain", "config.json"), f"{emb[0]}_api_key", emb[1]):
                 o.ok(f"your {emb[0]} key is saved for your memory (gbrain's config, on this Mac only)")

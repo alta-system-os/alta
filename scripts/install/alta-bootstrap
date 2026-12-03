@@ -136,7 +136,8 @@ Automation identity (step 6 and M3): declarationKey alta:<module>:<slug> (core a
 to cron.add through `automations add --declaration-key`; a job created before keys matches by name. Missing: created
 disabled. Present: never overwritten; a differing agent is a FAIL, a differing message, trigger, schedule or toolsAllow
 a WARN (automation-update applies it). check: missing FAIL; disabled WARN until the install marker
-~/.local/state/alta/bootstrap/installed exists (written by the install's last step, after enabling), FAIL after.
+~/.local/state/alta/bootstrap/installed exists (written by the install's last step, after enabling all), then OK
+(paused by the owner).
 Never: overwrite or delete live state (a differing value is reported and stops apply), print, log or store a token,
 push outside the owner's group, make a project public, restart the Gateway.
 Telegram bot token (O8 only, when a topic is missing): TELEGRAM_BOT_TOKEN in the environment (install.sh sets it for
@@ -2060,7 +2061,8 @@ def agents_phase(opts, ctx):
 # Identity: cron.add takes declarationKey (`automations add --declaration-key`, cron-cli; a second add with the same key
 # RECONCILES the job, so bootstrap adds only when no job has the key or the name). Jobs created before keys match by name.
 # Missing: created disabled. Present: never overwritten (drift = WARN; `alta-bootstrap automation-update <key>` applies
-# the template, by the owner or main only). check: missing FAIL, disabled WARN before the install marker and FAIL after.
+# the template, by the owner or main only). check: missing FAIL, disabled WARN before the install marker, OK after
+# (the install turned it on, so off means the owner paused it).
 MODULE_AUTOMATIONS = os.path.join(ENGINE, "templates", "automations")
 INSTALL_MARKER = os.path.join(STATE_DIR, "installed")   # written by the install's last step (owner or main), after enabling
 KEY_RE = re.compile(r"^alta:([a-z0-9][a-z0-9-]*):([a-z0-9][a-z0-9-]*)$")
@@ -2159,9 +2161,8 @@ def report_live_job(w, key, j, msg, trig, cur, how, opts, miss=()):
         return "fail"
     status, on = "ok", "enabled" if cur.get("enabled") else "disabled"
     if not cur.get("enabled") and opts["mode"] == "check":
-        if installed():
-            R.line("FAIL", w, f"'{name}' is disabled after the install marker ({short(INSTALL_MARKER)})")
-            status = "fail"
+        if installed():   # the install turned everything on: off now means the owner paused it, and it stays so
+            R.line("OK", w, f"'{name}' exists, paused by the owner (off after the install turned it on)")
         else:
             R.line("WARN", w, f"'{name}' exists, disabled (enabled at the end of the install, by the owner or main)")
     else:
@@ -5659,8 +5660,8 @@ def selftest():
             j["agentId"], j["enabled"] = "reviewer", True
     json.dump(s, open(state, "w"))
     rc, out = bs("check")   # one run: the wrong agent on the dispatcher, the disabled reviewer jobs after the marker
-    t("check: disabled is a FAIL after the install marker",
-      rc == 1 and re.search(r"^  FAIL  reviewer 6 automations +'Reviewer · weekly review' is disabled after the install marker", out, re.M), out[-1500:])
+    t("check: disabled after the install marker is the owner's pause (OK, never re-enabled)",
+      rc == 1 and re.search(r"^  OK  +reviewer 6 automations +'Reviewer · weekly review' exists, paused by the owner", out, re.M), out[-1500:])
     t("wrong agent on a present template job: FAIL, never re-created",
       rc == 1 and re.search(r"^  FAIL  M3 automations +'Task board · dispatcher' exists for agent reviewer", out, re.M), out[-1500:])
     os.remove(marker)
