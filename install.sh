@@ -3,20 +3,20 @@
 #
 # Usage (as the admin user, NOT with sudo):   curl -fsSL https://os.altasystem.ai/install | bash
 # Re-runnable: every step checks before acting. Log: ~/Library/Logs/alta-system-install-<timestamp>.log
-# After the machine steps it fetches Alta System OS (public, no account needed) at the pinned release
-# into ~/alta_system/alta-system/engine and runs `engine/scripts/install/alta-bootstrap plan`, then asks before
-# `apply`. alta-bootstrap asks your owner name and group and installs your system; this script creates nothing hosted.
-# You choose the model your Daemon thinks with (ALTA_MODEL, or the journey, or a menu here): local (Ollama, nothing
-# leaves the Mac), claude (your Claude subscription through Claude Code) or codex (your ChatGPT subscription). Change it
-# later with `openclaw configure`. Only for claude is Claude Code installed: the script then waits while you run `claude`
-# in a second Terminal window (it never opens Claude Code itself), or detects an earlier sign-in.
-# Before bootstrap it sets up OpenClaw on the terminal: CLI, your model provider (you choose and sign in), the Gateway
-# service, a live inference check, then Telegram: your bot token (hidden prompt, @BotFather) and a group with topics,
-# or "skip". alta-bootstrap then creates one topic per core agent in that group.
+# A thin bootstrapper: preflight, the Mac password (kept valid for the whole run), the Alta window, Homebrew with
+# Python 3.13 and git, then Alta System OS (public, no account needed) at the pinned release into
+# ~/alta_system/alta-system/engine. It then hands over (exec, same process, same log) to
+# `engine/scripts/install/alta-bootstrap install`, which runs the rest with the same numbered steps (lib/alta_machine.py):
+# the machine name, power settings, CLI packages and apps, PATH directories, folders; Bun and gbrain; the model your Daemon thinks with (ALTA_MODEL, or the journey, or a menu): local (Ollama, nothing
+# leaves the Mac), claude (your Claude subscription through Claude Code; it waits while you run `claude` in a second
+# Terminal window, or detects an earlier sign-in) or codex (your ChatGPT subscription); OpenClaw (app, CLI, your model
+# provider, the Gateway service, a live inference check); Telegram (set up in the Alta window, later by your agent, or
+# ALTA_TELEGRAM=ask); then alta-bootstrap plan, your go, apply (owner name and group, your system), and a verification.
+# This script creates nothing hosted.
 #
-# Optional env overrides:
+# Optional env overrides (read here or by alta-bootstrap install, which inherits them):
 #   ALTA_COMPUTER_NAME="My Mac"   ALTA_HOST_NAME="my-mac"   (machine is renamed only if ALTA_COMPUTER_NAME is set)
-#   SKIP_OPENCLAW_APP=1   SKIP_GUI_APPS=1   SKIP_BOOTSTRAP=1 (stop after the machine steps)
+#   SKIP_OPENCLAW_APP=1   SKIP_GUI_APPS=1   SKIP_BOOTSTRAP=1 (stop after the machine steps: no plan or apply)
 #   SKIP_OPENCLAW_SETUP=1 (no OpenClaw CLI/provider/Gateway/Telegram steps)
 #   ALTA_OWNER=marie    ALTA_GROUP=marie-os    (owner slug and GitLab group: alta-bootstrap then does not ask them)
 #   ALTA_BOOTSTRAP_COMPANY=1 (Alta System's own install: allows the reserved slug alta, group alta-system-os)
@@ -27,11 +27,11 @@
 # What it does NOT do (needs a human, listed at the end): sign-ins other than Claude Code and the OpenClaw model
 # provider (GitHub, Tailscale, 1Password), FileVault. The Claude Code and OpenClaw sign-ins are interactive, on
 # your terminal. The Claude desktop app is not part of the install (Claude Code, the CLI, is).
-# The Mac password is asked once: sudo stays valid for the whole run (background `sudo -n true` every 50 s, killed on
-# exit) and Homebrew is told sudo was checked, so its first sudo does not reset the timestamp (Tailscale's .pkg).
-# The password itself is never stored.
+# The Mac password is asked once: sudo stays valid for the whole run (background `sudo -n true` every 50 s while this
+# process lives, exec included; stopped at the end) and Homebrew is told sudo was checked, so its first sudo does not
+# reset the timestamp (Tailscale's .pkg). The password itself is never stored.
 # It never writes or prints secrets: the sign-ins talk to the terminal directly, never to the log; the Telegram bot
-# token is read hidden, held in memory, handed to OpenClaw's secret store on stdin and to alta-bootstrap in its env.
+# token is held in memory, handed to OpenClaw's secret store on stdin and to alta-bootstrap apply in its env.
 # gbrain's Postgres (Homebrew postgresql@N + pgvector, N = the major pgvector builds for, @18 today; loopback only) is
 # installed by alta-bootstrap S3, not here.
 # Supabase (and the Docker Desktop it needs) is an opt-in add-on: alta-bootstrap apply --with supabase.
@@ -54,17 +54,6 @@ while [ $# -gt 0 ]; do
     *) echo "install.sh: unknown argument $1 (only --answers is accepted)" >&2; exit 2 ;;
   esac
 done
-
-COMPUTER_NAME="${ALTA_COMPUTER_NAME:-}"
-HOST_NAME="${ALTA_HOST_NAME:-$(printf '%s' "$COMPUTER_NAME" | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-')}"
-
-# ---------- Packages (source: knowledge_base/06-deployment/modules) ----------
-# dev-tooling: gh (Alta System OS and open-source deps live on GitHub; glab comes later with GitLab hosting) uv gitleaks | openclaw-core: node sqlite (M4) | os-core-repo: python@3.13 (tomllib)
-# gbrain-local: ollama | backup: restic | voice/media: ffmpeg whisper.cpp | helpers: git jq ripgrep coreutils
-FORMULAE="git gh uv gitleaks node python@3.13 sqlite jq ripgrep coreutils ollama restic ffmpeg whisper.cpp"
-# tailscale | password-manager-1password | chrome-real-browser (OpenClaw real browser) | obsidian
-# 1Password is optional: asked in the Alta window (or here), installed at step 13 only on a yes
-CASKS_GUI="tailscale-app google-chrome obsidian"
 
 # ---------- Banner (animated on a terminal; static when piped, NO_COLOR or ALTA_NO_ANIM=1) ----------
 ALTA_ART=(
@@ -158,7 +147,8 @@ exec > >(tee -a "$LOG") 2>&1
 
 c_blue=$'\033[1;34m'; c_green=$'\033[1;32m'; c_yellow=$'\033[1;33m'; c_red=$'\033[1;31m'; c_off=$'\033[0m'
 # Numbered steps with the elapsed time, so the owner always sees where the run is (and which step to name if it stops).
-# STEP_TOTAL: the step() calls in this file (install/tests/flow.sh checks it), for the progress bar in Alta.app.
+# STEP_TOTAL: the step() calls in this file plus the o.step() calls of lib/alta_machine.py (install/tests/flow.sh checks
+# the sum), for the progress bar in Alta.app.
 STEP_N=0; STEP_TOTAL=24; T0=$SECONDS
 elapsed() { local s=$((SECONDS - T0)); printf '%dm%02ds' $((s / 60)) $((s % 60)); }
 step() { STEP_N=$((STEP_N + 1))
@@ -352,89 +342,6 @@ for name,value in json.loads(gzip.decompress(base64.b64decode(sys.stdin.read()))
   ) </dev/null >/dev/null 2>&1 &
   WELCOME_PID=$!
 }
-# "Daemon · rhythm" (key alta:rhythms:ritual) is created disabled by alta-bootstrap; a fresh install turns it on once
-# (the owner chose Alta's rhythms by installing). The marker keeps a later run from turning it back on after the owner
-# turned it off. The trigger needs no model: it fires an agent turn only on a checkpoint day.
-RHYTHM_PYCODE='
-import json, subprocess, sys
-oc = sys.argv[1]
-def call(argv):
-    r = subprocess.run([oc] + argv, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
-    return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
-page = call(["automations", "list", "--all", "--json"]); jobs = []
-while page:
-    jobs += page.get("jobs") or []
-    if not page.get("hasMore"): break
-    page = call(["gateway", "call", "cron.list", "--params", json.dumps({"includeDisabled": True, "offset": page.get("nextOffset", len(jobs)), "limit": 200})])
-for j in jobs:
-    if j.get("declarationKey") == "alta:rhythms:ritual" or j.get("name") == "Daemon · rhythm":
-        print(("on " if j.get("enabled") else "off ") + str(j.get("id"))); break
-'
-rhythm_on() {
-  local mark="$HOME/.config/alta/rhythm-enabled" st id
-  [ ! -f "$mark" ] && command -v openclaw >/dev/null 2>&1 || return 0
-  read -r st id < <("$(answers_python)" -I -c "$RHYTHM_PYCODE" "$(command -v openclaw)" 2>/dev/null) || true
-  case "${st:-}" in
-    on) : ;;
-    off) openclaw automations enable "$id" >/dev/null 2>&1 \
-           || { warn "could not turn on \"Daemon · rhythm\": ask your Daemon to turn it on"; return 0; } ;;
-    *) warn "\"Daemon · rhythm\" is not there yet: run this command again"; return 0 ;;
-  esac
-  mkdir -p "$(dirname "$mark")" && : >"$mark"
-  ok "\"Daemon · rhythm\" is on: your Daemon runs the checkpoints of the cycle (planning, check-in, scorecard, cleanup)"
-}
-# Your Daemon's memory, in the Gateway: alta-bootstrap loads the one shared `gbrain serve --http` (127.0.0.1:3131) but never
-# mints or stores a token, so a fresh install had a brain no agent could reach ("gbrain not connected", clean run on a
-# Mac mini, 2026-12-02). Same design as the owner's Mac (2026-11-24): a token scoped read,write, kept only in
-# ~/.openclaw/.env (0600) as GBRAIN_MCP_BEARER; openclaw.json holds the ${} reference only; the Gateway reads .env when
-# it starts, so it is restarted once. The token goes through a pipe only: never in argv, a log or the output.
-GBRAIN_ENV_PYCODE='
-import os, re, sys
-env, tok = sys.argv[1], sys.stdin.read().strip()
-if not re.fullmatch(r"gbrain_[A-Za-z0-9_-]{16,}", tok): sys.exit(3)
-old = open(env, encoding="utf-8").read().splitlines() if os.path.exists(env) else []
-new = [l for l in old if not l.startswith("GBRAIN_MCP_BEARER=")] + ["GBRAIN_MCP_BEARER=" + tok]
-os.makedirs(os.path.dirname(env), exist_ok=True)
-tmp = env + ".alta-tmp"
-fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-with os.fdopen(fd, "w", encoding="utf-8") as f: f.write("\n".join(new) + "\n")
-os.chmod(tmp, 0o600); os.replace(tmp, env)
-'
-GBRAIN_MCP_ENTRY='{"url":"http://127.0.0.1:3131/mcp","transport":"streamable-http","headers":{"Authorization":"Bearer ${GBRAIN_MCP_BEARER}"}}'
-gbrain_into_gateway() {
-  local envf="$HOME/.openclaw/.env" gb
-  command -v openclaw >/dev/null 2>&1 || return 0
-  gb="$(command -v gbrain 2>/dev/null)" || { warn "your memory (gbrain) is not installed yet: run this command again"; return 0; }
-  if openclaw config get mcp.servers.gbrain >/dev/null 2>&1; then return 0; fi   # connected already, any form: kept
-  launchctl print "gui/$(id -u)/ai.altasystem.gbrain-mcp" >/dev/null 2>&1 \
-    || { warn "your memory's server is not running yet: run this command again"; return 0; }
-  if ! grep -q '^GBRAIN_MCP_BEARER=gbrain_' "$envf" 2>/dev/null; then
-    "$gb" auth create openclaw-gateway --scopes read,write 2>/dev/null | sed -n 's/^ *\(gbrain_[A-Za-z0-9_-]*\) *$/\1/p' | head -n 1 \
-      | "$(answers_python)" -I -c "$GBRAIN_ENV_PYCODE" "$envf" 2>/dev/null \
-      || { warn "could not give your agents access to your memory: ask your Daemon (gbrain-local, shared serve)"; return 0; }
-  fi
-  openclaw config set mcp.servers.gbrain "$GBRAIN_MCP_ENTRY" --strict-json >/dev/null 2>&1 \
-    || { warn "could not connect your memory to OpenClaw: ask your Daemon (gbrain-local, shared serve)"; return 0; }
-  openclaw gateway restart >/dev/null 2>&1 || true
-  ok "your agents reach your memory (gbrain, on this Mac only)"
-}
-# Snapshot once before plan, so apply/check cannot silently change the reviewed workflow selection.
-welcome_selection() {
-  local selected="" id
-  if [ "$WELCOME_STARTED" = 1 ] && [ "${ALTA_NO_WELCOME:-0}" != 1 ]; then
-    if ! selected="$("$WELCOME_PY" "$WELCOME_TMP/install/onboarding/server.py" --workflows "$HOME/.config/alta/onboarding.json" 2>/dev/null)"; then
-      warn "Welcome answers could not be read; your agent will finish onboarding in chat"; selected=""
-    fi
-  elif [ "${ANSWERS_IMPORTED:-0}" = 1 ]; then selected="$ANSWERS_WORKFLOWS"   # answered on the website, no app
-  else return 0; fi
-  # Every onboarded install: native Gmail and Calendar tools for every agent (nothing connects until the owner signs in to
-  # Google), and the rhythms (the maintenance checkpoints: skills, the Rhythms and How it works pages, "Daemon · rhythm")
-  selected="google,rhythms${selected:+,$selected}"
-  for id in google rhythms briefing remarkable ipad; do
-    case ",$selected," in *",$id,"*) case ",$WORKFLOW_SELECTION," in *",$id,"*) ;; *) WORKFLOW_SELECTION="${WORKFLOW_SELECTION:+$WORKFLOW_SELECTION,}$id" ;; esac ;; esac
-  done
-  [ -z "$WORKFLOW_SELECTION" ] || PILOT_ARGS=(--with "$WORKFLOW_SELECTION")
-}
 
 # ---------- Onboarding answers (--answers / ALTA_ANSWERS): validated, then ~/.config/alta/onboarding.json ----------
 # The journey (install/onboarding/journey) asks the onboarding questions on the website and puts the answers in the
@@ -515,13 +422,6 @@ answers_import() {   # once; called before the welcome app and again after Homeb
     warn "answers in the command were ignored (${out##*$'\n'}); your Daemon asks these questions in chat"
   fi
 }
-answers_get() {   # answers_get KEY -> saved answer or nothing
-  local py; py="$(answers_python)" && [ -f "$ANSWERS_FILE" ] || return 0
-  "$py" -I -c 'import json,sys
-try: v=json.load(open(sys.argv[1],encoding="utf-8")).get(sys.argv[2],"")
-except Exception: v=""
-print(v if isinstance(v,str) else "")' "$ANSWERS_FILE" "$1" </dev/null 2>/dev/null || true
-}
 
 # ---------- 0. Preflight ----------
 step "Preflight"
@@ -542,7 +442,7 @@ ok "Disk: ${FREE_GB:-?} GB free"
 answers_import
 welcome_start
 
-echo "  Your Mac password is needed once (sleep settings, Homebrew, Tailscale)."
+echo "  Your Mac password is needed once (Homebrew, sleep settings, Tailscale)."
 sudo -v || die "sudo refused."
 # Keep the sudo timestamp valid until the script ends: refresh it every 50 s without ever asking (-n), stop when this
 # script is gone. The loop reads and writes nothing of ours (safe under curl | bash; never holds the log pipe open).
@@ -554,34 +454,8 @@ SUDO_KEEPALIVE=$!
 # HOMEBREW_SUDO_CHECKED=1 (system_command.rb sudo_available?): set it, now that sudo -v has proven admin rights.
 export HOMEBREW_SUDO_CHECKED=1
 
-# ---------- 0b. Owner: alta-bootstrap asks it (install/bootstrap split, card 879231a2); env can pre-answer it ----------
-# ALTA_OWNER / ALTA_GROUP go to alta-bootstrap as --slug/--group, so it asks nothing about them. Without them,
-# alta-bootstrap plan asks once and its answer is read back from the plan output for apply (no second question).
-ALTA_CFG="${ALTA_SYSTEM_TOML:-$HOME/.config/alta/system.toml}"
-cfg_get() { [ -f "$ALTA_CFG" ] && sed -n "s/^$1 = \"\\(.*\\)\"\$/\\1/p" "$ALTA_CFG" | head -n1; }
-OWNER="${ALTA_OWNER:-}"; OWNER_GROUP="${ALTA_GROUP:-}"
-if [ -n "$OWNER" ] && [ -z "$OWNER_GROUP" ] && [ "$OWNER" = alta ] && [ "${ALTA_BOOTSTRAP_COMPANY:-0}" = 1 ]; then
-  OWNER_GROUP=alta-system-os   # the company install's group (R-038 naming), not alta-os
-fi
 
-# ---------- 1. Machine identity ----------
-step "Machine name"
-if [ -z "$COMPUTER_NAME" ]; then
-  ok "kept: $(scutil --get ComputerName) (set ALTA_COMPUTER_NAME to rename)"
-else
-  sudo scutil --set ComputerName  "$COMPUTER_NAME"
-  sudo scutil --set HostName      "$HOST_NAME"
-  sudo scutil --set LocalHostName "$HOST_NAME"
-  ok "$COMPUTER_NAME ($HOST_NAME.local)"
-fi
-
-# ---------- 2. Server power settings (openclaw-core step 4, critical) ----------
-step "Power: never sleep on AC, restart after power cut"
-sudo pmset -c sleep 0 disksleep 0 autorestart 1 womp 1
-pmset -g custom | awk '/AC Power/{f=1} f&&/ sleep |autorestart/{print "   " $0}'
-ok "display still sleeps; the system does not"
-
-# ---------- 3. Homebrew (also installs Xcode Command Line Tools) ----------
+# ---------- 1. Homebrew (also installs Xcode Command Line Tools), Python 3.13 and git ----------
 step "Homebrew"
 if [ -x /opt/homebrew/bin/brew ]; then
   ok "already installed"
@@ -596,894 +470,50 @@ write_zprofile_block
 ok "PATH block written to ~/.zprofile"
 brew update --quiet || warn "brew update failed"
 
-# ---------- 4. Formulae ----------
-step "CLI packages"
-for f in $FORMULAE; do
+# What the hand-over needs: git (the Engine) and Python 3.13 (alta-bootstrap). The other packages, the apps, the
+# machine name, the power settings, the PATH check and the folders are alta-bootstrap install's (lib/alta_machine.py).
+for f in git python@3.13; do
   if brew list --formula "$f" >/dev/null 2>&1; then ok "$f"; else
     brew install --quiet "$f" && ok "$f (installed)" || warn "brew install $f failed"
   fi
 done
+answers_import   # retry: on a Mac without Command Line Tools there was no Python before Homebrew
+welcome_start    # same: the Alta window opens now if it could not at the preflight
 
-# ---------- 5. GUI apps ----------
-install_cask() {
-  local c="$1"
-  if brew list --cask "$c" >/dev/null 2>&1; then ok "$c"; else
-    # bounded: a cask post-install step can hang with nobody at the screen (1password-cli's `op completion` sat in
-    # dyld for 10+ min on a clean macOS 27.2 VM). brew and all its children are killed after CASK_TIMEOUT seconds.
-    # Same process group as the script (no setpgrp): sudo inside brew must keep reading the password from the terminal.
-    if perl -e '$t=shift; $p=fork; if(!$p){exec @ARGV} sub tree{my @k=($_[0]); for(split /\n/,`pgrep -P $_[0]`){push @k,tree($_)} @k}
-         $SIG{ALRM}=sub{kill "KILL",tree($p); exit 124}; alarm $t; waitpid($p,0); exit($?>>8)' \
-         "${CASK_TIMEOUT:-900}" brew install --cask --quiet "$c"; then ok "$c (installed)"
-    elif brew list --cask "$c" >/dev/null 2>&1; then warn "$c installed, but its setup step did not finish (stopped after ${CASK_TIMEOUT:-900} s)"
-    else warn "brew install --cask $c failed or timed out: install it later with 'brew install --cask $c'"; fi
-  fi
-}
-if [ "${SKIP_GUI_APPS:-0}" != "1" ]; then
-  step "Apps"
-  for c in $CASKS_GUI; do install_cask "$c"; done
-fi
-
-# ---------- 5b. PATH directories searchable (card 06b6a2a6) ----------
-# A root-owned 0700 /usr/local/bin (seen on the M4 Pro after 1Password's MCP link created it) makes every PATH lookup
-# through it fail with EACCES instead of "not found": OpenClaw's onboarding stopped on "Codex detection failed".
-# /usr/local and /usr/local/bin are repaired to the standard 755 (owner unchanged); any other unsearchable PATH
-# directory is reported with the one command that fixes it.
-path_dirs_unsearchable() { local d seen=" "
-  for d in /usr/local /usr/local/bin $(printf '%s' "$PATH" | tr ':' ' '); do
-    case "$seen" in *" $d "*) continue ;; esac; seen="$seen$d "
-    [ -d "$d" ] && [ ! -x "$d" ] && printf '%s\n' "$d"
-  done; return 0; }
-step "PATH directories"
-pd_bad="$(path_dirs_unsearchable)"
-if [ -z "$pd_bad" ]; then ok "every PATH directory is searchable"
-else
-  for d in $pd_bad; do
-    case "$d" in
-      /usr/local|/usr/local/bin)
-        sudo chmod 755 "$d" && [ -x "$d" ] && ok "$d was not searchable: set to 755 (owner unchanged)" \
-          || warn "$d is not searchable: run 'sudo chmod 755 $d'" ;;
-      *) warn "$d (in PATH) is not searchable: run 'sudo chmod 755 $d' or remove it from PATH" ;;
-    esac
-  done
-fi
-
-# ---------- 6. User Bun + gbrain (gbrain, gstack: user Bun, not OpenClaw's bundled one) ----------
-step "Bun (user) and gbrain"
-if [ -x "$HOME/.bun/bin/bun" ]; then ok "bun $("$HOME/.bun/bin/bun" --version)"; else
-  curl -fsSL https://bun.sh/install | bash >/dev/null && ok "bun installed" || warn "bun install failed"
-fi
-export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
-# G3: the gbrain install step, pinned to the stable branch. alta-bootstrap S3 then runs one shared `gbrain serve --http`
-# (G1); model names come from the gbrain config, not from script defaults (G2).
-if command -v gbrain >/dev/null 2>&1; then ok "gbrain present"; else
-  bun add -g "github:garrytan/gbrain#stable" && ok "gbrain installed" || warn "gbrain install failed"
-fi
-
-# ---------- OpenClaw app + CLI download (started in the background before the Claude Code sign-in) ----------
-# Card 10ddaac5: nothing waits for the user. The app DMG and the CLI download while the user signs
-# in to Claude in a second window; their own steps below then only report (or redo in the foreground if needed).
-oc_app_install() {
-  if [ -d /Applications/OpenClaw.app ]; then
-    ok "already in /Applications"
-  else
-    # newest stable release with a Mac asset: name, URL and the sha256 GitHub publishes for it (one TSV line)
-    asset="$(curl -fsSL --retry 3 'https://api.github.com/repos/openclaw/openclaw/releases?per_page=30' </dev/null \
-      | jq -r '[.[] | select(.draft==false and .prerelease==false) | .assets[]
-               | select(.name|test("^OpenClaw-[0-9.]+-arm64\\.dmg$"))][0] // empty
-               | "\(.name)\t\(.browser_download_url)\t\(.digest // "")"')"
-    name="$(printf '%s' "$asset" | cut -f1)"; url="$(printf '%s' "$asset" | cut -f2)"
-    sum="$(printf '%s' "$asset" | cut -f3)"; sum="${sum#sha256:}"
-    if [ -z "$url" ]; then
-      warn "No arm64 DMG found (GitHub API unreachable or rate-limited?): download it from https://github.com/openclaw/openclaw/releases"
-    else
-      tmp="$(mktemp -d)"; mnt="$tmp/mnt"; mkdir "$mnt"; dmg="$tmp/$name"; app=""
-      echo "  downloading $name"
-      # each stage reports its own failure (the old single "download or mount failed" hid which one)
-      dl_rc=0; curl -fL --retry 3 --retry-delay 3 --retry-all-errors --progress-bar -o "$dmg" "$url" </dev/null || dl_rc=$?
-      if [ "$dl_rc" != 0 ]; then
-        warn "OpenClaw app: download of $name failed (curl exit $dl_rc): download it from https://github.com/openclaw/openclaw/releases"
-      elif [ -n "$sum" ] && [ "$(shasum -a 256 "$dmg" | cut -d' ' -f1)" != "$sum" ]; then
-        warn "OpenClaw app: $name does not match GitHub's sha256 (incomplete download?): not installed, re-run this script"
-      elif ! att="$(hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$mnt" "$dmg" </dev/null 2>&1)"; then
-        warn "OpenClaw app: hdiutil could not mount $name: $(printf '%s' "$att" | tail -n1)"
-      else
-        app="$(find "$mnt" -maxdepth 1 -name '*.app' | head -n1)"
-        if [ -z "$app" ]; then
-          warn "OpenClaw app: no .app inside $name"
-        elif codesign --verify --deep --strict "$app" 2>/dev/null && spctl --assess --type execute "$app" 2>/dev/null; then
-          ditto "$app" "/Applications/$(basename "$app")" && ok "$(basename "$app") installed (signed, notarized)" \
-            || warn "OpenClaw app: copy to /Applications failed"
-        else
-          warn "OpenClaw app failed the signature/Gatekeeper check: not installed"
-        fi
-        hdiutil detach -quiet "$mnt" </dev/null || hdiutil detach -force -quiet "$mnt" </dev/null || true
-      fi
-      rm -rf "$tmp"
-    fi
-  fi
-}
-oc_cli_install() {
-  hash -r; command -v openclaw >/dev/null 2>&1 && return 0
-  curl -fsSL --proto '=https' --tlsv1.2 https://openclaw.ai/install.sh | bash -s -- --no-onboard --no-prompt </dev/null
-}
-PREFETCH_PID=""; PREFETCH_LOG="$HOME/alta_system/.install-openclaw-prefetch.log"
-prefetch_openclaw() {
-  [ "${ALTA_NO_PREFETCH:-0}" = 1 ] && return 0
-  [ -d /Applications/OpenClaw.app ] && command -v openclaw >/dev/null 2>&1 && return 0
-  mkdir -p "$HOME/alta_system"
-  ( [ "${SKIP_OPENCLAW_APP:-0}" = 1 ] || oc_app_install; oc_cli_install ) >"$PREFETCH_LOG" 2>&1 </dev/null &
-  PREFETCH_PID=$!
-  ok "OpenClaw app and CLI downloading in the background (log: $PREFETCH_LOG)"
-}
-prefetch_join() {
-  [ -n "$PREFETCH_PID" ] || return 0
-  if kill -0 "$PREFETCH_PID" 2>/dev/null; then echo "  waiting for the background OpenClaw download to finish"; fi
-  wait "$PREFETCH_PID" 2>/dev/null || true; PREFETCH_PID=""
-}
-
-answers_import  # retry after Homebrew supplied Python
-if declare -F welcome_start >/dev/null; then welcome_start; fi  # retry after Homebrew supplied Python
-
-# ---------- 6b. Your model: where your Daemon thinks ----------
-# local: an Ollama model on this Mac, nothing leaves it. claude / codex: your Claude or ChatGPT subscription, so what
-# you ask goes to Anthropic or OpenAI. Order: ALTA_MODEL, the journey's answer, then a menu on this terminal (the Alta
-# window can still answer it while the menu waits). Saved with the other answers; `openclaw configure` changes it later.
-model_valid() { case "$1" in local|claude|codex) return 0 ;; esac; return 1; }
-model_label() { case "$1" in local) echo "a local model (Ollama, on this Mac)" ;; claude) echo "Claude" ;; codex) echo "Codex (ChatGPT)" ;; esac; }
-model_save() {   # model_save CHOICE: merged into the onboarding answers, like the journey's
-  local py; py="$(answers_python)" || return 0
-  printf '{"model":"%s"}' "$1" | "$py" -c 'import base64,sys;print(base64.urlsafe_b64encode(sys.stdin.buffer.read()).decode().rstrip("="))' \
-    | "$py" -I -c "$ANSWERS_PYCODE" "$ANSWERS_FILE" >/dev/null 2>&1 || true
-}
-local_model_for_ram() {   # Ollama model sized to this Mac's memory (ALTA_LOCAL_MODEL overrides)
-  local gb; gb=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 ))
-  if [ "$gb" -ge 32 ]; then echo qwen3:14b; elif [ "$gb" -ge 16 ]; then echo qwen3:8b; else echo qwen3:4b; fi
-}
-step "Your Daemon's model"
-model_valid "${ALTA_MODEL:-}" || ALTA_MODEL="$(answers_get model)"
-if ! model_valid "$ALTA_MODEL" && [ "$TTY_OK" = 1 ]; then
-  {
-    printf '  Where should your Daemon think? (change it any time later: openclaw configure)\n'
-    printf '    1) On this Mac: a local model (Ollama). Nothing leaves your Mac. Free; slower; 16 GB of memory or more is best.\n'
-    printf '    2) Claude: your Claude subscription. Smarter and faster; what you ask is sent to Anthropic.\n'
-    printf '    3) Codex: your ChatGPT subscription. What you ask is sent to OpenAI.\n'
-    printf '       Soon: large models in sealed, encrypted hardware (TEE), private like 1 and strong like 2.\n'
-    [ "$WELCOME_STARTED" = 1 ] && printf '  You can also choose in the Alta window.\n'
-    printf '  Type 1, 2 or 3 and press Enter: '
-  } >/dev/tty
-  waited=0
-  while :; do
-    ans=""; rc=0; t0=$SECONDS
-    IFS= read -r -t 5 ans </dev/tty || rc=$?
-    if [ "$rc" != 0 ] && [ "$SECONDS" = "$t0" ]; then die "input closed (Ctrl-D?): run the same command again"; fi
-    case "$ans" in 1) ALTA_MODEL=local ;; 2) ALTA_MODEL=claude ;; 3) ALTA_MODEL=codex ;;
-      "") [ "$rc" = 0 ] && printf '  Type 1, 2 or 3: ' >/dev/tty ;; *) printf '  Type 1, 2 or 3: ' >/dev/tty ;; esac
-    model_valid "$ALTA_MODEL" && { printf '\n' >/dev/tty; break; }
-    ALTA_MODEL="$(answers_get model)"; model_valid "$ALTA_MODEL" && { printf '\n' >/dev/tty; break; }   # chosen in the Alta window
-    waited=$((waited + 5))
-    if [ "$waited" -ge "${ALTA_MODEL_WAIT:-3600}" ]; then break; fi
-  done
-fi
-if ! model_valid "$ALTA_MODEL"; then ALTA_MODEL=local; warn "no model chosen: a local model (change it later: openclaw configure)"; fi
-model_save "$ALTA_MODEL"
-ok "$(model_label "$ALTA_MODEL")"
-LOCAL_MODEL=""; OLLAMA_PULL_PID=""
-local_model_start() {
-  [ "$ALTA_MODEL" = local ] || return 0
-  LOCAL_MODEL="${ALTA_LOCAL_MODEL:-$(local_model_for_ram)}"
-  # Ollama runs as your login service (it is the model now), and the model downloads while the rest installs.
-  brew services start ollama >/dev/null 2>&1 || true
-  ( for _ in $(seq 1 30); do ollama list >/dev/null 2>&1 && break; sleep 2; done; ollama pull "$LOCAL_MODEL" ) \
-    >"$HOME/Library/Logs/alta-ollama-pull.log" 2>&1 </dev/null &
-  OLLAMA_PULL_PID=$!
-  ok "downloading $LOCAL_MODEL in the background (log: ~/Library/Logs/alta-ollama-pull.log)"
-}
-local_model_start
-
-# ---------- 7. Claude Code (native installer, ~/.local/bin/claude), signed in and answering BEFORE OpenClaw ----------
-# The OpenClaw model provider (step 11) may be your Claude subscription through this CLI: it must be installed, signed
-# in and past its first interactive run first, or the provider setup loops on "Claude not connected".
-# Card 6ab98a8a: the old step opened Claude Code's full-screen first run inside this script and
-# waited for /exit; the install looked frozen and had to be killed. Now this script never opens Claude Code: it
-# detects an existing sign-in, otherwise it tells you to run `claude` in a second Terminal window and checks every
-# few seconds, continuing on its own as soon as Claude Code answers (or when you type skip). Every check is bounded
-# and captured in a file, never read through a pipe a leftover child process could hold open.
-# Claude chosen, then another mind picked in the Alta window (Claude would not connect): follow it, here or while waiting.
-model_switched() {
-  local m; [ "${ALTA_MODEL:-claude}" = claude ] || return 1
-  m="$(answers_get model)"; model_valid "$m" && [ "$m" != claude ] || return 1
-  ALTA_MODEL="$m"; ok "you chose $(model_label "$m") in the Alta window instead of Claude"; local_model_start; return 0
-}
-model_switched || true
-CLAUDE=""
-if [ "${ALTA_MODEL:-claude}" = claude ]; then   # always set by 6b (test slices start at 7)
-  step "Claude Code"
-  if [ -x "$HOME/.local/bin/claude" ]; then ok "$("$HOME/.local/bin/claude" --version </dev/null 2>/dev/null)"; else
-    curl -fsSL https://claude.ai/install.sh | bash && ok "claude installed" || warn "Claude Code install failed"
-  fi
-  CLAUDE="$HOME/.local/bin/claude"; [ -x "$CLAUDE" ] || CLAUDE="$(command -v claude 2>/dev/null || true)"
-fi
-# bounded SECS CMD...: stdout of CMD, at most SECS seconds (perl alarm: macOS has no timeout(1)); stdin closed
-bounded() { local s="$1" out rc; shift; out="$(mktemp)"
-  perl -e 'alarm shift; exec @ARGV' "$s" "$@" </dev/null >"$out" 2>/dev/null; rc=$?; cat "$out"; rm -f "$out"; return "$rc"; }
-claude_signed_in() { bounded 30 "$CLAUDE" auth status --json | jq -e '.loggedIn == true' >/dev/null 2>&1; }
-claude_first_run_done() { jq -e '.hasCompletedOnboarding == true' "$HOME/.claude.json" >/dev/null 2>&1; }
-# one real answer, 120 s at most, run from $HOME
-# a whole word OK: an error such as "OAuth token has expired" holds the letters "ok" and must not count as an answer
-claude_answers() { ( cd "$HOME" && bounded 120 "$CLAUDE" -p --no-session-persistence "Reply with the single word OK" ) | grep -qiw 'ok'; }
-claude_ready() { claude_signed_in && claude_first_run_done && claude_answers; }
-# A Mac that kept an older sign-in in the Keychain but has no Claude Code account on record (~/.claude.json without
-# oauthAccount: a reinstall after uninstall.sh, which leaves the Keychain) answered with that old token while the owner
-# was still on Claude Code's sign-in screen (cedric-mac-mini, 2026-12-02). There, only a sign-in made in the window
-# counts: the Keychain item's modification date (attributes only, never the secret) or Claude Code's auth status must
-# change first.
-claude_stale() { claude_signed_in && ! jq -e '.oauthAccount' "$HOME/.claude.json" >/dev/null 2>&1; }
-claude_auth_mark() { security find-generic-password -s "Claude Code-credentials" 2>/dev/null | grep '"mdat"'
-  bounded 30 "$CLAUDE" auth status --json; }
-CLAUDE_OK=0
-CLAUDE_POLL="${ALTA_CLAUDE_POLL:-10}"; CLAUDE_WAIT="${ALTA_CLAUDE_WAIT:-1800}"
-prefetch_openclaw
-if [ -n "$CLAUDE" ] && [ -x "$CLAUDE" ]; then
-  step "Claude Code sign-in (before the OpenClaw model provider)"
-  claude_signed_in && echo "  signed in: checking that Claude Code answers (up to 2 min)"
-  if claude_ready; then ok "signed in, and it answers"; CLAUDE_OK=1
-  elif [ "$TTY_OK" != 1 ]; then
-    warn "no terminal to wait for the Claude Code sign-in: run 'claude' once in Terminal, then re-run this script"
-  else
-    mkdir -p "$HOME/alta_system"
-    tty_say() { printf '%s\n' "$*" >/dev/tty; }
-    # A second Terminal window, opened for the owner: a .command file runs in a new window (no automation permission).
-    signin="$HOME/.config/alta/claude-signin.command"; mkdir -p "$HOME/.config/alta"
-    # what to do, at the top of that window (the same five steps as Alta.app's card)
-    { printf '#!/bin/bash\ncd "$HOME/alta_system" || exit 1\nclear\ncat <<'"'"'STEPS'"'"'\n'
-      cat <<'EOS'
-  Connect Claude: 5 steps, about 2 minutes
-
-  1. Pick a look for Claude Code (any theme) and press Enter.
-  2. Choose "Claude account with subscription" (Pro or Max).
-  3. Your browser opens: sign in to Claude, then click Authorize.
-  4. Back here: press Enter through the notes, and answer Yes to trust the folder.
-  5. When the > prompt appears, you're signed in: type /exit, then close this window.
-
-  The install continues on its own once Claude answers.
-STEPS
-EOS
-      printf 'exec %q\n' "$CLAUDE"; } > "$signin"; chmod 700 "$signin"
-    if "${ALTA_OPEN_CMD:-/usr/bin/open}" -a Terminal "$signin" </dev/null >/dev/null 2>&1; then
-      tty_say "  Claude Code is not signed in yet. A SECOND Terminal window just opened with Claude Code in it."
-      tty_say "  (If you don't see it, open one yourself with Cmd+N and run:  cd ~/alta_system && claude)"
-    else
-      tty_say "  Claude Code is not signed in yet. Leave this window open, open a SECOND Terminal window (Cmd+N) and run:"
-      tty_say ""
-      tty_say "      cd ~/alta_system && claude"
-    fi
-    tty_say ""
-    tty_say "  1. Pick a look for Claude Code (any theme) and press Enter."
-    tty_say "  2. Choose \"Claude account with subscription\" (Pro or Max)."
-    tty_say "  3. Your browser opens: sign in to Claude, then click Authorize."
-    tty_say "  4. In that window: press Enter through the notes, and answer Yes to trust the folder."
-    tty_say "  5. When the > prompt appears, you're signed in: type /exit, then close that window."
-    tty_say ""
-    tty_say "  This window checks every ${CLAUDE_POLL} s and continues by itself."
-    tty_say "  To continue without Claude Code, type skip and press Enter here."
-    echo "  waiting for the Claude Code sign-in in a second Terminal window (cd ~/alta_system && claude)" >>"$LOG" 2>/dev/null || true
-    waited=0; noted=0; mark0=""; ! claude_stale || mark0="$(claude_auth_mark)"
-    while :; do
-      # macOS /bin/bash 3.2 returns 1 for both a read timeout and end of input: a failed read that took no time is
-      # end of input (Ctrl-D); a timeout always takes the poll interval (>= 1 s)
-      ans=""; rc=0; t0=$SECONDS
-      IFS= read -r -t "$CLAUDE_POLL" ans </dev/tty || rc=$?
-      if [ "$rc" != 0 ] && [ "$SECONDS" = "$t0" ]; then die "input closed (Ctrl-D?): run the same command again"; fi
-      case "$ans" in skip|SKIP) warn "Claude Code not signed in: run 'claude' once, then re-run this script"; break ;; esac
-      if model_switched; then CLAUDE=""; break; fi
-      waited=$((waited + CLAUDE_POLL))
-      if claude_signed_in && { [ -z "$mark0" ] || [ "$(claude_auth_mark)" != "$mark0" ]; }; then
-        if claude_first_run_done && claude_answers; then ok "signed in, and it answers"; CLAUDE_OK=1; break; fi
-        if [ "$noted" = 0 ] && ! claude_first_run_done; then
-          tty_say "  signed in; waiting for Claude Code's first run to finish (type /exit at its prompt)"; noted=1
-        fi
-      fi
-      if [ "$waited" -ge "$CLAUDE_WAIT" ]; then
-        warn "Claude Code still not answering after $((CLAUDE_WAIT / 60)) min: run 'claude' once, then re-run this script"; break
-      fi
-    done
-  fi
-fi
-
-# ---------- 8. OpenClaw macOS app (latest stable arm64 DMG from GitHub releases, signature-checked) ----------
-if [ "${SKIP_OPENCLAW_APP:-0}" != "1" ]; then
-  step "OpenClaw app"
-  prefetch_join
-  if [ -d /Applications/OpenClaw.app ]; then ok "in /Applications"
-  else oc_app_install; fi
-fi
-
-# ---------- 9. Folders ----------
-step "Folders"
-mkdir -p "$HOME/alta_system" "$HOME/.local/bin"
-ok "~/alta_system, ~/.local/bin"
-
-# ---------- 10. Alta System OS (public repository: no sign-in) ----------
+# ---------- 2. Alta System OS (public repository: no sign-in) ----------
 # Before the public release the repository is private: a GitHub sign-in with access (`gh auth login`) is used if present.
 ENGINE_DIR="$HOME/alta_system/alta-system/engine"
+# The rest of the install runs from it, so it is fetched even with SKIP_BOOTSTRAP=1 (unpinned then, no plan or apply).
 ENGINE_OK=0
-if [ "${SKIP_BOOTSTRAP:-0}" != "1" ]; then
-  step "Alta System OS"
-  if [ -n "$ENGINE_SHA" ]; then
-    engine_pin_install || exit 1
-    ENGINE_OK=1
-  elif [ -d "$ENGINE_DIR/.git" ]; then
-    git -C "$ENGINE_DIR" pull --ff-only --quiet && ok "updated: $ENGINE_DIR" || warn "update failed (local changes?): $ENGINE_DIR"
-    ENGINE_OK=1
-  else
-    mkdir -p "$(dirname "$ENGINE_DIR")"
-    if GIT_TERMINAL_PROMPT=0 git clone --quiet "$ENGINE_URL" "$ENGINE_DIR" </dev/null; then ok "cloned to $ENGINE_DIR"; ENGINE_OK=1
-    else warn "cannot clone $ENGINE_URL (network?), then re-run"; fi
-  fi
+step "Alta System OS"
+if [ -n "$ENGINE_SHA" ]; then
+  engine_pin_install || exit 1
+  ENGINE_OK=1
+elif [ -d "$ENGINE_DIR/.git" ]; then
+  git -C "$ENGINE_DIR" pull --ff-only --quiet && ok "updated: $ENGINE_DIR" || warn "update failed (local changes?): $ENGINE_DIR"
+  ENGINE_OK=1
+else
+  mkdir -p "$(dirname "$ENGINE_DIR")"
+  if GIT_TERMINAL_PROMPT=0 git clone --quiet "$ENGINE_URL" "$ENGINE_DIR" </dev/null; then ok "cloned to $ENGINE_DIR"; ENGINE_OK=1
+  else warn "cannot clone $ENGINE_URL (network?), then re-run"; fi
 fi
 
-# ---------- 11. OpenClaw: CLI, model provider (you choose and sign in), Gateway service, inference check ----------
-# Docs: docs.openclaw.ai install/index, cli/onboard, cli/gateway. Every step checks first, so a re-run skips what is done.
-OPENCLAW_OK=0
-oc_find() { hash -r; command -v openclaw >/dev/null 2>&1 && return 0
-  local p; p="$(npm prefix -g 2>/dev/null)/bin"; [ -x "$p/openclaw" ] && export PATH="$p:$PATH"; command -v openclaw >/dev/null 2>&1; }
-gateway_up() { openclaw gateway status --require-rpc >/dev/null 2>&1; }
-# Card 10ddaac5: the model chosen in step 6b is set up with no question at all (Codex: only OpenAI's browser sign-in):
-# defaults are chosen for the user (quickstart, Gateway service, agent id main); every choice is editable later
-# (openclaw configure). The interactive wizard below stays as the fallback, or on demand with ALTA_OPENCLAW_WIZARD=1.
-OC_SKIPS=(--install-daemon --agent-name main --skip-channels --skip-skills --skip-search --skip-hooks --skip-ui)
-alta_first_conversation() {
-  local ws="$HOME/.openclaw/workspace" src
-  [ -d "$ws" ] && [ ! -f "$ws/.alta-onboarding-done" ] || return 0
-  grep -q 'Alta: first conversation' "$ws/BOOTSTRAP.md" 2>/dev/null && return 0
-  src="$ENGINE_DIR/install/onboarding/BOOTSTRAP.md"
-  if [ -n "${WELCOME_TMP:-}" ] && [ -f "$WELCOME_TMP/install/onboarding/BOOTSTRAP.md" ]; then src="$WELCOME_TMP/install/onboarding/BOOTSTRAP.md"; fi
-  if cp "$src" "$ws/BOOTSTRAP.md.tmp" 2>/dev/null; then
-    mv "$ws/BOOTSTRAP.md.tmp" "$ws/BOOTSTRAP.md"; touch "$ws/.alta-onboarding-done"
-    ok "your agent will ask its last questions in the chat (BOOTSTRAP.md)"
-  else rm -f "$ws/BOOTSTRAP.md.tmp"; warn "onboarding questions missing from $ENGINE_DIR/install/onboarding: run this script again"; fi
-}
-oc_quick_onboard() {
-  case "${ALTA_MODEL:-}" in
-    claude)
-      [ "$CLAUDE_OK" = 1 ] || return 1
-      echo "  Setting up OpenClaw with your Claude subscription (no questions)."
-      openclaw onboard --non-interactive --accept-risk --flow quickstart --auth-choice anthropic-cli "${OC_SKIPS[@]}" \
-        --suppress-gateway-token-output </dev/null >>"$LOG" 2>&1 ;;
-    local)
-      if [ -n "$OLLAMA_PULL_PID" ]; then
-        echo "  waiting for $LOCAL_MODEL to finish downloading (log: ~/Library/Logs/alta-ollama-pull.log)"
-        wait "$OLLAMA_PULL_PID" 2>/dev/null || true; OLLAMA_PULL_PID=""
-      fi
-      ollama show "$LOCAL_MODEL" >/dev/null 2>&1 || ollama pull "$LOCAL_MODEL" </dev/null >>"$LOG" 2>&1 || return 1
-      echo "  Setting up OpenClaw with $LOCAL_MODEL on this Mac (no questions)."
-      openclaw onboard --non-interactive --accept-risk --flow quickstart --auth-choice ollama --custom-model-id "$LOCAL_MODEL" \
-        "${OC_SKIPS[@]}" --suppress-gateway-token-output </dev/null >>"$LOG" 2>&1 ;;
-    codex)
-      # OpenAI's sign-in is interactive only (browser): it talks to the terminal directly, never to the log.
-      [ "$TTY_OK" = 1 ] || return 1
-      echo "  Setting up OpenClaw with your ChatGPT subscription: your browser opens to sign in to OpenAI."
-      openclaw onboard --accept-risk --flow quickstart --auth-choice openai "${OC_SKIPS[@]}" </dev/tty >/dev/tty 2>&1 ;;
-    *) return 1 ;;
-  esac
-}
-# Live check: one embedded agent turn (openclaw agent exec: temporary state dir, your ordinary config, the configured
-# runtime, Claude CLI included). `models status --probe` needs the Gateway stopped and `models status --check` exits 1
-# for Claude CLI sign-in ("indeterminate"; docs cli/models.md), so neither tells whether the model answers: both
-# reopened the onboarding on every M4 Pro run although agent turns work. One short paid call (~0.1 USD).
-# Card 3be798e3: a liveness check needs no tools and no workspace: the turn runs in an empty temp dir (--cwd, removed
-# after) with every tool denied, and is bounded to 300 s; the JSON goes to a file, never through a held-open pipe.
-OC_LIVE=0
-oc_answers() {
-  [ "$OC_LIVE" = 1 ] && return 0
-  local d try; d="$(mktemp -d)" || return 1
-  # A Gateway that just (re)started runs a short offline maintenance of its state database; a turn in that window
-  # fails with "undergoing offline maintenance ... retry when it finishes" (M4 Pro clean run, 2026-12-02), which is
-  # no answer about the model: wait and retry (up to ~2 min) instead of reopening the OpenClaw setup.
-  for try in 1 2 3 4 5 6 7 8; do
-    ( cd "$d" && perl -e 'alarm shift; exec @ARGV' 300 openclaw agent exec --json --cwd "$d" --timeout 240 \
-        --config-override '{"tools":{"deny":["*"]}}' "Reply with exactly: smoke-ok" </dev/null >"$d.json" 2>/dev/null )
-    jq -e '(.final // "") | test("smoke-ok")' "$d.json" >/dev/null 2>&1 && { OC_LIVE=1; break; }
-    grep -qiE 'offline maintenance|retry when it finishes' "$d.json" 2>/dev/null || break
-    sleep 15
-  done
-  rm -rf "$d" "$d.json"
-  [ "$OC_LIVE" = 1 ]
-}
-if [ "${SKIP_OPENCLAW_SETUP:-0}" != "1" ]; then
-  step "OpenClaw CLI"
-  prefetch_join
-  if oc_find; then ok "$(openclaw --version 2>/dev/null | head -n1)"
-  else
-    curl -fsSL --proto '=https' --tlsv1.2 https://openclaw.ai/install.sh | bash -s -- --no-onboard --no-prompt \
-      || warn "OpenClaw CLI install failed (see log)"
-    oc_find && ok "installed: $(openclaw --version 2>/dev/null | head -n1)" || warn "openclaw not on PATH after install"
-  fi
-
-  if command -v openclaw >/dev/null 2>&1; then
-    step "OpenClaw model provider (you choose it and sign in)"
-    # Only a live turn says the model answers: `models status --check` passed on a clean run (2026-12-02) while the
-    # Claude CLI route was "indeterminate", so no setup ran here and the check below reopened the OpenClaw setup.
-    if oc_answers; then ok "a model provider is already configured, and it answers"
-    elif [ "${ALTA_OPENCLAW_WIZARD:-0}" != 1 ] && oc_quick_onboard; then
-      ok "OpenClaw set up with $(model_label "$ALTA_MODEL") (change it later with 'openclaw configure')"
-    elif [ "$TTY_OK" = 1 ]; then
-      echo "  The OpenClaw setup opens on this terminal: pick your AI provider and sign in (browser or key, masked)."
-      [ "$CLAUDE_OK" = 1 ] && echo "  Claude Code is already signed in on this Mac (step above), if you use your Claude subscription."
-      echo "  It also installs the Gateway as a background service. Channels come next, in this script."
-      # Talks to the terminal directly: nothing it shows (keys, sign-in codes) reaches the log.
-      openclaw onboard --classic --flow quickstart --install-daemon --agent-name main \
-        --skip-channels --skip-skills --skip-search --skip-hooks --skip-ui </dev/tty >/dev/tty 2>&1 \
-        || warn "OpenClaw setup did not finish: re-run this script (it starts again here)"
-    else
-      warn "no terminal for the OpenClaw setup: run 'openclaw onboard --install-daemon', then re-run this script"
-    fi
-
-    # The engine (alta-bootstrap S1, skills mirror, automations) targets the agent id "main". --agent-name main keeps
-    # it; an older run where the owner typed a display name (e.g. "Altaïs" became id "alta-s") is reported here.
-    step "OpenClaw main agent id"
-    if openclaw agents list --json 2>/dev/null | jq -e 'map(.id) | index("main")' >/dev/null 2>&1; then ok "agent main present"
-    else warn "no agent with id 'main' (openclaw agents list): the engine installs into 'main'. Run 'openclaw agents add main --workspace ~/.openclaw/workspace' and move the channel bindings, or re-run the onboarding with --agent-name main"; fi
-    alta_first_conversation   # before the Alta window's chat can reach the Daemon (13b)
-
-    step "OpenClaw Gateway service"
-    if gateway_up; then ok "running"
-    else
-      openclaw gateway install >/dev/null 2>&1 || true      # installs and starts; an existing service stays as it is
-      gateway_up || openclaw gateway start >/dev/null 2>&1 || true
-      for _ in $(seq 1 30); do gateway_up && break; sleep 2; done
-      gateway_up && ok "installed and running" || warn "Gateway not reachable: run 'openclaw gateway status' (and 'openclaw doctor')"
-    fi
-
-    step "OpenClaw inference check (one live agent turn)"
-    for attempt in 1 2; do
-      if oc_answers; then ok "the model answers"; OPENCLAW_OK=1; break; fi
-      # First the same no-questions setup as step 16 (your choice from the Alta window); the OpenClaw setup in this
-      # Terminal only if that does not answer either.
-      if [ "$attempt" = 1 ] && [ "${ALTA_OPENCLAW_WIZARD:-0}" != 1 ] && oc_quick_onboard && oc_answers; then
-        ok "the model answers (set up again with $(model_label "$ALTA_MODEL"))"; OPENCLAW_OK=1; break
-      fi
-      if [ "$attempt" = 1 ] && [ "$TTY_OK" = 1 ]; then
-        echo "  The model did not answer. The OpenClaw setup opens again: choose or re-sign the provider."
-        openclaw onboard --classic --flow quickstart --install-daemon --agent-name main \
-          --skip-channels --skip-skills --skip-search --skip-hooks --skip-ui </dev/tty >/dev/tty 2>&1 || true
-      fi
-    done
-    [ "$OPENCLAW_OK" = 1 ] || warn "inference check failed: run 'openclaw agent exec \"Reply with exactly: smoke-ok\"' to see why, then re-run this script"
-  fi
-fi
-
-# ---------- 12. Telegram: your bot and your group (or "skip") ----------
-# O2 (known issues): the owner types the token here; no agent-driven setup tool is involved.
-# The bot token is read hidden from the terminal, kept in a shell variable (never exported, echoed, logged or written
-# by this script), stored in OpenClaw's secret store through stdin, and referenced from the config as a store SecretRef.
-# Bot API calls pass the URL to curl on stdin (--config -), so the token never appears in a process list.
-# The token is in the environment of exactly two commands, each for its own run: `openclaw channels add --use-env`
-# (which validates it there) and `alta-bootstrap apply` (which pops it at start). An inherited one is dropped first.
-unset TELEGRAM_BOT_TOKEN
-TG_API="${ALTA_TELEGRAM_API:-https://api.telegram.org}"
-TG_TOKEN=""; TG_GROUP=""; TG_SKIP=0
-tg_call() {   # tg_call METHOD [key=value ...] -> JSON on stdout; the token only travels on curl's stdin
-  local m="$1"; shift
-  local args=(); for kv in "$@"; do args+=(--data-urlencode "$kv"); done
-  printf 'url = "%s/bot%s/%s"\n' "$TG_API" "$TG_TOKEN" "$m" | curl -sS --max-time 20 --config - ${args[@]+"${args[@]}"} 2>/dev/null
-}
-tg_say() { printf '%s\n' "$*" >/dev/tty; }
-# setup_wait: 0 once the Alta window has the setup answers (setup = done); 1 to answer in this Terminal instead
-# (no window, Enter pressed, input closed, or ALTA_SETUP_WAIT seconds without an answer).
-SETUP_HERE=0
-setup_wait() {
-  [ "${WELCOME_STARTED:-0}" = 1 ] && [ "$SETUP_HERE" = 0 ] || return 1
-  [ "$(answers_get setup)" = done ] && return 0
-  local waited=0 ans rc t0 poll="${ALTA_SETUP_POLL:-5}"
-  [ "${TTY_OK:-0}" = 1 ] && printf '  Your Daemon is asking a few setup questions in the Alta window (your name, memory, Telegram).\n  Answer there, or press Enter to answer here instead: ' >/dev/tty
-  while [ "$waited" -lt "${ALTA_SETUP_WAIT:-3600}" ]; do
-    if [ "${TTY_OK:-0}" = 1 ]; then
-      ans=""; rc=0; t0=$SECONDS
-      IFS= read -r -t "$poll" ans </dev/tty || rc=$?
-      if [ "$rc" = 0 ] || [ "$SECONDS" = "$t0" ]; then printf '\n' >/dev/tty; SETUP_HERE=1; return 1; fi   # Enter, or input closed
-    else sleep "$poll"; fi
-    if [ "$(answers_get setup)" = done ]; then [ "${TTY_OK:-0}" = 1 ] && printf '\n' >/dev/tty; return 0; fi
-    waited=$((waited + poll))
-  done
-  [ "${TTY_OK:-0}" = 1 ] && printf '\n' >/dev/tty
-  return 1
-}
-# Into OpenClaw: the token through stdin to the secret store, a store SecretRef in the config, the channel enabled,
-# the group allowed, the owner allowed in it. Needs TG_TOKEN and TG_GROUP; TG_OWNER_ID if known.
-tg_into_openclaw() {
-  # Into OpenClaw: secret store (stdin) -> store SecretRef in the config -> channel enabled (--use-env validates)
-  if printf '%s' "$TG_TOKEN" | openclaw secrets store set TELEGRAM_BOT_TOKEN --kind secret --value-file - >/dev/null 2>&1; then
-    ok "token saved in OpenClaw's secret store (TELEGRAM_BOT_TOKEN)"
-  else warn "could not save the token in OpenClaw's secret store"; fi
-  ref_cur="$(openclaw config get channels.telegram.botToken --json 2>/dev/null || true)"
-  if [ -z "$ref_cur" ]; then
-    openclaw config set channels.telegram.botToken --ref-provider default --ref-source store --ref-id TELEGRAM_BOT_TOKEN >/dev/null 2>&1 \
-      && ok "config: channels.telegram.botToken -> store SecretRef" || warn "could not set the botToken SecretRef"
-  elif printf '%s' "$ref_cur" | jq -e '.source=="store" and .id=="TELEGRAM_BOT_TOKEN"' >/dev/null 2>&1; then ok "botToken SecretRef already set"
-  else warn "channels.telegram.botToken already holds another value: left as it is (check it with openclaw config get)"; fi
-  TELEGRAM_BOT_TOKEN="$TG_TOKEN" openclaw channels add --channel telegram --use-env >/dev/null 2>&1 \
-    && ok "Telegram channel enabled" || warn "openclaw channels add --channel telegram failed"
-  openclaw config get "channels.telegram.groups.$TG_GROUP" >/dev/null 2>&1 \
-    || { openclaw config set "channels.telegram.groups.$TG_GROUP" '{"requireMention": false}' --strict-json >/dev/null 2>&1 \
-         && ok "group $TG_GROUP allowed (no @mention needed in your topics)"; }
-  if [ -n "${TG_OWNER_ID:-}" ] && ! openclaw config get channels.telegram.groupAllowFrom >/dev/null 2>&1; then
-    openclaw config set channels.telegram.groupAllowFrom "[\"$TG_OWNER_ID\"]" --strict-json >/dev/null 2>&1 \
-      && ok "you (Telegram user $TG_OWNER_ID) may talk to your agents in the group"
-  fi
-  sleep 3   # config hot reload starts the channel
-  openclaw channels status --channel telegram --probe 2>/dev/null | sed -n '1,6p' | sed 's/^/   /'
-}
-# Set up in the Alta window (bot checked, group with Topics, bot admin, you confirmed): read once, then deleted
-tg_from_window() {
-  TG_TOKEN="$(jq -r '.token // empty' "$TG_HANDOFF" 2>/dev/null)"; TG_GROUP="$(jq -r '.group // empty' "$TG_HANDOFF" 2>/dev/null)"
-  TG_OWNER_ID="$(jq -r '.owner_id // empty' "$TG_HANDOFF" 2>/dev/null)"; rm -f "$TG_HANDOFF"
-  case "$TG_OWNER_ID" in ""|*[!0-9]*) TG_OWNER_ID="" ;; esac
-  me=""; case "$TG_GROUP" in -100[0-9]*) [ -z "$TG_TOKEN" ] || me="$(tg_call getMe)" ;; esac
-  if [ "$(printf '%s' "$me" | jq -r '.ok // false' 2>/dev/null)" = true ]; then
-    TG_BOT_ID="$(printf '%s' "$me" | jq -r '.result.id')"; TG_BOT="$(printf '%s' "$me" | jq -r '.result.username')"
-    TG_SKIP=0; ok "bot @$TG_BOT and group $TG_GROUP, set up in the Alta window"
-    tg_into_openclaw
-  else
-    TG_TOKEN=""; TG_GROUP=""; TG_SKIP=1
-    warn "the Telegram setup from the Alta window did not check out: your agent sets Telegram up with you later"
-  fi
-}
-TG_PENDING=0
-if [ "${SKIP_OPENCLAW_SETUP:-0}" != "1" ] && command -v openclaw >/dev/null 2>&1; then
-  step "Telegram (your agents' chat)"
-  # The Alta window asks Telegram among the setup questions: wait for them (or Enter here), so its answer counts
-  if [ "${WELCOME_STARTED:-0}" = 1 ] && [ -z "$(answers_get telegram)" ] && [ "$(cfg_get telegram)" != skip ]; then setup_wait || true; fi
-  TG_HANDOFF="${WELCOME_TMP:+$WELCOME_TMP/telegram.json}"
-  if [ "$(cfg_get telegram)" = "skip" ]; then
-    TG_SKIP=1; ok "skipped earlier (to add it: remove telegram = \"skip\" from $ALTA_CFG and re-run)"
-  elif [ -n "$(cfg_get telegram_group)" ] && openclaw config get channels.telegram.botToken >/dev/null 2>&1; then
-    TG_GROUP="$(cfg_get telegram_group)"; ok "bot configured, group $TG_GROUP (topics: alta-bootstrap)"
-  elif [ -n "$TG_HANDOFF" ] && [ -s "$TG_HANDOFF" ]; then
-    tg_from_window
-  elif [ "${WELCOME_STARTED:-0}" = 1 ] && [ "$(answers_get telegram)" = yes ]; then
-    # Said yes in the Alta window, the bot and group not finished there yet: read after the window's setup questions
-    # (step "Your setup"), before alta-bootstrap creates the topics. Clean M4 run on cedric-mac-mini, 2026-12-02: the
-    # window's handoff landed a few seconds after this step had already settled on "later", and was never read.
-    TG_SKIP=1; TG_PENDING=1; ok "you're setting Telegram up in the Alta window: picked up after your setup answers"
-  elif [ "$(answers_get telegram)" = later ]; then
-    TG_SKIP=1; ok "later (your answer in the journey): your agent sets Telegram up with you when you ask"
-  elif [ "${ALTA_TELEGRAM:-later}" != ask ]; then
-    # Card 10ddaac5: not during the install; your agent sets Telegram up with you afterwards (it can drive the browser).
-    # ALTA_TELEGRAM=ask keeps the old in-script setup.
-    TG_SKIP=1; ok "later: your agent sets Telegram up with you after the install"
-  elif [ "$TTY_OK" != 1 ]; then
-    warn "no terminal for the Telegram setup: re-run this script in Terminal (or answer skip there)"
-  else
-    tg_say "  Create a bot with @BotFather in Telegram (/newbot) and paste its token here (hidden), or type skip."
-    while :; do
-      printf '  Bot token (or skip): ' >/dev/tty; IFS= read -rs TG_TOKEN </dev/tty || die "input closed (Ctrl-D?): run the same command again"; printf '\n' >/dev/tty
-      case "$TG_TOKEN" in skip|SKIP) TG_TOKEN=""; TG_SKIP=1; break ;; "") continue ;; esac
-      me="$(tg_call getMe)"
-      if [ "$(printf '%s' "$me" | jq -r '.ok // false' 2>/dev/null)" = true ]; then
-        TG_BOT_ID="$(printf '%s' "$me" | jq -r '.result.id')"; TG_BOT="$(printf '%s' "$me" | jq -r '.result.username')"
-        ok "bot @$TG_BOT"; break
-      fi
-      tg_say "  Telegram refused that token. Paste it again, or type skip."
-    done
-    if [ "$TG_SKIP" = 1 ]; then ok "Telegram skipped: your agents run without topics"
-    else
-      tg_say ""
-      tg_say "  Now, in Telegram:"
-      tg_say "    1. Create a group. In its settings, turn on Topics."
-      tg_say "    2. Add @$TG_BOT to the group and make it an admin with 'Manage topics'."
-      tg_say "    3. Send any message in the group (e.g. hello)."
-      while [ -z "$TG_GROUP" ]; do
-        printf '  Press Enter when done (or paste the group chat id, -100...): ' >/dev/tty; IFS= read -r ans </dev/tty || die "input closed (Ctrl-D?): run the same command again"
-        if [ -n "$ans" ]; then cand="$ans"
-        else   # getUpdates: forum supergroups the bot has seen (messages or its own admin change)
-          upd="$(tg_call getUpdates 'allowed_updates=["message","my_chat_member"]')"
-          if [ "$(printf '%s' "$upd" | jq -r '.ok // false' 2>/dev/null)" != true ]; then
-            tg_say "  Cannot read the bot's updates (already used by a running Gateway?): paste the group chat id instead."; continue; fi
-          cands="$(printf '%s' "$upd" | jq -r '
-            [.result[]? | (.message.chat // .my_chat_member.chat) | select(.type=="supergroup")
-             | "\(.id)\t\(.title // "")\t\(.is_forum // false)"] | unique | .[]' 2>/dev/null)"
-          n="$(printf '%s' "$cands" | grep -c . || true)"
-          if [ "$n" = 0 ]; then tg_say "  No group seen yet: check steps 1-3 (send a message after adding the bot), then Enter."; continue; fi
-          if [ "$n" = 1 ]; then cand="$(printf '%s' "$cands" | cut -f1)"
-          else
-            tg_say "  Groups seen by the bot:"; printf '%s\n' "$cands" | awk -F'\t' '{printf "    %d. %s (%s)\n", NR, $2, $1}' >/dev/tty
-            printf '  Number: ' >/dev/tty; IFS= read -r k </dev/tty || die "input closed (Ctrl-D?): run the same command again"
-            cand="$(printf '%s\n' "$cands" | sed -n "${k:-0}p" | cut -f1)"
-          fi
-        fi
-        case "$cand" in -100[0-9]*) ;; *) tg_say "  '$cand' is not a supergroup id (-100...)."; continue ;; esac
-        chat="$(tg_call getChat "chat_id=$cand")"
-        if [ "$(printf '%s' "$chat" | jq -r '.result.is_forum // false' 2>/dev/null)" != true ]; then
-          tg_say "  Group $cand: Topics are off (or the bot is not in it). Turn on Topics, then Enter."; continue; fi
-        mem="$(tg_call getChatMember "chat_id=$cand" "user_id=$TG_BOT_ID")"
-        if [ "$(printf '%s' "$mem" | jq -r '(.result.status=="creator") or (.result.status=="administrator" and (.result.can_manage_topics // false))' 2>/dev/null)" != true ]; then
-          tg_say "  @$TG_BOT is not an admin with 'Manage topics' in that group. Fix it, then Enter."; continue; fi
-        TG_GROUP="$cand"
-        TG_TITLE="$(printf '%s' "$chat" | jq -r '.result.title // ""' | tr -d '\000-\037\177')"
-      done
-      ok "group '$TG_TITLE' ($TG_GROUP): topics on, @$TG_BOT admin with Manage topics"
-
-      # Who may talk to the agents (groupAllowFrom): the last human sender in the group, confirmed by the user.
-      # Done before the channel is enabled: once the Gateway polls the bot, getUpdates is no longer ours to read.
-      TG_OWNER_ID=""
-      while [ -z "$TG_OWNER_ID" ]; do
-        snd="$(tg_call getUpdates | jq -r --arg c "$TG_GROUP" '[.result[]? | .message | select(.chat.id|tostring==$c)
-              | .from | select((.is_bot // false) | not)
-              | "\(.id)\t\([.first_name, .last_name] | map(select(. != null)) | join(" "))\t\(.username // "")"] | last // empty' 2>/dev/null \
-              | tr -d '\000-\010\013-\037\177')"
-        if [ -n "$snd" ]; then
-          sid="$(printf '%s' "$snd" | cut -f1)"; sname="$(printf '%s' "$snd" | cut -f2)"; suser="$(printf '%s' "$snd" | cut -f3)"
-          printf '  Last message in the group from: %s%s (Telegram id %s). Is this you? [Y/n] ' \
-            "${sname:-?}" "${suser:+ @$suser}" "$sid" >/dev/tty
-          IFS= read -r a </dev/tty || die "input closed (Ctrl-D?): run the same command again"
-          case "$a" in n|N|no|No|non|Non) ;; *) TG_OWNER_ID="$sid"; break ;; esac
-        fi
-        printf '  Send a message in the group yourself, then press Enter (or paste your Telegram user id, or type skip): ' >/dev/tty
-        IFS= read -r ans </dev/tty || die "input closed (Ctrl-D?): run the same command again"
-        case "$ans" in
-          "") ;;
-          skip|SKIP) warn "no Telegram user allowed in the group yet: set channels.telegram.groupAllowFrom to your id"; break ;;
-          *[!0-9]*) tg_say "  '$ans' is not a Telegram user id (digits only)." ;;
-          *) TG_OWNER_ID="$ans" ;;
-        esac
-      done
-      [ -n "$TG_OWNER_ID" ] && ok "you: Telegram user $TG_OWNER_ID"
-
-      tg_into_openclaw
-    fi
-  fi
-fi
-
-# ---------- 13. alta-bootstrap: owner name, group, core repo, core agents, Telegram topics ----------
-# The Alta window's setup answers -> alta-bootstrap --answers JSON: the owner slug from your own name (not the
-# Daemon's), ASCII, first word, never a reserved one (else the macOS account name, else "owner"); hosting later.
-SETUP_PYCODE='
-import json, re, sys, unicodedata
-a = json.load(open(sys.argv[1], encoding="utf-8"))
-def slug(s):
-    w = re.findall(r"[a-z][a-z0-9]*", unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower())
-    return w[0][:32] if w and w[0] not in ("alta", "altasystem") else ""
-name = (a.get("owner_name") or "").strip()
-out = {"slug": slug(name) or slug(sys.argv[2]) or "owner", "hosting": "later"}
-if name:
-    out["display_name"] = name
-for k in ("language", "timezone"):
-    if a.get(k):
-        out[k] = a[k].strip()
-emb = {"local": "ollama", "cloud": "cloud"}.get(a.get("embeddings"))
-if emb:
-    out["embeddings"] = emb
-json.dump(out, sys.stdout, ensure_ascii=False)
-'
-# The memory key pasted in the Alta window (cloud embeddings), from its handoff file: "provider<newline>key" on stdout.
-EMBKEY_PYCODE='
-import json, re, sys
-d = json.load(open(sys.argv[1], encoding="utf-8"))
-shape = {"openai": r"sk-[A-Za-z0-9_-]{20,200}", "voyage": r"pa-[A-Za-z0-9_-]{20,200}"}
-p, k = d.get("provider"), d.get("key")
-if p not in shape or not isinstance(k, str) or not re.fullmatch(shape[p], k):
-    sys.exit(1)
-print(p); print(k)
-'
-# The same key into gbrain's own config file (where gbrain reads its keys), from stdin: merged, written 0600, atomic.
-# Only once gbrain init has written that file (alta-bootstrap S3): it is never created here.
-GBRAIN_KEY_PYCODE='
-import json, os, sys, tempfile
-path, name, key = sys.argv[1], sys.argv[2], sys.stdin.read().strip()
-cfg = json.load(open(path, encoding="utf-8"))
-if not isinstance(cfg, dict) or not key:
-    sys.exit(1)
-cfg[name] = key
-fd, tmp = tempfile.mkstemp(prefix=".config-", dir=os.path.dirname(path))
-with os.fdopen(fd, "w") as f:
-    json.dump(cfg, f, indent=2); f.write("\n")
-os.replace(tmp, path)
-'
+# ---------- Hand-over: the rest runs from Alta System OS (alta-bootstrap install, lib/alta_machine.py) ----------
+# exec keeps this process (same PID: the sudo keepalive and the Alta window's server keep running, same log pipe). The
+# EXIT trap does not survive exec: alta-bootstrap install does the same cleanup itself (the Alta window, the keepalive).
 BOOTSTRAP="$ENGINE_DIR/scripts/install/alta-bootstrap"
 PY="$(brew --prefix python@3.13 2>/dev/null)/bin/python3.13"
-if [ ! -x "$PY" ]; then   # gone since step 5 (removed by hand, or by a brew cleanup): alta-bootstrap needs 3.11+ (tomllib)
-  brew install --quiet python@3.13 >/dev/null 2>&1 && ok "python@3.13 (installed again)"
-  PY="$(brew --prefix python@3.13 2>/dev/null)/bin/python3.13"
-fi
-[ -x "$PY" ] || PY="python3"
-# Card 10ddaac5: local-first. The owner's repos stay on this Mac; the Guardian offers the private GitLab hosting
-# later (ALTA_HOSTING=gitlab keeps the old behaviour: group and core created and pushed now).
-export ALTA_HOSTING="${ALTA_HOSTING:-later}"
-BOOT_ARGS=()
-if declare -F welcome_selection >/dev/null; then welcome_selection; fi
-bootstrap_run() {
-  if [ -n "$ENGINE_SHA" ]; then
-    engine_pin_verify "$ENGINE_DIR" || die "Pinned Engine changed since checkout; expected clean $ENGINE_SHA."
-  fi
-  PYTHONDONTWRITEBYTECODE=1 "$PY" "$BOOTSTRAP" "$@" ${PILOT_ARGS[@]+"${PILOT_ARGS[@]}"}
+[ -x "$PY" ] || die "Python 3.13 is missing (brew install python@3.13 failed): run this command again."
+[ "$ENGINE_OK" = 1 ] && [ -f "$BOOTSTRAP" ] || die "Alta System OS is not on this Mac ($ENGINE_DIR): the rest of the install runs from it. Check your network, then run this command again."
+[ -f "$ENGINE_DIR/lib/alta_machine.py" ] || die "This Alta System OS release (${ENGINE_SHA:-unpinned}) predates this installer (no lib/alta_machine.py): use the install command published with that release."
+if [ -n "$ENGINE_SHA" ]; then engine_pin_verify "$ENGINE_DIR" || die "Pinned Engine changed since checkout; expected clean $ENGINE_SHA."; fi
+unset TELEGRAM_BOT_TOKEN
+export ALTA_INSTALL_LOG="$LOG" ALTA_INSTALL_STEP="$STEP_N" ALTA_INSTALL_STEP_TOTAL="$STEP_TOTAL" \
+  ALTA_INSTALL_T0="$(( $(date +%s) - (SECONDS - T0) ))" ALTA_INSTALL_WARNINGS="$WARNINGS" ALTA_INSTALL_ENGINE_OK="$ENGINE_OK" \
+  ALTA_WELCOME_TMP="$WELCOME_TMP" ALTA_WELCOME_PID="$WELCOME_PID" ALTA_WELCOME_PY="$WELCOME_PY" ALTA_WELCOME_STARTED="$WELCOME_STARTED" \
+  ALTA_ANSWERS_IMPORTED="$ANSWERS_IMPORTED" ALTA_ANSWERS_WORKFLOWS="$ANSWERS_WORKFLOWS" ALTA_SUDO_KEEPALIVE="${SUDO_KEEPALIVE:-}" \
+  ALTA_ENGINE_PIN="$ENGINE_SHA" ALTA_ENGINE_URL="$ENGINE_URL" ALTA_ENGINE_DIR="$ENGINE_DIR" ALTA_WITH="$WORKFLOW_SELECTION" \
+  PYTHONDONTWRITEBYTECODE=1
+exec "$PY" "$BOOTSTRAP" install </dev/null
 }
-[ -n "${OWNER:-}" ] && BOOT_ARGS+=(--slug "$OWNER")
-[ -n "${OWNER:-}" ] && [ -n "${OWNER_GROUP:-}" ] && BOOT_ARGS+=(--group "$OWNER_GROUP")
-BOOT_RC=""   # empty: not run; 0: apply finished; other: apply stopped
-if [ "${SKIP_BOOTSTRAP:-0}" = "1" ]; then
-  echo; echo "SKIP_BOOTSTRAP=1: run $BOOTSTRAP plan when ready."
-elif [ ! -f "$BOOTSTRAP" ]; then
-  [ -z "$ENGINE_SHA" ] || die "Expected alta-bootstrap is absent in pinned Engine $ENGINE_SHA."
-  warn "alta-bootstrap not available (the Alta System OS download did not complete): fix it, then run this command again"
-elif [ ! -r /dev/tty ]; then
-  [ -z "$ENGINE_SHA" ] || die "Run the pinned install in a Terminal window."
-  warn "no terminal for alta-bootstrap: run '$PY $BOOTSTRAP plan' in a Terminal window"
-else
-  # Telegram answers for O7 (recorded in system.toml); the token goes to apply only, in its env, for O8
-  # The setup questions (your name, language, time zone, memory, 1Password) are asked in the Alta window, by your Daemon,
-  # before it asks what to build; they reach alta-bootstrap as an answers file (0600, removed after). Without the window,
-  # or if you press Enter here, alta-bootstrap asks them in this Terminal as before.
-  step "Your setup: who you are, and where your memory lives"
-  SETUP_ANSWERS=""
-  if setup_wait; then
-    SETUP_ANSWERS="$(mktemp "${TMPDIR:-/tmp}/alta-setup.XXXXXX")" && chmod 600 "$SETUP_ANSWERS" \
-      && "$(answers_python)" -I -c "$SETUP_PYCODE" "$ANSWERS_FILE" "$(id -un)" >"$SETUP_ANSWERS" 2>/dev/null \
-      || { rm -f "$SETUP_ANSWERS"; SETUP_ANSWERS=""; warn "could not read your answers from the Alta window: answer here instead"; }
-  fi
-  # The bot and group finished in the Alta window after the Telegram step: picked up now, before the topics
-  if [ "${TG_PENDING:-0}" = 1 ]; then
-    if [ -n "$TG_HANDOFF" ] && [ -s "$TG_HANDOFF" ]; then tg_from_window
-    else ok "Telegram not finished in the Alta window: your agent sets it up with you after the install"; fi
-  fi
-  if [ "$TG_SKIP" = 1 ]; then export ALTA_TELEGRAM=skip; elif [ -n "$TG_GROUP" ]; then export ALTA_TELEGRAM_GROUP="$TG_GROUP"; fi
-  if [ -n "$SETUP_ANSWERS" ]; then
-    BOOT_ARGS+=(--answers "$SETUP_ANSWERS")
-    ok "your answers from the Alta window ($(answers_get owner_name), $(answers_get language), $(answers_get timezone), memory $(answers_get embeddings))"
-  fi
-  # The memory key pasted in the Alta window: read once and deleted, then in plan's and apply's environment only (their
-  # S3 embeddings step sees the provider ready), then saved in gbrain's config. Never in argv, a log or the answers.
-  EMB_PROV=""; EMB_KEY=""
-  if [ -n "${WELCOME_TMP:-}" ] && [ -f "$WELCOME_TMP/embeddings.json" ]; then
-    { IFS= read -r EMB_PROV; IFS= read -r EMB_KEY; } < <("$(answers_python)" -I -c "$EMBKEY_PYCODE" "$WELCOME_TMP/embeddings.json" 2>/dev/null) || true
-    rm -f "$WELCOME_TMP/embeddings.json"
-    case "$EMB_PROV" in
-      openai) [ -n "$EMB_KEY" ] && export OPENAI_API_KEY="$EMB_KEY" ;;
-      voyage) [ -n "$EMB_KEY" ] && export VOYAGE_API_KEY="$EMB_KEY" ;;
-      *) EMB_PROV=""; EMB_KEY=""; warn "the memory key from the Alta window did not check out: your Daemon helps you add it" ;;
-    esac
-    [ -z "$EMB_KEY" ] || ok "your $EMB_PROV key from the Alta window, for your memory"
-  fi
-  plan_out="$(mktemp)"
-  if [ -n "$SETUP_ANSWERS" ]; then bootstrap_run plan --non-interactive ${BOOT_ARGS[@]+"${BOOT_ARGS[@]}"} </dev/null | tee "$plan_out"
-  else bootstrap_run plan ${BOOT_ARGS[@]+"${BOOT_ARGS[@]}"} </dev/tty | tee "$plan_out"; fi
-  plan_rc=${PIPESTATUS[0]}
-  if [ "$plan_rc" != 0 ] && [ -n "$ENGINE_SHA" ]; then
-    rm -f "$plan_out" ${SETUP_ANSWERS:+"$SETUP_ANSWERS"}
-    die "Pinned alta-bootstrap plan failed (exit $plan_rc); no apply attempted."
-  fi
-  # The answers given to plan go to apply as --slug/--group, so apply does not ask them again
-  if [ -z "${OWNER:-}" ] || [ -z "${OWNER_GROUP:-}" ]; then
-    read -r p_slug p_group < <(sed -n 's/.*O1 owner *slug \([a-z][a-z0-9]*\), group \([a-z0-9._-]*[a-z0-9]\).*/\1 \2/p' "$plan_out" | head -n1) || true
-    if [ -n "${p_slug:-}" ] && [ -n "${p_group:-}" ]; then
-      OWNER="$p_slug"; OWNER_GROUP="$p_group"; BOOT_ARGS=(--slug "$OWNER" --group "$OWNER_GROUP" ${SETUP_ANSWERS:+--answers "$SETUP_ANSWERS"})
-      case "$OWNER" in alta|altasystem) export ALTA_BOOTSTRAP_COMPANY=1 ;; esac   # confirmed in plan (O1 is OK)
-    fi
-  fi
-  rm -f "$plan_out"
 
-  # 1Password: optional (asked in the Alta window, or here); nothing is installed on a no
-  ONEPASS="$(answers_get onepassword)"
-  if [ -z "$ONEPASS" ] && [ -z "$SETUP_ANSWERS" ] && [ "${SKIP_GUI_APPS:-0}" != 1 ]; then
-    printf '\nDo you use 1Password? Optional: your agents then reach only the secrets you allow. Install it? [y/N] ' >/dev/tty
-    IFS= read -r answer </dev/tty || answer=n
-    case "$answer" in y|Y|yes|oui|o) ONEPASS=yes ;; *) ONEPASS=no ;; esac
-  fi
-  if [ "$ONEPASS" = yes ] && [ "${SKIP_GUI_APPS:-0}" != 1 ]; then
-    step "1Password (optional: you chose it)"
-    install_cask 1password; install_cask 1password-cli
-  fi
-
-  # The Alta window's last setup answer is your go; in this Terminal, asked once
-  answer=y
-  if [ -z "$SETUP_ANSWERS" ]; then
-    printf '\nSet up your system now? It writes your config on this Mac and sets up your memory and core agents. Nothing goes online. [Y/n] ' >/dev/tty
-    IFS= read -r answer </dev/tty || answer=n
-  fi
-  case "$answer" in
-    n|N|no|non)
-      if [ -n "$ENGINE_SHA" ]; then echo "Not applied. Rerun the same pinned installer command when ready."
-      else echo "Not applied. Run '$PY $BOOTSTRAP apply' when ready."; fi ;;
-    *) step "Your setup: memory and core agents"
-      # Not exec'd: the verification below runs after it. The token is in apply's environment only, then dropped.
-      # The tty stays open: anything the answers do not cover is still asked here.
-      if [ -n "$TG_TOKEN" ]; then TELEGRAM_BOT_TOKEN="$TG_TOKEN" bootstrap_run apply --yes ${BOOT_ARGS[@]+"${BOOT_ARGS[@]}"} </dev/tty
-      else bootstrap_run apply --yes ${BOOT_ARGS[@]+"${BOOT_ARGS[@]}"} </dev/tty; fi
-      BOOT_RC=$?
-      [ "$BOOT_RC" = 0 ] || warn "alta-bootstrap apply stopped (exit $BOOT_RC): read its FAIL line above, fix it, run this command again"
-      [ "$BOOT_RC" != 0 ] || gbrain_into_gateway
-      [ "$BOOT_RC" != 0 ] || case ",$WORKFLOW_SELECTION," in *,rhythms,*) rhythm_on ;; esac ;;
-  esac
-  if [ -n "$EMB_KEY" ]; then
-    if [ "$EMB_PROV" = openai ]; then unset OPENAI_API_KEY; else unset VOYAGE_API_KEY; fi
-    if [ -f "$HOME/.gbrain/config.json" ] && printf '%s' "$EMB_KEY" | "$(answers_python)" -I -c "$GBRAIN_KEY_PYCODE" "$HOME/.gbrain/config.json" "${EMB_PROV}_api_key" 2>/dev/null; then
-      ok "your $EMB_PROV key is saved for your memory (gbrain's config, on this Mac only)"
-    else warn "your $EMB_PROV key could not be saved for your memory yet: your Daemon helps you add it"; fi
-    EMB_KEY=""
-  fi
-  rm -f ${SETUP_ANSWERS:+"$SETUP_ANSWERS"}
-fi
-TG_TOKEN=""
-
-# ---------- 13b. Post-install questions for the main agent (card 10ddaac5) ----------
-# The settings that are not needed to run (agent name, backup check, Telegram, morning brief, priorities) are asked by
-# the main agent in chat, one at a time, and each question is deleted once answered. Never overwrites an existing file.
-# Also called right after OpenClaw creates the main agent (step 11): the Alta window's chat opens as soon as OpenClaw
-# answers, long before this point, and OpenClaw's own first-run BOOTSTRAP.md then asked "What would you like to call
-# me?" although the Daemon's name was already given (clean M4 Pro run, 2026-12-02). Alta's BOOTSTRAP.md reads the
-# window's answers (~/.config/alta/onboarding.json) at chat time, so answers given later still count.
-alta_first_conversation
-
-# ---------- 14. Verification: what works now, checked live ----------
-step "Verification"
-VER_FAIL=0
-vline() { if [ "$2" = ok ]; then printf '  %s[ok]%s   %s\n' "$c_green" "$c_off" "$1"
-          elif [ "$2" = skip ]; then printf '  [--]   %s\n' "$1"
-          else printf '  %s[FAIL]%s %s  -> %s\n' "$c_red" "$c_off" "$1" "$3"; VER_FAIL=$((VER_FAIL + 1)); fi; }
-missing=""
-TOOLS="brew git gh uv node python3.13 jq ollama ffmpeg bun gbrain openclaw"; [ "${ALTA_MODEL:-}" != claude ] || TOOLS="$TOOLS claude"
-for cmd in $TOOLS; do
-  command -v "$cmd" >/dev/null 2>&1 || [ -x "$HOME/.local/bin/$cmd" ] || missing="$missing $cmd"
-done
-[ -z "$missing" ] && vline "tools installed" ok || vline "tools installed" fail "missing:$missing (see the warnings)"
-pd_bad="$(path_dirs_unsearchable)"
-[ -z "$pd_bad" ] && vline "PATH directories searchable" ok || vline "PATH directories searchable" fail "sudo chmod 755 $(printf '%s' "$pd_bad" | tr '\n' ' ')"
-if [ "${SKIP_BOOTSTRAP:-0}" = 1 ]; then vline "Alta System OS" skip
-elif [ "$ENGINE_OK" = 1 ] && [ -f "$BOOTSTRAP" ]; then vline "Alta System OS at $ENGINE_DIR" ok
-else vline "Alta System OS" fail "check your network, then run this command again"; fi
-if [ "${SKIP_OPENCLAW_SETUP:-0}" = 1 ]; then vline "OpenClaw" skip
-else
-  command -v openclaw >/dev/null 2>&1 && gateway_up && vline "OpenClaw Gateway running" ok \
-    || vline "OpenClaw Gateway running" fail "openclaw gateway status; openclaw doctor"
-  [ "$OPENCLAW_OK" = 1 ] && vline "model provider answers" ok || vline "model provider answers" fail "openclaw agent exec \"Reply with exactly: smoke-ok\""
-  if [ "$TG_SKIP" = 1 ]; then vline "Telegram" skip
-  elif command -v openclaw >/dev/null 2>&1 && openclaw config get channels.telegram.botToken >/dev/null 2>&1; then vline "Telegram bot configured" ok
-  else vline "Telegram bot configured" fail "run this command again (it asks for the bot token)"; fi
-fi
-if [ -z "$BOOT_RC" ]; then
-  if [ -n "$ENGINE_SHA" ]; then vline "pinned alta-bootstrap apply" fail "not applied; rerun the same command"
-  else vline "alta-bootstrap apply" skip; fi
-elif [ "$BOOT_RC" = 0 ]; then
-  chk="$(bootstrap_run check </dev/null 2>&1 | grep '^== summary' | tail -n1)"
-  check_rc=$?
-  if [ "$check_rc" != 0 ] && [ -n "$ENGINE_SHA" ]; then
-    vline "pinned alta-bootstrap check" fail "exit $check_rc; rerun the same command for details"
-  else case "$chk" in *" 0 DIFF, 0 FAIL"*) vline "alta-bootstrap check: ${chk#== summary: }" ok ;;
-    *) vline "alta-bootstrap check: ${chk:-no summary}" fail "$PY $BOOTSTRAP plan (shows what is left)" ;; esac
-  fi
-else vline "alta-bootstrap apply" fail "exit $BOOT_RC: fix its FAIL line, run this command again"; fi
-
-welcome_done "$VER_FAIL"
-printf '\n'
-if [ "$VER_FAIL" = 0 ]; then printf '%s==> Done in %s.%s\n\n' "$c_green" "$(elapsed)" "$c_off"
-  alta_trait 0 "Alta System: this Mac is ready."
-else printf '%s==> Finished in %s with %d check(s) to fix (above).%s Run the same command again after fixing:\n' "$c_yellow" "$(elapsed)" "$VER_FAIL" "$c_off"
-  printf '    finished steps are checked and skipped.\n\n'
-fi
-if [ -n "$WARNINGS" ]; then printf '%sWarnings:%s%b\n' "$c_yellow" "$c_off" "$WARNINGS"; fi
-printf '\nLog: %s\n' "$LOG"
-
-# What is left for the owner: Alta.app first (the dashboard checks its own next steps off), then only what needs you
-# outside it, and only what applies to this Mac (Tailscale if installed, 1Password if chosen, Telegram if skipped).
-ALTA_APP=""; for a in /Applications/Alta.app "$HOME/Applications/Alta.app"; do [ -d "$a" ] && { ALTA_APP="$a"; break; }; done
-# where it sits, worked out here: a case pattern's ")" inside "$(...)" breaks macOS bash 3.2
-ALTA_APP_DIR="~/Applications"; [ "${ALTA_APP#/Applications/}" = "$ALTA_APP" ] || ALTA_APP_DIR="Applications"
-n=0; next_line() { n=$((n + 1)); printf '  %d. %s\n' "$n" "$1"; [ -z "${2:-}" ] || printf '     %s\n' "$2"; }
-printf '\nAfter the install:\n'
-if [ -n "$ALTA_APP" ]; then
-  next_line "Alta: your team, your dashboard and its next steps (they check themselves off as you go)." \
-    "Open it any time from $ALTA_APP_DIR, Spotlight (type Alta) or Launchpad."
-else next_line "Talk to your Daemon: openclaw dashboard (or Telegram, below)."; fi
-if [ "${TG_SKIP:-1}" = 0 ] && [ -n "${TG_BOT:-}" ]; then next_line "Telegram: your Daemon is @$TG_BOT, in your group."
-else next_line "Telegram (optional): ask your Daemon to set it up, in Alta or in chat."; fi
-next_line "Open OpenClaw (Applications) once and allow the macOS permissions it asks for."
-next_line "System Settings > Privacy & Security > FileVault: on (keep the recovery key somewhere safe)."
-[ ! -d /Applications/Tailscale.app ] || next_line "Optional: open Tailscale and sign in, to reach this Mac from your phone or laptop."
-[ "${ONEPASS:-}" != yes ] || next_line "1Password: sign in, then Settings > Developer > \"Integrate with 1Password CLI\"."
-next_line "Your model: change it any time with  openclaw configure  (local, Claude or Codex)."
-printf '\n  Run the same install command again any time: finished steps are checked and skipped.\n'
-printf '  Advanced: ~/alta_system/alta-system/engine/scripts/install/alta-bootstrap plan  (in a Terminal, one run at a time).\n'
-
-[ -z "$ENGINE_SHA" ] || [ "$VER_FAIL" = 0 ] || exit 1
-exit 0
-}

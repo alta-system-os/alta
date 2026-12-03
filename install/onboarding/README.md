@@ -113,6 +113,7 @@ bash install/tests/onboarding.sh
 bash install/tests/pipe-safe.sh
 bash install/tests/engine-pin.sh
 bash install/tests/flow.sh
+python3 tests/test_bootstrap_machine.py   # the machine phase (alta-bootstrap install), fakes only
 python3.13 scripts/install/alta-bootstrap selftest
 python3 views/galaxy/tests/test_alta_map.py
 # With Playwright available on NODE_PATH, and Chrome installed:
