@@ -2060,7 +2060,7 @@ class Install:
             next_line("1Password: sign in, then Settings > Developer > \"Integrate with 1Password CLI\".")
         next_line("Your model: change it any time with  openclaw configure  (local, Claude or Codex).")
         o.p("\n  Run the same install command again any time: finished steps are checked and skipped.")
-        o.p("  Advanced: ~/alta_system/alta-system/engine/scripts/install/alta-bootstrap plan  (in a Terminal, one run at a time).")
+        o.p("  Advanced: ~/alta_system/alta-system/os/scripts/install/alta-bootstrap plan  (in a Terminal, one run at a time).")
         return 1 if self.sha and fails else 0
 
     def run(self):

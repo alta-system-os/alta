@@ -67,9 +67,9 @@ Files in `launchagents/` are templates: replace `{{OWNER_HOME}}` with your home 
 
 ## Install (fresh Mac)
 
-The public `alta-system/install` script prepares the machine, signs you in to GitLab with your own account, clones
-this engine to `~/alta_system/alta-system/engine` and runs `scripts/install/alta-bootstrap plan`, then asks before `apply`.
-`alta-bootstrap` asks your owner slug and group (default `<slug>-os`), checks or creates your group and the `core`
+The public install script (`curl -fsSL https://os.altasystem.ai/install | bash`) prepares the machine, fetches
+Alta System OS to `~/alta_system/alta-system/os` and runs `scripts/install/alta-bootstrap plan`, then asks before `apply`.
+`alta-bootstrap` asks your owner slug and group (default `<slug>-os`), creates your local `core`
 repo, writes `~/.config/alta/system.toml`, then installs the core agents. `alta-bootstrap check` reports any drift.
 The manual steps below are the same install done by hand.
 
@@ -85,8 +85,8 @@ task-board, lifecycle, agent-operator and agent-guardian also need the catalogue
 
    ```sh
    mkdir -p ~/alta_system/altasystem-ai
-   gh repo clone alta-system/engine ~/alta_system/alta-system/engine
-   cd ~/alta_system/alta-system/engine
+   git clone https://github.com/alta-system-os/alta ~/alta_system/alta-system/os
+   cd ~/alta_system/alta-system/os
    ```
 
 2. **Create your owner side.** Pick your owner slug: lowercase letters and digits, usually your first name.
@@ -135,7 +135,7 @@ task-board, lifecycle, agent-operator and agent-guardian also need the catalogue
 ## Update
 
 ```sh
-cd ~/alta_system/alta-system/engine && git pull --ff-only && alta-os-check
+cd ~/alta_system/alta-system/os && git pull --ff-only && alta-os-check
 ```
 
 ## Rules

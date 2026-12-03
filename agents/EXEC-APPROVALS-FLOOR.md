@@ -1,7 +1,7 @@
 # Exec approvals floor for core system agents (mandatory install step)
 
 Applies to every core system agent rendered from `agents/` (one directory per agent) and to the Operator
-(agent repo `<owner>-operator`). Owner decision (client #1, 2026-11-25): **strict mode**. An exec that is not on the
+(agent repo `<owner>-operator`). Owner decision (2026-11-25): **strict mode**. An exec that is not on the
 agent's allowlist is refused, with no prompt to anyone. To give the agent more rights, add one more binary to its
 allowlist. Never loosen the mode.
 

@@ -1,6 +1,6 @@
-# alta-system/workflows
+# Workflows
 
-Every optional Alta workflow, in one repo. A client turns each one on or off; the list they choose from is
+Every optional Alta workflow, in this folder of Alta System OS. A client turns each one on or off; the list they choose from is
 [`workflows.toml`](workflows.toml) at the root of this repo. `alta-bootstrap --with <id>` installs one (with its
 dependencies) from this repo at the ref the owner's `alta.lock` pins. The contract with the Engine is
 [`INTERFACE.md`](INTERFACE.md).
@@ -12,8 +12,8 @@ or a standalone piece?
 
 | Kind | Where | Who has it | What it is |
 |---|---|---|---|
-| **Engine (core)** | `alta-system/engine` | every client | What every Alta system runs: bootstrap, the core agents (operator, reviewer, memory, guardian, architect), checks, hooks (`alta-hook`), backup, views. No optional workflow ships inside the Engine. |
-| **Workflows** | `alta-system/workflows/<id>/` (this repo) | the clients who turn them on | Alta glue around packages, apps and the Engine: skills, commands, automations, owner hook points. Each declares its dependencies. Versioned together by this repo's tags. |
+| **Engine (core)** | Alta System OS (this repository) | every client | What every Alta system runs: bootstrap, the core agents (operator, reviewer, memory, guardian, architect), checks, hooks (`alta-hook`), backup, views. No optional workflow ships inside the Engine. |
+| **Workflows** | `workflows/<id>/` (this folder) | the clients who turn them on | Alta glue around packages, apps and the Engine: skills, commands, automations, owner hook points. Each declares its dependencies. Versioned together by this repo's tags. |
 | **Apps** | `alta-system/apps/<id>` | per device | A program installed on a device (e.g. `android-app`). A workflow may name the apps it needs. |
 | **Agent templates** | `alta-system/agents/<id>` | per client choice | An optional agent (charter, tools, automations), pinned by tag (e.g. `video-editor`, `project-manager`). The core agents live in the Engine. |
 | **Internal tools** | `alta-system/tools/<id>` | the Alta team only | Shared tools for the Alta team and operations. **Never installed at a client.** |
@@ -66,6 +66,6 @@ tests/bootstrap-fresh-home.sh   end-to-end: alta-bootstrap --with <id> in a fres
 ### Bundled local speech synthesis
 
 `packages.local-tts.path` resolves to `packages/local-tts` in this checkout, like reMarkable.
-Bootstrap uses that path, not a private GitLab clone. The upstream tag/commit record provenance only.
+Bootstrap uses that path, not a separate clone. The upstream tag/commit record provenance only.
 See [local-tts](../packages/local-tts/README.md) for install, configuration and offline selftest.
 The TTS server, model weights and owner reference audio are not included.

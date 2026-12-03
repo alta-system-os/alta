@@ -2,7 +2,7 @@
 """alta-bootstrap [plan|apply|check|selftest] [options]   (module bootstrap, layer alta-engine)
 
 Installs an owner's Alta system from the engine checkout this script lives in, after the public install.sh
-(machine prerequisites, `glab auth login`, clone of alta-system/engine). Design: architect/plans/2026-11-25-alta-bootstrap.md.
+(machine prerequisites, checkout of Alta System OS). Design: architect/plans/2026-11-25-alta-bootstrap.md.
 
 Modes
   plan      (default) read live state, print the diff per phase and step, write nothing

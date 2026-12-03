@@ -17,7 +17,7 @@ curl -fsSL https://os.altasystem.ai/install | bash
 ```
 
 Run it as your admin user in Terminal (not with sudo). It prepares the Mac, installs OpenClaw, sets up the model you
-choose, fetches this repository at the pinned release into `~/alta_system/alta-system/engine`, then sets up the Daemon
+choose, fetches this repository at the pinned release into `~/alta_system/alta-system/os`, then sets up the Daemon
 and the core agents. A local Alta window opens at the start: tour your galaxy and answer a few preferences while
 downloads and sign-ins run. Your Daemon takes over in chat, without asking again. See [onboarding](install/onboarding/README.md)
 for the browser fallback and privacy details.
@@ -102,7 +102,7 @@ Every step checks before acting, so a re-run skips what is already done. Log:
    sign in to it in a second Terminal window.
 5. Installs OpenClaw (CLI and macOS app), runs its onboarding with that model, starts the Gateway and makes one short
    live check.
-6. Fetches this repository at the **pinned release commit** into `~/alta_system/alta-system/engine` and verifies it.
+6. Fetches this repository at the **pinned release commit** into `~/alta_system/alta-system/os` and verifies it.
 7. Runs `scripts/install/alta-bootstrap plan` (changes nothing, shows what it will do), then asks before `apply`, which
    sets up your own OS repository on this Mac, the Daemon, the four core agents, the brain and their schedules.
 8. Meanwhile, from the start, opens **Alta** (the app, installed in Applications): the film, then your Daemon and the
@@ -127,7 +127,7 @@ Open it again any time from Applications, Spotlight (type Alta) or Launchpad.
 The owner settings can also be given as a file, without a terminal:
 
 ```sh
-python3.13 ~/alta_system/alta-system/engine/scripts/install/alta-bootstrap plan --answers answers.json
+python3.13 ~/alta_system/alta-system/os/scripts/install/alta-bootstrap plan --answers answers.json
 ```
 
 `answers.json` holds only non-secret keys (`slug`, `display_name`, `language`, `timezone`, `default_model`, `channel`,
@@ -142,8 +142,8 @@ steps are checked and skipped, and the new pinned release is applied.
 ## Uninstall
 
 ```sh
-bash ~/alta_system/alta-system/engine/uninstall.sh --dry-run    # see what it would do
-bash ~/alta_system/alta-system/engine/uninstall.sh
+bash ~/alta_system/alta-system/os/uninstall.sh --dry-run    # see what it would do
+bash ~/alta_system/alta-system/os/uninstall.sh
 ```
 
 It stops and removes the Alta background services, the OpenClaw Gateway service, `~/.config/alta` and the PATH block

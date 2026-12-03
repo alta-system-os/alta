@@ -1,6 +1,6 @@
 # INTERFACE: how the Engine installs a workflow from this repo
 
-Contract between `alta-bootstrap` (alta-system/engine) and alta-system/workflows. Version 1, 2026-11-29.
+Contract between `alta-bootstrap` and the workflows in `workflows/`. Version 1, 2026-11-29.
 Decision (owner, 2026-11-29): the Engine holds only what every client has; every optional workflow lives in this
 repo; `workflows.toml` at its root is the list a client chooses from. Taxonomy: [README.md](README.md).
 

@@ -14,7 +14,7 @@ const root = pjoin(dirname(fileURLToPath(import.meta.url)), "..");
 const toml = readFileSync(pjoin(root, "agent.toml"), "utf8");
 
 const REPO = "/Users/x/alta_system/{{OWNER_SLUG}}-system/{{OWNER_OS_REPO}}";
-const ENGINE = "/Users/x/alta_system/alta-system/engine";
+const ENGINE = "/Users/x/alta_system/alta-system/os";
 const WORKFLOWS = "/Users/x/alta_system/alta-system/workflows";
 // alta-bootstrap fills {{os_repo}}, {{engine}} and {{workflows}} with absolute paths before the entries reach the approvals store
 const render = (l) => l.replaceAll("{{os_repo}}", REPO).replaceAll("{{engine}}", ENGINE).replaceAll("{{workflows}}", WORKFLOWS);
@@ -136,8 +136,8 @@ test("any other cwd is denied by every merge-gate entry (worktree, engine subfol
     "/Users/x/.local/share/worktrees/{{OWNER_OS_REPO}}/some-branch",
     "/Users/x/.local/share/worktrees/engine/some-branch",
     `${ENGINE}/tools`, `${ENGINE}-old`, `${ENGINE}/`, `${ENGINE}/..`, `${REPO}/..`, `${REPO}x`,
-    "/Users/x/alta_system/alta-system/install", "/tmp/engine", "engine", ".", "~/alta_system/alta-system/engine",
-    `/Users/x/alta_system/alta-system/engine ${ENGINE}`, `${ENGINE} -C /tmp/evil`,
+    "/Users/x/alta_system/alta-system/install", "/tmp/engine", "engine", ".", "~/alta_system/alta-system/os",
+    `/Users/x/alta_system/alta-system/os ${ENGINE}`, `${ENGINE} -C /tmp/evil`,
     "/Users/x/.local/share/worktrees/workflows-packages", "/Users/x/.local/share/worktrees/workflows/remarkable-v020",
     `${WORKFLOWS}/briefing`, `${WORKFLOWS}-old`, `${WORKFLOWS}/`, `${WORKFLOWS}/..`, "workflows", "~/alta_system/alta-system/workflows",
     `${WORKFLOWS} -C /tmp/evil`, `${WORKFLOWS} ${REPO}`, `${REPO} ${WORKFLOWS}`,
