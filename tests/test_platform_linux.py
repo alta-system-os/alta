@@ -29,7 +29,12 @@ import alta_platform as P  # noqa: E402
 LOG = 'echo "$(basename "$0") $*" >> "$CALLS"'
 FAKE = {
     "sudo": LOG + '\nshift; exec "$@"',
-    "systemctl": LOG + '\ncase "$*" in *is-active*) exit "${FAKE_ACTIVE:-0}";; *is-enabled*) echo "${FAKE_ENABLED:-enabled}";; esac',
+    "systemctl": LOG + '\ncase "$*" in *is-active*) exit "${FAKE_ACTIVE:-0}";; *is-enabled*) echo "${FAKE_ENABLED:-enabled}";; '
+                 '*show*) printf "%b" "${FAKE_SHOW:-LoadState=not-found\\nActiveState=inactive\\n}";; esac',
+    "apt-cache": LOG + '\nprintf "postgresql\\n  Depends: postgresql-common\\n  Depends: postgresql-16\\n"',
+    "ss": LOG + '\nprintf "%b" "${FAKE_SS:-}"',
+    "git": LOG + '\ncase "$*" in *clone*) mkdir -p "${!#}/.git";; *rev-parse*) echo "${FAKE_SHA:-00c1630c14fc8fc187aa4c5ae3975d81ac2e6517}";; esac',
+    "cmake": LOG + '\n[ "$1" = --build ] && mkdir -p "$2/bin" && printf "#!/bin/sh\\n" > "$2/bin/whisper-cli" && chmod +x "$2/bin/whisper-cli"; exit 0',
     "loginctl": LOG + '\n[ "$1" = show-user ] && echo "Linger=${FAKE_LINGER:-no}"; exit 0',
     "hostnamectl": LOG + '\n[ "$1 $2" = "hostname --pretty" ] && echo "Maria box"; exit 0',
     "hostname": 'echo maria-box',
@@ -73,7 +78,8 @@ def calls():
 
 def reset(**env):
     open(CALLS, "w").close()
-    for k in ("FAKE_ACTIVE", "FAKE_ENABLED", "FAKE_LINGER", "FAKE_INSTALLED", "ALTA_PLATFORM_PKG", "DISPLAY"):
+    for k in ("FAKE_ACTIVE", "FAKE_ENABLED", "FAKE_LINGER", "FAKE_INSTALLED", "ALTA_PLATFORM_PKG", "DISPLAY", "FAKE_SHOW",
+              "FAKE_SS", "FAKE_SHA"):
         os.environ.pop(k, None)
     os.environ.update(env)
     P._apt_updated.clear()
@@ -160,7 +166,7 @@ t("apt: installed check by dpkg-query; installs through sudo -n apt-get -y with 
   and "sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q nodejs" in " | ".join(c).replace(FAKES + "/", "")
   and any(x.endswith("install -y -q sqlite3") and x.startswith("sudo") for x in c), (inst, r1, r2, c))
 reset(ALTA_PLATFORM_PKG="apt")
-t("apt: not packaged and no publisher script (whisper.cpp) or a desktop app -> rc 2 and a hand install hint, nothing run",
+t("apt: not packaged and no publisher script (whisper.cpp) or a desktop app -> rc 2 and a hint, nothing run",
   P.pkg_install("whisper.cpp") == (False, 2) and P.pkg_install("obsidian", cask=True) == (False, 2) and calls() == []
   and "astral.sh/uv" in P.pkg_hint("uv") and P.pkg_hint("jq") == "sudo apt-get install jq"
   and "obsidian.md" in P.pkg_hint("obsidian", cask=True), calls())
@@ -177,6 +183,66 @@ t("dnf: rpm -q, sudo -n dnf install -y with the Fedora name",
   P.pkg_installed("sqlite") and P.pkg_install("node") == (True, 0)
   and any(x.startswith("sudo -n") and x.endswith("dnf install -y -q nodejs") for x in calls())
   and P.pkg_hint("sqlite") == "sudo dnf install sqlite", calls())
+
+# --- Postgres: the distribution's binaries, the owner's own cluster
+PGROOT = os.path.join(TMP, "pgroot")
+CCD = os.path.join(TMP, "etc", "createcluster.d")
+reset(ALTA_PLATFORM_PKG="apt", ALTA_PLATFORM_PG_ROOT=PGROOT, ALTA_PLATFORM_PG_CREATECLUSTER_D=CCD)
+t("postgres: nothing installed -> major from apt-cache (postgresql-16), packages server + pgvector, both missing",
+  P.pg_bindir() is None and P.pg_major() == 16 and P.pg_packages() == ["postgresql-16", "postgresql-16-pgvector"]
+  and P.pg_missing() == ["postgresql-16", "postgresql-16-pgvector"], calls())
+reset(ALTA_PLATFORM_PKG="apt", ALTA_PLATFORM_PG_ROOT=PGROOT, ALTA_PLATFORM_PG_CREATECLUSTER_D=CCD)
+ok, detail = P.pg_install(["postgresql-16", "postgresql-16-pgvector"])
+conf = open(os.path.join(CCD, "alta-no-main-cluster.conf")).read()
+c = calls()
+t("postgres: apt's main cluster turned off (createcluster.d drop-in, through sudo -n) BEFORE the packages",
+  ok and "create_main_cluster = false" in conf
+  and c.index(next(x for x in c if x.startswith("sudo -n tee"))) < c.index(next(x for x in c if "install -y -q postgresql-16" in x))
+  and any(x.endswith("install -y -q postgresql-16-pgvector") for x in c), (ok, detail, c))
+reset(ALTA_PLATFORM_PKG="apt", ALTA_PLATFORM_PG_ROOT=PGROOT, ALTA_PLATFORM_PG_CREATECLUSTER_D=CCD)
+open(os.path.join(CCD, "alta-no-main-cluster.conf"), "w").write("kept\n")
+P.pg_install(["postgresql-16"])
+t("postgres: an existing drop-in is never rewritten", open(os.path.join(CCD, "alta-no-main-cluster.conf")).read() == "kept\n"
+  and not any(x.startswith("sudo -n tee") for x in calls()), calls())
+os.makedirs(os.path.join(PGROOT, "16", "bin"))
+for name, body in (("postgres", 'echo "postgres (PostgreSQL) 16.11 (Ubuntu 16.11-0ubuntu0.24.04.1)"'),
+                   ("initdb", 'echo "initdb $*" >> "$CALLS"; mkdir -p "$2"; echo 16 > "$2/PG_VERSION"')):
+    with open(os.path.join(PGROOT, "16", "bin", name), "w") as f:
+        f.write("#!/bin/bash\n" + body + "\n")
+    os.chmod(os.path.join(PGROOT, "16", "bin", name), 0o755)
+reset(ALTA_PLATFORM_PKG="apt", ALTA_PLATFORM_PG_ROOT=PGROOT)
+data = P.pg_data_dir()
+rc, _, _ = P.pg_initdb(data, "maria")
+units = P.systemd_units(P.pg_service_plist("ai.altasystem.postgres", data, "127.0.0.1", 5432))
+svc = units["ai.altasystem.postgres.service"]
+t("postgres: installed major from postgres --version; initdb as the owner in ~/.local/share/alta/postgres "
+  "(trust on loopback only, peer on the socket)",
+  P.pg_bindir() == os.path.join(PGROOT, "16", "bin") and P.pg_major() == 16 and rc == 0
+  and data == os.path.join(os.environ["HOME"], ".local", "share", "alta", "postgres")
+  and os.path.isfile(os.path.join(data, "PG_VERSION"))
+  and any(x.startswith(f"initdb -D {data} -U maria -E UTF8") and "--auth-host=trust" in x and "--auth-local=peer" in x
+          for x in calls()), calls())
+t("postgres: its systemd --user unit runs postgres on 127.0.0.1:5432 only, socket in the data folder, restarts, logs "
+  "under ~/.local/state/alta/logs/postgres",
+  f"ExecStart={PGROOT}/16/bin/postgres -D {data} -h 127.0.0.1 -p 5432 -k {data}" in svc and "Restart=always" in svc
+  and os.path.join(os.environ["HOME"], ".local", "state", "alta", "logs", "postgres", "stderr.log") in svc, svc)
+reset(FAKE_SS="LISTEN 0 244 127.0.0.1:5432 0.0.0.0:*\nLISTEN 0 244 [::1]:5432 [::]:*\nLISTEN 0 244 *:5432 *:*\n")
+t("listeners: ss -Hltn addresses (127.0.0.1, [::1], *)", P.tcp_listen_addrs(5432) == ["127.0.0.1", "[::1]", "*"]
+  and any("ss -Hltn sport = :5432" in x for x in calls()), (P.tcp_listen_addrs(5432), calls()))
+
+# --- system services (Ollama's own ollama.service), user units written by others (gbrain autopilot)
+reset()
+absent = P.system_service("ollama")
+os.environ["FAKE_SHOW"] = "LoadState=loaded\nActiveState=active\n"
+present = P.system_service("ollama")
+P.system_service_restart("ollama")
+P.service_enable("gbrain-autopilot")
+c = [x.replace(FAKES + "/", "") for x in calls()]
+t("system services: ollama.service present/active from systemctl show; restart through sudo -n; enable --now a user unit",
+  absent == (False, False) and present == (True, True)
+  and any(x.startswith("sudo -n") and x.endswith("systemctl restart ollama.service") for x in c)
+  and "systemctl --user enable --now gbrain-autopilot.service" in c
+  and P.units_dir() == os.path.join(os.environ["HOME"], ".config", "systemd", "user"), c)
 
 # --- secrets, Claude
 reset()

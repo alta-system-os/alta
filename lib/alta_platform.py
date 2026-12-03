@@ -15,6 +15,7 @@ Python 3.9 compatible (the engine self-test imports it with /usr/bin/python3).
 import hashlib
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -464,8 +465,9 @@ if NAME == "linux":
         if pm == "brew":
             return run([brew_bin(), "list", "--formula", name], timeout=60)[0] == 0
         dn = _distro_name(name, pm)
-        if dn is None:
-            return bool(shutil.which(LINUX_CMDS.get(name, name)))
+        if dn is None:   # uv and whisper-cli land in ~/.local/bin, which may not be on this process's PATH yet
+            cmd = LINUX_CMDS.get(name, name)
+            return bool(shutil.which(cmd) or os.access(os.path.join(_local_bin(), cmd), os.X_OK))
         if pm == "apt":
             rc, out, _ = run([_bin("dpkg-query", "/usr/bin/dpkg-query"), "-W", "-f=${Status}", dn], timeout=30)
             return rc == 0 and "install ok installed" in out
@@ -505,6 +507,9 @@ if NAME == "linux":
             argv = [sudo_bin(), "-n", _bin("dnf", "/usr/bin/dnf"), "install", "-y", "-q", dn]
         rc = run(argv, timeout=timeout or 1800)[0]
         return rc == 0, rc
+
+    def _local_bin():
+        return os.path.join(os.path.expanduser("~"), ".local", "bin")
 
     def pkg_hint(name, cask=False):
         pm = pkg_manager()
@@ -639,6 +644,127 @@ if NAME == "linux":
 
     def service_restart(label):
         return run([_systemctl(), "--user", "restart", label + ".service"], timeout=60)[0] == 0
+
+    def units_dir():
+        """Where systemd --user units live (~/.config/systemd/user): gbrain writes its own there."""
+        return _units_dir()
+
+    def service_enable(label):
+        """Start a unit that is already written (one another tool installed, gbrain's autopilot) and keep it on."""
+        return run([_systemctl(), "--user", "enable", "--now", _unit(label)], timeout=60)[0] == 0
+
+    def system_service(name):
+        """(present, active) of a system unit NAME.service (Ollama's installer sets up ollama.service)."""
+        rc, out, _ = run([_systemctl(), "show", "-p", "LoadState", "-p", "ActiveState", name + ".service"], timeout=30)
+        kv = dict(l.split("=", 1) for l in out.splitlines() if "=" in l) if rc == 0 else {}
+        return kv.get("LoadState") == "loaded", kv.get("ActiveState") == "active"
+
+    def system_service_restart(name):
+        return as_admin([_systemctl(), "restart", name + ".service"], timeout=120)
+
+    # ---------------------------------------------------------- Postgres (the brain's store: one cluster of the owner's)
+    # The distribution's binaries (apt postgresql-N + postgresql-N-pgvector, dnf postgresql-server + pgvector), never
+    # its system cluster: apt's default main cluster is turned off before the first install, the owner's cluster lives
+    # in ~/.local/share/alta/postgres and runs as a systemd --user service on 127.0.0.1 (see alta-bootstrap S3).
+    def _pg_root():
+        return os.environ.get("ALTA_PLATFORM_PG_ROOT", "/usr/lib/postgresql")
+
+    def _pg_createcluster_d():
+        return os.environ.get("ALTA_PLATFORM_PG_CREATECLUSTER_D", "/etc/postgresql-common/createcluster.d")
+
+    def pg_bindir():
+        """The folder holding postgres/initdb/psql: /usr/lib/postgresql/N/bin (Debian, Ubuntu; the highest N
+        installed) or /usr/bin (Fedora). None when no server is installed. ALTA_PLATFORM_PG_BIN (tests)."""
+        forced = os.environ.get("ALTA_PLATFORM_PG_BIN")
+        if forced:
+            return forced if os.access(os.path.join(forced, "postgres"), os.X_OK) else None
+        try:
+            majors = sorted(int(d) for d in os.listdir(_pg_root()) if d.isdigit()
+                            and os.access(os.path.join(_pg_root(), d, "bin", "postgres"), os.X_OK))
+        except OSError:
+            majors = []
+        if majors:
+            return os.path.join(_pg_root(), str(majors[-1]), "bin")
+        return "/usr/bin" if os.access("/usr/bin/postgres", os.X_OK) and os.access("/usr/bin/initdb", os.X_OK) else None
+
+    def pg_major():
+        """The server's major version: the installed one (postgres --version), else the one the distribution would
+        install (apt: what the postgresql metapackage depends on). None when unknown."""
+        b = pg_bindir()
+        if b:
+            rc, out, _ = run([os.path.join(b, "postgres"), "--version"], timeout=30)
+            m = re.search(r"\b(\d+)(?:\.\d+)*\s*$", out.strip()) if rc == 0 else None
+            if m:
+                return int(m.group(1))
+        if pkg_manager() == "apt":
+            rc, out, _ = run([_bin("apt-cache", "/usr/bin/apt-cache"), "depends", "postgresql"], timeout=60)
+            m = re.search(r"Depends:\s*postgresql-(\d+)\b", out) if rc == 0 else None
+            if m:
+                return int(m.group(1))
+        return None
+
+    def pg_packages():
+        """The distribution packages of the server and pgvector, [] when the major cannot be known (apt)."""
+        pm = pkg_manager()
+        if pm == "dnf":
+            return ["postgresql-server", "pgvector"]
+        n = pg_major()
+        return [f"postgresql-{n}", f"postgresql-{n}-pgvector"] if pm == "apt" and n else []
+
+    def pg_missing():
+        return [p for p in pg_packages() if not pkg_installed(p)]
+
+    def pg_install(packages):
+        """(ok, detail). apt: first turns off the main cluster Debian creates on install (a postgresql-common
+        createcluster.d drop-in, written only when absent), so nothing but the owner's cluster ever listens."""
+        if pkg_manager() == "apt":
+            d = _pg_createcluster_d()
+            conf = os.path.join(d, "alta-no-main-cluster.conf")
+            if not os.path.exists(conf):
+                text = ("# Alta System: the brain runs its own cluster as the owner (systemd --user); no system main\n"
+                        "# cluster on 5432. Remove this file to get Debian's default back.\ncreate_main_cluster = false\n")
+                if not as_admin(["mkdir", "-p", d], timeout=30) or \
+                        run([sudo_bin(), "-n", "tee", conf], input_text=text, timeout=30)[0] != 0:
+                    return False, f"cannot write {conf} (sudo)"
+        for p in packages:
+            ok, rc = pkg_install(p)
+            if not ok:
+                return False, f"{pkg_hint(p)} failed (exit {rc})"
+        return True, ""
+
+    def pg_data_dir():
+        base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+        return os.path.join(base, "alta", "postgres")
+
+    def pg_initdb(data, user):
+        """initdb an EMPTY cluster as the owner: UTF8, trust on loopback for the owner (as Homebrew's), peer on the
+        socket. (rc, out, err)."""
+        os.makedirs(os.path.dirname(data), exist_ok=True)
+        return run([os.path.join(pg_bindir() or "/usr/bin", "initdb"), "-D", data, "-U", user, "-E", "UTF8",
+                    "--locale=C", "--auth-local=peer", "--auth-host=trust"], timeout=300)
+
+    def pg_service_plist(label, data, host, port):
+        """The LaunchAgent-shaped description of the cluster's service (written next to the others and turned into a
+        systemd --user unit by service_bootstrap). -k: its socket in the data folder (/var/run/postgresql is root's)."""
+        b = pg_bindir() or "/usr/bin"
+        logs = os.path.join(logs_dir(), "postgres")
+        return {"Label": label, "ProgramArguments": [os.path.join(b, "postgres"), "-D", data, "-h", host, "-p",
+                                                       str(port), "-k", data],
+                "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 5,
+                "StandardOutPath": os.path.join(logs, "stdout.log"), "StandardErrorPath": os.path.join(logs, "stderr.log")}
+
+    def tcp_listen_addrs(port):
+        """The local addresses something listens on for TCP port (ss -Hltn): 127.0.0.1, [::1], 0.0.0.0, [::] ..."""
+        rc, out, _ = run([_bin("ss", "/usr/bin/ss"), "-Hltn", f"sport = :{port}"], timeout=30)
+        addrs = []
+        for ln in out.splitlines() if rc == 0 else []:
+            f = ln.split()
+            if len(f) >= 4:
+                a = f[3].rsplit(":", 1)[0]
+                a = a.split("%", 1)[0] + ("]" if a.startswith("[") and "%" in a else "")
+                if a not in addrs:
+                    addrs.append(a)
+        return addrs
 
     # ---------------------------------------------------------- opening things
     def open_bin():
