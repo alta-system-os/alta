@@ -53,9 +53,16 @@ function Invoke-Wsl {
 
 function Invoke-WslInteractive {
     # wsl.exe on this console (install.sh needs the terminal). Returns the exit code.
+    # Not `& wsl.exe` inside a function: PowerShell would capture its output as the function's return value (nothing on
+    # screen during the install, and an array instead of the exit code). A child process keeps the console as is.
     param([string[]]$Arguments)
-    & wsl.exe @Arguments
-    return $LASTEXITCODE
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = "wsl.exe"
+    $psi.UseShellExecute = $false
+    $psi.Arguments = (@($Arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join " ")
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $p.WaitForExit()
+    return $p.ExitCode
 }
 
 function Invoke-Elevated {

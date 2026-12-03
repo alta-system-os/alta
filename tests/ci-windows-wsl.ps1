@@ -35,6 +35,7 @@ $env:ALTA_MODEL = "local"; $env:ALTA_LOCAL_MODEL = "qwen3:0.6b"; $env:ALTA_OWNER
 $env:ALTA_TELEGRAM = "skip"; $env:ALTA_NO_ANIM = "1"; $env:SKIP_GUI_APPS = "1"
 $script:Password = [Convert]::ToBase64String((1..18 | ForEach-Object { [byte](Get-Random -Maximum 256) }))
 
+$script:RealWslInteractive = ${function:Invoke-WslInteractive}
 # Prompts only.
 function Read-AltaSecret { param([string]$Prompt) return $script:Password }
 function Read-AltaYesNo { param([string]$Prompt) Write-Info "prompt answered no: $Prompt"; return $false }
@@ -47,7 +48,7 @@ function Invoke-WslInteractive {
     $user = $Arguments[[Array]::IndexOf($Arguments, "-u") + 1]
     $shim = "#!/bin/sh`necho `"`$1`" > /tmp/alta-opened-url`n"
     [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "$AltaStdinClean > /usr/local/bin/wslview && chmod 755 /usr/local/bin/wslview && rm -f /tmp/alta-opened-url") -InputText $shim)
-    $run = "#!/bin/bash`ncd ~`nyes y | script -qfec 'curl -fsSL `"`$ALTA_INSTALL_URL`" | bash' /tmp/alta-install.typescript`n"
+    $run = "#!/bin/bash`ncd ~`nyes y | script -qfec 'curl -fsSL `"`$ALTA_INSTALL_URL`" | bash' /tmp/alta-install.typescript >/dev/null 2>&1`n"
     [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "$AltaStdinClean > /tmp/alta-ci-run.sh && chmod 755 /tmp/alta-ci-run.sh") -InputText $run)
     $script:Watcher = Start-Job -ArgumentList $distro -ScriptBlock {
         param($d)
@@ -65,8 +66,7 @@ function Invoke-WslInteractive {
     }
     $i = [Array]::IndexOf($Arguments, "--exec")
     $a = @($Arguments[0..$i]) + @("bash", "/tmp/alta-ci-run.sh")
-    & wsl.exe @a
-    return $LASTEXITCODE
+    return (& $script:RealWslInteractive -Arguments $a)
 }
 
 Write-Info "Windows build $(Get-AltaWinBuild), $(Get-AltaArch); wsl --status code $((Invoke-Wsl -Arguments @('--status')).Code)"
@@ -84,7 +84,7 @@ if ($rc -ne 0) {
         Write-Info "stdin probe [$cmd] code $($d.Code): $($d.Out -replace "`n", ' | ')"
     }
 }
-$log = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tail -c 6000 /tmp/alta-install.typescript | tr -d '\r'")).Out
+$log = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' < /tmp/alta-install.typescript | sed -E 's/(y ?){3,}//g; /^[[:space:]]*$/d' | tail -n 120")).Out
 Write-Host "---- end of install.sh output ----"; Write-Host $log; Write-Host "----"
 Test-Check "$distro registered and on WSL 2" ((Get-AltaWslVersion -VerboseList (Invoke-Wsl -Arguments @("-l", "-v")).Out -Distro $distro) -eq 2)
 $conf = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "cat", "/etc/wsl.conf")).Out
