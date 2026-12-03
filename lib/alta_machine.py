@@ -730,6 +730,18 @@ SIGNIN_STEPS = """  Connect Claude: 5 steps, about 2 minutes
   The install continues on its own once Claude answers."""
 
 
+def signin_steps(t, poll):
+    t.say("")
+    t.say("  1. Pick a look for Claude Code (any theme) and press Enter.")
+    t.say("  2. Choose \"Claude account with subscription\" (Pro or Max).")
+    t.say("  3. Your browser opens: sign in to Claude, then click Authorize.")
+    t.say("  4. In that window: press Enter through the notes, and answer Yes to trust the folder.")
+    t.say("  5. When the > prompt appears, you're signed in: type /exit, then close that window.")
+    t.say("")
+    t.say(f"  This window checks every {poll} s and continues by itself.")
+    t.say("  To continue without Claude Code, type skip and press Enter here.")
+
+
 def r4_claude_signin(m):
     if not m.claude or not os.access(m.claude, os.X_OK):
         return
@@ -756,23 +768,25 @@ def r4_claude_signin(m):
     poll, bound = int(env("ALTA_CLAUDE_POLL", "10")), int(env("ALTA_CLAUDE_WAIT", "1800"))
     signin = os.path.join(HOME, ".config", "alta", "claude-signin.command")
     P.terminal_command_file(signin, SIGNIN_STEPS, [m.claude])
-    if P.open_in_terminal(signin):
+    if m.welcome_started:
+        # The Alta window signs in from the app (claude auth login, the browser opens on claude.ai); a second Terminal
+        # window on top of it only confused people. It keeps a "Use Terminal instead" button for when that fails.
+        t.say("  Claude Code is not signed in yet. In the Alta window, click \"Sign in to Claude\":")
+        t.say("  your browser opens on claude.ai; sign in, click Authorize, and come back.")
+        t.say("  (No Alta window? Open a SECOND Terminal window with Cmd+N and run:  cd ~/alta_system && claude)")
+        t.say("")
+        t.say(f"  This window checks every {poll} s and continues by itself.")
+        t.say("  To continue without Claude Code, type skip and press Enter here.")
+    elif P.open_in_terminal(signin):
         t.say("  Claude Code is not signed in yet. A SECOND Terminal window just opened with Claude Code in it.")
         t.say("  (If you don't see it, open one yourself with Cmd+N and run:  cd ~/alta_system && claude)")
     else:
         t.say("  Claude Code is not signed in yet. Leave this window open, open a SECOND Terminal window (Cmd+N) and run:")
         t.say("")
         t.say("      cd ~/alta_system && claude")
-    t.say("")
-    t.say("  1. Pick a look for Claude Code (any theme) and press Enter.")
-    t.say("  2. Choose \"Claude account with subscription\" (Pro or Max).")
-    t.say("  3. Your browser opens: sign in to Claude, then click Authorize.")
-    t.say("  4. In that window: press Enter through the notes, and answer Yes to trust the folder.")
-    t.say("  5. When the > prompt appears, you're signed in: type /exit, then close that window.")
-    t.say("")
-    t.say(f"  This window checks every {poll} s and continues by itself.")
-    t.say("  To continue without Claude Code, type skip and press Enter here.")
-    o.to_log("  waiting for the Claude Code sign-in in a second Terminal window (cd ~/alta_system && claude)")
+    if not m.welcome_started:
+        signin_steps(t, poll)
+    o.to_log("  waiting for the Claude Code sign-in (Alta window, or cd ~/alta_system && claude)")
     waited, noted = 0, False
     mark0 = claude_auth_mark(m) if claude_stale(m) else ""
     while True:

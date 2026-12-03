@@ -73,7 +73,7 @@ def claude_cli():
 CLAUDE_STEPS = '  Connect Claude: 5 steps, about 2 minutes\n\n  1. Pick a look for Claude Code (any theme) and press Enter.\n  2. Choose "Claude account with subscription" (Pro or Max).\n  3. Your browser opens: sign in to Claude, then click Authorize.\n  4. Back here: press Enter through the notes, and answer Yes to trust the folder.\n  5. When the > prompt appears, you\'re signed in: type /exit, then close this window.\n\n  Then go back to Alta: your Daemon thinks with Claude from now on.\n'
 
 
-def open_for_user(target, done):
+def open_for_user(target, done, signin=None):
     """Fixed commands only: Telegram's public bot page, or the OpenClaw Control UI (its token never reaches the page)."""
     if target == 'telegram' and done['telegram']:
         cmd = ['/usr/bin/open', 'https://t.me/' + done['telegram']]
@@ -81,6 +81,8 @@ def open_for_user(target, done):
         cmd = ['/usr/bin/open', 'https://t.me/BotFather']
     elif target in CONSOLES:   # fixed public pages: Claude's connectors, the API key pages
         cmd = ['/usr/bin/open', CONSOLES[target]]
+    elif target == 'claude-signin' and signin and ClaudeLink.URL.fullmatch(signin):   # the page the CLI opened, again
+        cmd = ['/usr/bin/open', signin]
     elif target == 'chat' and openclaw():
         cmd = [openclaw(), 'dashboard']
     elif target == 'claude' and claude_cli():
@@ -393,10 +395,20 @@ class Telegram:
     the group and the owner's Telegram id. install.sh reads that file, deletes it, and stores the token in OpenClaw."""
     TOKEN = re.compile(r'[0-9]{5,15}:[A-Za-z0-9_-]{30,64}')
 
-    def __init__(self, handoff):
+    def __init__(self, handoff, on_done=None, installing=lambda: True):
+        # no handoff (the app on its own, after the install): the same steps, then straight into OpenClaw
         self.path = Path(handoff) if handoff else None
+        self.on_done, self.installing = on_done, installing
         self.lock = threading.Lock()
         self.reset()
+
+    def handoff(self):
+        """The installer's handoff file while it still runs; None once it is done (then straight into OpenClaw)."""
+        return self.path if self.path and self.installing() else None
+
+    def available(self):
+        # After the install (system.toml written), the app wires the bot into OpenClaw itself.
+        return bool(self.handoff()) or bool(openclaw() and (Path.home() / '.config' / 'alta' / 'system.toml').is_file())
 
     def reset(self):
         self.token = self.bot = self.bot_id = self.group = self.title = self.sender = None
@@ -464,8 +476,8 @@ class Telegram:
 
     def step(self, body):
         """-> (http code, reply). Steps: token, group, owner (yes/no), cancel."""
-        if not self.path:
-            return 409, {'error': 'Telegram is set up with your Daemon after the install.'}
+        if not self.available():
+            return 409, {'error': 'Telegram is set up once OpenClaw is installed on this Mac.'}
         st = body.get('step')
         with self.lock:
             if st == 'cancel':
@@ -493,10 +505,15 @@ class Telegram:
                 if body.get('yes') is not True:
                     self.sender = None
                     return 200, {'again': True}
-                try:
-                    atomic_json(self.path, {'token': self.token, 'group': str(self.group), 'owner_id': str(self.sender['id'])})
-                except OSError:
-                    return 500, {'error': 'Could not hand it to the installer. Your Daemon sets Telegram up with you later.'}
+                if self.handoff():
+                    try:
+                        atomic_json(self.path, {'token': self.token, 'group': str(self.group), 'owner_id': str(self.sender['id'])})
+                    except OSError:
+                        return 500, {'error': 'Could not hand it to the installer. Your Daemon sets Telegram up with you later.'}
+                elif not telegram_into_openclaw(self.token, str(self.group), str(self.sender['id'])):
+                    return 500, {'error': 'OpenClaw did not take the bot. Check that OpenClaw is running, then try again.'}
+                elif self.on_done:
+                    self.on_done(self.bot)
                 bot = self.bot
                 self.reset()
                 return 200, {'done': True, 'bot': bot}
@@ -607,6 +624,332 @@ class GoogleLink:
         self.cache, self.at, self.url = None, 0.0, None
 
 
+def claude_json():
+    """Claude Code's own settings file (~/.claude.json): read for two flags only, never shown."""
+    try:
+        d = json.loads((Path.home() / '.claude.json').read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def claude_status(trusted=False):
+    """Claude Code signed in, as Claude Code itself says (`claude auth status --json`), not a Keychain item: a stale item
+    left by an older install made the onboarding go on before Claude was connected (cedric-mac-mini, 2026-12-03). A
+    sign-in with no Claude Code account on record is that stale case too, unless it was just made in this app."""
+    cli = claude_cli()
+    if not cli:
+        return {'cli': False, 'signed_in': False, 'email': None, 'plan': None}
+    try:
+        r = subprocess.run([cli, 'auth', 'status', '--json'], capture_output=True, text=True, timeout=20,
+                           stdin=subprocess.DEVNULL, cwd=str(Path.home()))
+        d = json.loads(r.stdout or '{}')
+        d = d if isinstance(d, dict) else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        d = {}
+    signed = d.get('loggedIn') is True and (trusted or bool(claude_json().get('oauthAccount')))
+    email = d.get('email') if signed and isinstance(d.get('email'), str) else None
+    plan = d.get('subscriptionType') if signed and isinstance(d.get('subscriptionType'), str) else None
+    return {'cli': True, 'signed_in': signed, 'email': email and email[:254], 'plan': plan and plan[:40]}
+
+
+class ClaudeLink:
+    """Claude sign-in from the app, no Terminal: `claude auth login --claudeai` opens claude.ai in the owner's browser
+    and waits for the answer on 127.0.0.1, like GoogleLink. The token goes to the Keychain through Claude Code; this only
+    starts the sign-in, keeps the page's URL (to open it again) and reads the status. Once signed in, Claude Code's first
+    run is marked done, so the installer (R4) and `claude` itself do not ask for the theme screens again."""
+    URL = re.compile(r'https://(?:claude\.ai|console\.anthropic\.com)/\S+')
+
+    def __init__(self, demo=False):
+        self.demo, self.lock, self.proc, self.url, self.error, self.ok = demo, threading.Lock(), None, None, None, False
+
+    def connecting(self):
+        return bool(self.proc and self.proc.poll() is None)
+
+    def status(self):
+        if self.demo:
+            return {'cli': False, 'signed_in': False, 'email': None, 'plan': None, 'connecting': False, 'url': None, 'error': None}
+        s = claude_status(trusted=self.ok)
+        return {**s, 'connecting': self.connecting(), 'url': self.url if self.connecting() else None, 'error': self.error}
+
+    def connect(self, email=None):
+        cli = None if self.demo else claude_cli()
+        if not cli:
+            return 409, {'error': 'Claude Code is still installing on this Mac. Try again in a minute.'}
+        email = (email or '').strip() if isinstance(email, str) else ''
+        if email and not re.fullmatch(r'[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}', email):
+            return 400, {'error': 'That is not an email address.'}
+        with self.lock:
+            if self.connecting():
+                return 200, {'started': True, 'url': self.url}
+            self.url, self.error = None, None
+            try:   # stdin stays open and empty: the CLI waits for the browser's answer, never for a pasted code
+                self.proc = subprocess.Popen([cli, 'auth', 'login', '--claudeai'] + (['--email', email] if email else []),
+                                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                             text=True, cwd=str(Path.home()), start_new_session=True)
+            except OSError:
+                return 500, {'error': 'Could not start the Claude sign-in.'}
+            got = threading.Event()
+            threading.Thread(target=self._read, args=(self.proc, got), daemon=True).start()
+            got.wait(15)
+            return 200, {'started': True, 'url': self.url}
+
+    def _read(self, p, got):
+        last = ''
+        for line in p.stdout:
+            m = self.URL.search(line)
+            if m and not self.url:
+                self.url = m.group(0)
+                got.set()
+            elif line.strip():
+                last = line.strip()
+        got.set()
+        try:
+            p.wait(900)
+        except subprocess.TimeoutExpired:
+            p.kill()
+        if p.returncode == 0:
+            self.ok = True
+            mark_claude_first_run()
+        else:
+            self.error = re.sub(r'https?://\S+', '', last)[:200] or 'Claude sign-in did not finish.'
+        self.url = None
+
+    def cancel(self):
+        with self.lock:
+            if self.connecting():
+                self.proc.kill()
+            self.url = None
+
+
+def mark_claude_first_run():
+    """hasCompletedOnboarding in ~/.claude.json, which Claude Code's own first run sets after its theme screen. Only that
+    key is added; the rest of the file is Claude Code's and is kept as it is."""
+    f = Path.home() / '.claude.json'
+    try:
+        d = json.loads(f.read_text()) if f.is_file() else {}
+    except (OSError, ValueError):
+        return
+    if not isinstance(d, dict) or d.get('hasCompletedOnboarding') is True:
+        return
+    d['hasCompletedOnboarding'] = True
+    try:
+        atomic_json(f, d)
+    except OSError:
+        pass
+
+
+def gbrain_bin():
+    extra = [os.path.expanduser(p) for p in ('~/.bun/bin', '~/.local/bin')] + ['/opt/homebrew/bin', '/usr/local/bin']
+    return shutil.which('gbrain', path=os.pathsep.join([os.environ.get('PATH', '')] + extra))
+
+
+def memory_status():
+    """The Daemon's memory (gbrain): installed, and which store it runs on. `engine status` reads its config only (no
+    database call); the database address it prints is never kept."""
+    b = gbrain_bin()
+    if not b:
+        return {'installed': False, 'engine': None}
+    try:
+        r = subprocess.run([b, 'engine', 'status', '--json'], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        eng = json.loads(r.stdout or '{}').get('effective_engine')
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        eng = None
+    return {'installed': True, 'engine': eng if eng in ('postgres', 'pglite') else None}
+
+
+def telegram_into_openclaw(token, group, owner_id):
+    """After the install (no installer to hand it to): the same as alta-bootstrap's R11. The token goes to OpenClaw's
+    secret store on stdin, the config holds a reference to it, the channel is enabled with the token in that one child's
+    environment only, then the group and the owner are allowed. -> True once the channel is on."""
+    oc = openclaw()
+    if not oc:
+        return False
+
+    def run(argv, stdin=None, env=None):
+        try:
+            return subprocess.run([oc] + argv, input=stdin, capture_output=True, text=True, timeout=90,
+                                  env=env).returncode
+        except (OSError, subprocess.SubprocessError):
+            return 1
+    run(['secrets', 'store', 'set', 'TELEGRAM_BOT_TOKEN', '--kind', 'secret', '--value-file', '-'], stdin=token)
+    try:
+        cur = subprocess.run([oc, 'config', 'get', 'channels.telegram.botToken', '--json'], capture_output=True, text=True,
+                             timeout=60).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        cur = ''
+    if not cur:
+        run(['config', 'set', 'channels.telegram.botToken', '--ref-provider', 'default', '--ref-source', 'store',
+             '--ref-id', 'TELEGRAM_BOT_TOKEN'])
+    ok = run(['channels', 'add', '--channel', 'telegram', '--use-env'], env=dict(os.environ, TELEGRAM_BOT_TOKEN=token)) == 0
+    if run(['config', 'get', f'channels.telegram.groups.{group}']) != 0:
+        run(['config', 'set', f'channels.telegram.groups.{group}', '{"requireMention": false}', '--strict-json'])
+    if owner_id.isdigit() and run(['config', 'get', 'channels.telegram.groupAllowFrom']) != 0:
+        run(['config', 'set', 'channels.telegram.groupAllowFrom', json.dumps([owner_id]), '--strict-json'])
+    # Telegram skipped at install: record the group instead, so the next `alta-bootstrap apply` makes one topic per agent
+    f = Path.home() / '.config' / 'alta' / 'system.toml'
+    try:
+        text = f.read_text()
+        new = re.sub(r'(?m)^telegram\s*=\s*"skip"[ \t]*$', f'telegram_group = "{group}"', text, count=1)
+        if new != text and re.fullmatch(r'-100[0-9]{5,20}', group):
+            tmp = f.with_name('.system.toml.alta')
+            tmp.write_text(new)
+            os.replace(tmp, f)
+    except OSError:
+        pass
+    return ok
+
+
+# What the owner can turn on (workflows/workflows.toml), said for someone who has never seen it. `needs` is shown as is.
+AUTOMATIONS = [
+    {'id': 'google', 'title': 'Mail and calendar', 'agent': 'operator', 'connect': 'google',
+     'what': 'Your agents read your Gmail and Google Calendar, here on this Mac. Read only: nothing is sent without your yes.',
+     'needs': 'A Google account'},
+    {'id': 'rhythms', 'title': 'Maintenance rhythms', 'agent': 'daemon',
+     'what': 'A planning moment at each new moon, check-ins, a scorecard and cleanups. Proposed to you, never forced.',
+     'needs': None},
+    {'id': 'sunrise', 'title': 'Sunrise and sunset', 'agent': 'operator',
+     'what': 'Your next sunrise and sunset where you are, for your bedtime brief and your wake-up plan.',
+     'needs': None},
+    {'id': 'briefing', 'title': 'Morning and bedtime briefs', 'agent': 'operator',
+     'what': 'A one-page brief each morning (your day, what needs you) and each evening, on your tablet, with an audio version.',
+     'needs': 'A tablet: reMarkable, or an iPad with the iPad automation'},
+    {'id': 'remarkable', 'title': 'reMarkable', 'agent': 'operator',
+     'what': 'Send documents to your reMarkable, and turn what you write by hand into notes and tasks.',
+     'needs': 'A reMarkable tablet'},
+    {'id': 'ipad', 'title': 'iPad', 'agent': 'operator',
+     'what': 'PDFs go to your iPad through iCloud Drive, and what you write on them with the Pencil comes back.',
+     'needs': 'An iPad with iCloud Drive'},
+    {'id': 'external-drive-ingest', 'title': 'Import from drives', 'agent': 'guardian',
+     'what': 'Plug in a drive or an SD card: your photos, videos and recordings are copied into your library.',
+     'needs': None},
+    {'id': 'people-digest', 'title': 'People digest', 'agent': 'operator',
+     'what': 'A private daily summary of who you talked with and what is pending, read only, for your brief.',
+     'needs': 'WhatsApp on this Mac'}]
+WORKFLOW_ID = re.compile(r'[a-z0-9][a-z0-9-]{0,40}')
+
+
+def installed_workflows():
+    """Workflow ids the owner's system lists (its MANIFEST.yaml modules, where alta-bootstrap records each one)."""
+    try:
+        cfg = (Path.home() / '.config' / 'alta' / 'system.toml').read_text()
+        m = re.search(r'(?m)^os_repo\s*=\s*"([^"\n]+)"', cfg)
+        man = Path(os.path.expanduser(m.group(1))) / 'MANIFEST.yaml' if m else None
+        text = man.read_text() if man else ''
+    except OSError:
+        text = ''
+    return set(re.findall(r'(?m)^  ([a-z0-9][a-z0-9-]*):[ \t]*(?:#.*)?$', text))
+
+
+def every_text(sch):
+    """An automation's schedule, said simply: every 5 min, every day at 07:00, at 2026-12-04 09:00."""
+    if not isinstance(sch, dict):
+        return ''
+    if sch.get('kind') == 'every' and isinstance(sch.get('everyMs'), (int, float)):
+        s = sch['everyMs'] / 1000
+        return ('every %d min' % round(s / 60)) if s < 5400 else ('every %d h' % round(s / 3600)) if s < 172800 else \
+            ('every %d days' % round(s / 86400))
+    if sch.get('kind') == 'cron' and isinstance(sch.get('expr'), str):
+        f = sch['expr'].split()
+        if len(f) == 5 and f[0].isdigit() and f[1].isdigit():
+            when = '%02d:%02d' % (int(f[1]), int(f[0]))
+            days = {'*': 'every day', '1-5': 'weekdays', '0,6': 'weekends', '6,0': 'weekends', '0': 'Sundays',
+                    '1': 'Mondays', '5': 'Fridays', '6': 'Saturdays'}.get(f[4], None)
+            if f[2] == '*' and f[3] == '*' and days:
+                return f'{days} at {when}'
+        return 'on a schedule (' + sch['expr'][:40] + ')'
+    if sch.get('kind') == 'at':
+        return 'once'
+    return ''
+
+
+class Automations:
+    """What runs by itself (the Gateway's automations: on, off) and what the owner can turn on (AUTOMATIONS). Turning
+    one on runs `alta-bootstrap apply --with <id> --workflows-only` in the background, the same as the installer."""
+
+    def __init__(self, demo=False):
+        self.demo, self.lock, self.jobs = demo, threading.Lock(), {}
+        self.cache, self.at = None, 0.0
+
+    def running(self):
+        if self.demo:
+            return [{'id': 'demo-1', 'name': 'Operator · morning brief', 'agent': 'operator', 'enabled': True,
+                     'when': 'every day at 07:00', 'what': 'The morning brief, sent to your tablet.'}]
+        oc = openclaw()
+        if not oc:
+            return None
+        if self.cache is not None and time.monotonic() - self.at < 20:
+            return self.cache
+        try:
+            r = subprocess.run([oc, 'cron', 'list', '--json', '--all'], capture_output=True, text=True, timeout=45,
+                               stdin=subprocess.DEVNULL)
+            if r.returncode:
+                r = subprocess.run([oc, 'cron', 'list', '--json'], capture_output=True, text=True, timeout=45,
+                                   stdin=subprocess.DEVNULL)
+            d = json.loads(r.stdout or '{}')
+            jobs = d.get('jobs') if isinstance(d, dict) else d
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return self.cache
+        out = []
+        for j in jobs if isinstance(jobs, list) else []:
+            if not isinstance(j, dict) or not isinstance(j.get('id'), str):
+                continue
+            desc = str(j.get('description') or '')
+            out.append({'id': j['id'][:80], 'name': str(j.get('displayName') or j.get('name') or 'Automation')[:80],
+                        'agent': next((a for a, o in OPENCLAW_ID.items() if o == j.get('agentId')), None),
+                        'enabled': j.get('enabled') is not False, 'when': every_text(j.get('schedule')),
+                        'what': re.split(r'(?<=[.:])\s', desc, 1)[0][:200]})
+        self.cache, self.at = out, time.monotonic()
+        return out
+
+    def toggle(self, jid, on):
+        if self.demo:
+            return 200, {'enabled': on}
+        oc = openclaw()
+        if not oc or not isinstance(jid, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,80}', jid) or not isinstance(on, bool):
+            return 400, {'error': 'Unknown automation.'}
+        try:
+            r = subprocess.run([oc, 'cron', 'enable' if on else 'disable', jid], capture_output=True, text=True, timeout=45,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return 500, {'error': 'OpenClaw did not answer. Try again.'}
+        self.cache = None
+        return (200, {'enabled': on}) if r.returncode == 0 else (409, {'error': 'OpenClaw refused it. Ask your Daemon.'})
+
+    def catalog(self):
+        have = set() if self.demo else installed_workflows()
+        out = []
+        for a in AUTOMATIONS:
+            j = self.jobs.get(a['id']) or {}
+            out.append({**a, 'on': a['id'] in have or j.get('state') == 'done', 'state': j.get('state'), 'error': j.get('error')})
+        return out
+
+    def turn_on(self, wid):
+        if not isinstance(wid, str) or not WORKFLOW_ID.fullmatch(wid) or wid not in {a['id'] for a in AUTOMATIONS}:
+            return 400, {'error': 'Unknown automation.'}
+        bs = Path(os.environ.get('ALTA_BIN') or Path.home() / '.local' / 'bin') / 'alta-bootstrap'
+        if self.demo or not bs.is_file():
+            return 409, {'error': 'Alta is not fully installed yet. Try again once the install has finished.'}
+        with self.lock:
+            if any(j.get('state') == 'running' for j in self.jobs.values()):
+                return 409, {'error': 'Another one is turning on. One at a time.'}
+            self.jobs[wid] = {'state': 'running'}
+        threading.Thread(target=self._apply, args=(wid, bs), daemon=True).start()
+        return 200, {'state': 'running'}
+
+    def _apply(self, wid, bs):
+        py = next((p for p in ('/opt/homebrew/bin/python3', '/usr/local/bin/python3') if os.access(p, os.X_OK)), 'python3')
+        try:
+            r = subprocess.run([py, str(bs), 'apply', '--with', wid, '--workflows-only', '--yes', '--non-interactive'],
+                               capture_output=True, text=True, timeout=1800, stdin=subprocess.DEVNULL, cwd=str(Path.home()))
+            fails = [ln.strip() for ln in (r.stdout or '').splitlines() if ln.startswith('FAIL')]
+            self.jobs[wid] = {'state': 'done'} if r.returncode == 0 else \
+                {'state': 'failed', 'error': (fails[-1] if fails else (r.stderr or '').strip()[-200:] or 'It did not finish.')[:300]}
+        except (OSError, subprocess.SubprocessError):
+            self.jobs[wid] = {'state': 'failed', 'error': 'It did not finish in time.'}
+        self.cache = None
+
+
 def probe_system(info, demo):
     """Read-only, in the background: which core agents exist, the Telegram bot's public username. Runs at start and
     again while something is missing (see Recheck): the window opens before the installer has set OpenClaw up."""
@@ -633,24 +976,19 @@ def probe_system(info, demo):
     info['probed'] = True
 
 
-def model_signed_in(demo):
-    """Read-only and cheap, for the onboarding's wait on the chosen mind: Claude Code signed in (its Keychain item exists;
-    the secret is never read), Codex signed in, and whether the claude command is on this Mac yet."""
+def model_signed_in(demo, link=None):
+    """Read-only, for the onboarding's wait on the chosen mind: Claude Code signed in (Claude Code's own status, see
+    claude_status), Codex signed in, whether the claude command is on this Mac yet, and the in-app sign-in under way."""
     if demo:
-        return {'claude': False, 'codex': False, 'cli': False}
-    home = Path.home()
-    try:
-        claude = subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', 'Claude Code-credentials'],
-                                capture_output=True, timeout=10).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        claude = False
-    return {'claude': claude or (home / '.claude' / '.credentials.json').is_file(),
-            'codex': (home / '.codex' / 'auth.json').is_file(), 'cli': bool(claude_cli())}
+        return {'claude': False, 'codex': False, 'cli': False, 'connecting': False, 'url': None, 'error': None, 'email': None}
+    c = link.status() if link else claude_status()
+    return {'claude': c['signed_in'], 'codex': (Path.home() / '.codex' / 'auth.json').is_file(), 'cli': c['cli'],
+            'connecting': c.get('connecting', False), 'url': c.get('url'), 'error': c.get('error'), 'email': c.get('email')}
 
 
 def probe_connected(info, demo):
     """Read-only: which next steps are already done on this Mac, so the dashboard checks them off by itself.
-    Claude signed in (its Keychain item exists; the secret is never read), Codex signed in, and Gmail / Google Calendar
+    Claude signed in (as Claude Code says), Codex signed in, the memory (gbrain), and Gmail / Google Calendar
     connected natively (alta-google status) or to Claude (claude.ai connectors, as `claude mcp list` reports them).
     Nothing printed, nothing kept."""
     if demo:
@@ -658,12 +996,8 @@ def probe_connected(info, demo):
         return
     home = Path.home()
     c = dict(info.get('connected') or {})
-    try:
-        c['claude'] = subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', 'Claude Code-credentials'],
-                                     capture_output=True, timeout=10).returncode == 0 \
-            or (home / '.claude' / '.credentials.json').is_file()
-    except (OSError, subprocess.SubprocessError):
-        c['claude'] = (home / '.claude' / '.credentials.json').is_file()
+    cs = claude_status(trusted=bool(info.get('claude_ok')))
+    c['claude'], c['claude_email'] = cs['signed_in'], cs['email']
     c['codex'] = (home / '.codex' / 'auth.json').is_file()
     claude = shutil.which('claude') or next((str(p) for p in (home / '.local/bin/claude', Path('/opt/homebrew/bin/claude'))
                                              if p.is_file()), None)
@@ -683,6 +1017,7 @@ def probe_connected(info, demo):
                    'calendar': bool(g.get('connected') and sv.get('calendar'))}
     c['gmail'] = bool(c.get('gmail')) or c['google']['gmail']
     c['calendar'] = bool(c.get('calendar')) or c['google']['calendar']
+    c['memory'] = memory_status()
     info['connected'] = c
 
 
@@ -705,8 +1040,13 @@ def mac_context(info, answers):
         lines.append(f"- {ROLES[x]} [{OPENCLAW_ID[x]}]: {'set up' if (info.get('agents') or {}).get(x) else 'not set up yet'}")
     model = a.get('model') or 'unknown'
     lines += ['', f"Model: {model}. Claude Code signed in: {yn(c.get('claude'))}. Codex signed in: {yn(c.get('codex'))}.",
-              f"Memory embeddings: {a.get('embeddings') or 'not chosen'}.",
-              f"Telegram: {'@' + info['telegram'] if info.get('telegram') else 'not connected yet (the owner said ' + (a.get('telegram') or 'nothing') + ')'}.",
+              "Memory (gbrain): " + (f"installed, on {(c.get('memory') or {}).get('engine') or 'its store'}; use it (gbrain recall,"
+                                     " remember) before saying you don't know something about the owner."
+                                     if (c.get('memory') or {}).get('installed') else 'not installed yet.')
+              + f" Embeddings: {a.get('embeddings') or 'not chosen'}.",
+              "Telegram: " + (f"connected, bot @{info['telegram']}. The owner talks to you there too."
+                              if info.get('telegram') else 'not connected yet; the owner can set it up from the Alta app '
+                              '(dashboard, Connect Telegram), or you walk them through @BotFather.'),
               '', 'Gmail and Google Calendar:',
               *(([f"- Connected natively for {(c.get('google') or {}).get('email') or 'the owner'}: "
                   f"Gmail {yn((c.get('google') or {}).get('gmail'))}, Calendar {yn((c.get('google') or {}).get('calendar'))}.",
@@ -802,9 +1142,15 @@ def serve(args):
         """The window opens early in the install, before OpenClaw and the agents exist: while chat is off or an agent
         is missing, look again (at most every 15 s, in the background) so the dashboard wakes up once they are there."""
         nonlocal chat_mode
-        if args.chat or (chat_mode == 'openclaw' and info['probed'] and all(info['agents'].values())):
+        if args.chat:
             return
-        if time.monotonic() - last_probe[0] < float(os.environ.get('ALTA_RECHECK_SECONDS', '15')) or not probing.acquire(blocking=False):
+        ready = chat_mode == 'openclaw' and info['probed'] and all(info['agents'].values())
+        if ready and info.get('telegram'):
+            return
+        # Telegram alone missing: its first look may have come before the Gateway was up (it then said "not
+        # connected" for good, cedric-mac-mini 2026-12-02); look again, less often
+        every = float(os.environ.get('ALTA_RECHECK_SECONDS', '15')) * (8 if ready else 1)
+        if time.monotonic() - last_probe[0] < every or not probing.acquire(blocking=False):
             return
         last_probe[0] = time.monotonic()
         if chat_mode == 'off' and openclaw():
@@ -817,8 +1163,12 @@ def serve(args):
                 probing.release()
         threading.Thread(target=run, daemon=True).start()
     # the handoff file sits next to the installer's status file (its private temp folder); none once the app runs alone
-    telegram = Telegram(args.telegram_handoff or (Path(args.status).with_name('telegram.json') if args.status else None))
+    installing = lambda: bool(args.status or args.telegram_handoff) and not (args.done and read_done(args.done))
+    telegram = Telegram(args.telegram_handoff or (Path(args.status).with_name('telegram.json') if args.status else None),
+                        on_done=lambda bot: info.update(telegram=bot), installing=installing)
     google = GoogleLink(chat_mode == 'demo')
+    claude = ClaudeLink(chat_mode == 'demo')
+    autos = Automations(chat_mode == 'demo')
     embkey = EmbeddingsKey(args.embeddings_handoff or (Path(args.status).with_name('embeddings.json') if args.status else None))
     info = {'agents': {}, 'telegram': None, 'probed': False, 'connected': {}}
     threading.Thread(target=probe_system, args=(info, chat_mode == 'demo'), daemon=True).start()
@@ -924,17 +1274,24 @@ def serve(args):
                 self.reply(200, json.dumps({'agents': info['agents'], 'probed': info['probed'], 'chat': chat_mode,
                                             'telegram': info.get('telegram'), 'installing': bool(args.status),
                                             'mac': mac_defaults(),
-                                            'telegram_setup': bool(telegram.path) and not (args.done and read_done(args.done)),
+                                            # during the install (handoff), or after it straight into OpenClaw
+                                            'telegram_setup': telegram.available() and not info.get('telegram'),
+                                            'telegram_handoff': bool(telegram.handoff()),
                                             'embeddings_setup': bool(embkey.path) and not (args.done and read_done(args.done)),
                                             'embeddings_key': embkey.given,
                                             'connected': info.get('connected') or {}}).encode())
             elif url.path == '/api/model':
-                m = model_signed_in(chat_mode == 'demo')
+                m = model_signed_in(chat_mode == 'demo', claude)
+                info['claude_ok'] = claude.ok
                 if m['claude'] or m['codex']:   # the dashboard's next steps catch up at once
                     info['connected'] = {**(info.get('connected') or {}), **{k: True for k in ('claude', 'codex') if m[k]}}
                 self.reply(200, json.dumps(m).encode())
             elif url.path == '/api/google':
                 self.reply(200, json.dumps(google.status(live=parse_qs(url.query).get('live') == ['1'])).encode())
+            elif url.path == '/api/automations':
+                run = autos.running()
+                self.reply(200, json.dumps({'running': run, 'gateway': run is not None, 'catalog': autos.catalog(),
+                                            'installing': installing()}).encode())
             elif url.path == '/api/chats':
                 self.reply(200, json.dumps(chats.snapshot()).encode())
             elif VOICE.fullmatch(url.path):
@@ -981,7 +1338,8 @@ def serve(args):
             if not self.authorized() or self.headers.get('Origin') != 'http://' + host:
                 self.reply(403)
                 return
-            if self.path not in ('/api/answers', '/api/open', '/api/state', '/api/chat', '/api/telegram', '/api/embeddings-key', '/api/google/connect'):
+            if self.path not in ('/api/answers', '/api/open', '/api/state', '/api/chat', '/api/telegram', '/api/embeddings-key',
+                                 '/api/google/connect', '/api/claude/connect', '/api/automations', '/api/automations/on'):
                 self.reply(404)
                 return
             try:
@@ -994,7 +1352,7 @@ def serve(args):
                 if self.path == '/api/open':
                     done = self.done() or {'telegram': info.get('telegram')}
                     target = body.get('to') if isinstance(body, dict) else None
-                    ok = open_for_user(target, done)
+                    ok = open_for_user(target, done, claude.url if claude.connecting() else None)
                     self.reply(200 if ok else 409, json.dumps({'opened': ok}).encode())
                     return
                 if self.path == '/api/telegram':
@@ -1006,6 +1364,26 @@ def serve(args):
                                                write=isinstance(body, dict) and body.get('write') is True)
                     if code == 200:
                         last_connected[0] = 0.0   # the next /api/system looks again
+                    self.reply(code, json.dumps(out).encode())
+                    return
+                if self.path == '/api/claude/connect':
+                    b = body if isinstance(body, dict) else {}
+                    if b.get('cancel') is True:
+                        claude.cancel()
+                        code, out = 200, {'cancelled': True}
+                    else:
+                        code, out = claude.connect(email=b.get('email'))
+                    if code == 200:
+                        last_connected[0] = 0.0
+                    self.reply(code, json.dumps(out).encode())
+                    return
+                if self.path == '/api/automations':
+                    b = body if isinstance(body, dict) else {}
+                    code, out = autos.toggle(b.get('id'), b.get('enabled'))
+                    self.reply(code, json.dumps(out).encode())
+                    return
+                if self.path == '/api/automations/on':
+                    code, out = autos.turn_on((body if isinstance(body, dict) else {}).get('id'))
                     self.reply(code, json.dumps(out).encode())
                     return
                 if self.path == '/api/embeddings-key':

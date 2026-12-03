@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as tmp:
  # The journey page plus a fixture voice directory (real narration is optional and may be absent).
  (t/'journey/voice').mkdir(parents=True); page_src=t/'journey/index.html'
  page_src.write_bytes((root/'install/onboarding/journey/index.html').read_bytes()); (t/'journey/voice/n01.mp3').write_bytes(b'ID3fixture')
- proc=subprocess.Popen(['python3',str(root/'install/onboarding/server.py'),'--page',str(page_src),'--ready',str(ready),'--answers',str(answers),'--idle-timeout','3'])
+ proc=subprocess.Popen(['python3',str(root/'install/onboarding/server.py'),'--page',str(page_src),'--ready',str(ready),'--answers',str(answers),'--idle-timeout','3'],env={**os.environ,'HOME':str(t/'home')})
  try:
   for _ in range(100):
    if ready.exists():break

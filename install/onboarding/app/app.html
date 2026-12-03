@@ -155,9 +155,20 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
 .composer textarea{resize:none;max-height:140px;line-height:1.4}
 .hello{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);text-align:center;color:var(--dim);font-size:13px;pointer-events:none;width:min(420px,30vw)}
 /* settings */
-#sheet{position:fixed;inset:0;z-index:8;background:#000000a8;display:flex;align-items:center;justify-content:center}
-#sheet .card{width:min(560px,92vw);max-height:84vh;overflow-y:auto;padding:22px 24px}
-#sheet h3{font-weight:400;font-size:22px;margin-bottom:4px}#sheet p.lead{color:var(--dim);font-size:13.5px;margin-bottom:14px}
+#sheet,#autos{position:fixed;inset:0;z-index:8;background:#000000a8;display:flex;align-items:center;justify-content:center}
+#sheet[hidden],#autos[hidden]{display:none}
+#sheet .card,#autos .card{width:min(560px,92vw);max-height:84vh;overflow-y:auto;padding:22px 24px}
+#autos .card{width:min(680px,94vw)}
+#sheet h3,#autos h3{font-weight:400;font-size:22px;margin-bottom:4px}#sheet p.lead,#autos p.lead{color:var(--dim);font-size:13.5px;margin-bottom:14px}
+#autos h5{font-weight:500;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:18px 0 6px}
+.auto{display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line)}
+.auto .orb{width:16px;height:16px;margin-top:3px;flex:none}.auto > div:not(.orb){flex:1;min-width:0}
+.auto b{font-weight:500;font-size:14px;display:block}.auto small{display:block;color:var(--soft);font-size:12.5px;margin-top:2px}
+.auto small.need{color:var(--dim)}.auto small.err{color:#ffc9b3}.auto .field{margin-top:8px}
+.auto .act{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.auto .ghost[aria-pressed=true]{color:#8fd69a;border-color:#8fd69a66}.auto .on{font-size:12.5px;color:#8fd69a;padding:8px 4px}
+#autos .sheet-foot{position:sticky;bottom:-22px;margin:16px -24px -22px;padding:12px 24px 18px;background:#0b0c10;border-top:1px solid var(--line)}
+.auto.off b{color:var(--dim)}.autos-empty{color:var(--dim);font-size:13px;padding:8px 0}
 .set{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
 .set .orb{width:22px;height:22px;margin-top:2px}.set > div:not(.orb){flex:1}.set b{font-weight:500;font-size:14px}
 .set dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin-top:4px;font-size:13px}.set dt{color:var(--dim)}.set dd{color:var(--soft);margin:0}
@@ -169,7 +180,7 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
   background:rgba(14,14,18,.94);border:1px solid rgba(232,194,122,.35);box-shadow:0 20px 60px rgba(0,0,0,.6);color:#fff;font-size:13.5px;line-height:1.45;-webkit-app-region:no-drag}
 #claudeGuide h3{margin:0 0 4px;font-size:15px;font-weight:600}#claudeGuide p{margin:0 0 10px;color:rgba(255,255,255,.62)}
 #claudeGuide ol{margin:0 0 12px;padding-left:20px}#claudeGuide li{margin:0 0 6px}#claudeGuide li::marker{color:#e8c27a}
-#claudeGuide .done{color:#e8c27a;margin:0 0 12px}#claudeGuide button{background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer}
+#claudeGuide .done{color:#e8c27a;margin:0 0 12px}#claudeGuide button.cgo{background:#e8c27a;color:#141414;border-color:#e8c27a;margin-right:6px}#claudeGuide button{background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer}
 </style>
 </head>
 <body>
@@ -177,7 +188,7 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
 <div id="drag" aria-hidden="true"></div>
 <div class="brand"><i></i>Alta <span id="brandName"></span></div>
 <div id="inst" hidden title=""><div class="row1"><b id="instStep">Installing on your Mac</b><span id="instN"></span></div><div class="bar"><i id="instBar"></i></div></div>
-<div class="top-r"><button class="ghost" id="voiceBtn" aria-pressed="true">Voice on</button><button class="ghost" id="film">Replay the film</button><button class="ghost" id="gear" hidden>Settings</button></div>
+<div class="top-r"><button class="ghost" id="voiceBtn" aria-pressed="true">Voice on</button><button class="ghost" id="film">Replay the film</button><button class="ghost" id="autosBtn" hidden>Automations</button><button class="ghost" id="gear" hidden>Settings</button></div>
 
 <section id="meet" hidden aria-live="polite">
   <div class="steps" id="steps"></div>
@@ -206,6 +217,7 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
       <button class="ghost" id="goRhythms" data-page="cycles" data-to="/cycles.html">Rhythms<small>every automation at its hour</small></button>
       <button class="ghost" id="goBody" data-page="body" data-to="/body.html">Body<small>who does what, the five phases</small></button>
       <button class="ghost" id="goUniverse" data-page="universe" data-to="/universe.html">How it works<small>the rhythms, explained</small></button>
+      <button class="ghost" id="goAutos" data-page="automations">Automations<small>what runs, what you can turn on</small></button>
     </div>
   </div>
   <p class="hello" id="hello"></p>
@@ -218,14 +230,21 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
   <div class="sheet-foot"><button class="ghost" id="again">Meet the team again</button><button class="primary" id="close">Done</button></div>
 </div></div>
 
+<div id="autos" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="autosTitle">
+  <h3 id="autosTitle">Automations</h3><p class="lead">What your team does by itself, on a schedule or when something happens. Turn one on, or pause it; your agents always ask before anything leaves this Mac.</p>
+  <h5>Running on this Mac</h5><div id="autoRun"><p class="autos-empty">Looking…</p></div>
+  <h5>You can turn on</h5><div id="autoCat"></div>
+  <div class="sheet-foot"><button class="ghost" id="autosAsk">Ask for a new one</button><button class="primary" id="autosClose">Done</button></div>
+</div></div>
+
 <div id="conn" hidden role="dialog" aria-labelledby="connTitle"><div class="cbox"><div class="corb"><b>✓</b></div>
   <h2 id="connTitle"></h2><p class="csub" id="connSub"></p>
   <div class="cchat"><div class="cbar"><i></i><i></i><i></i><span id="connWho"></span></div><div class="clog" id="connLog"></div></div>
   <div class="ctry"><b>Try it now</b><div id="connTry"></div></div>
   <div class="cfoot"><button class="later" id="connClose">Closing in 15 seconds</button></div></div></div>
-<div id="claudeGuide" hidden role="dialog" aria-labelledby="cgTitle"><h3 id="cgTitle">Connect Claude in the Terminal window</h3>
-  <p id="cgSub">A Terminal window just opened with Claude Code. About two minutes:</p><ol><li>Pick a look for Claude Code (any theme) and press Enter.</li><li>Choose "Claude account with subscription" (Pro or Max).</li><li>Your browser opens: sign in to Claude, then click Authorize.</li><li>In the Terminal window: press Enter through the notes, and answer Yes to trust the folder.</li><li>When the &gt; prompt appears, you're signed in: type /exit, then close that window.</li></ol>
-  <p class="done" id="cgDone">You'll know it worked: the install moves on by itself and this card goes away.</p><button id="cgClose" type="button">Got it</button></div>
+<div id="claudeGuide" hidden role="dialog" aria-labelledby="cgTitle"><h3 id="cgTitle">Connect Claude</h3>
+  <p id="cgSub">The install waits for Claude. About a minute:</p><ol><li>Click Sign in to Claude, below.</li><li>Your browser opens claude.ai: sign in with your Claude account (Pro or Max).</li><li>Click Authorize, then come back here.</li></ol>
+  <p class="done" id="cgDone">You'll know it worked: the install moves on by itself and this card goes away.</p><button id="cgGo" type="button" class="cgo">Sign in to Claude</button> <button id="cgClose" type="button">Later</button></div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -383,8 +402,7 @@ const SCRIPTS = {
       {v: "tee", t: "Private cloud", d: "Encrypted end to end, so nobody can read it, not even us.", tag: "Soon", off: true}],
      after: v => v === "local" ? [["Then I'll think right here. Your memory and your questions never leave.", "t06"]] :
        [[`Then I'll think with ${v === "claude" ? "Claude" : "Codex"}. Your memory files stay here; only what you ask me goes out to be answered. You can switch to another LLM provider at any time.`, v === "claude" ? "t07" : "t08"],
-        ...(SYS.installing ? [v === "claude" ? ["When the install gets there, a Terminal window opens with Claude. Sign in there, once.", "t09"] :
-          ["When the install gets there, your browser opens to sign in to ChatGPT, once. I'll show you the steps here.", "t10"]] : [])]},
+        ...(SYS.installing && v === "codex" ? [["When the install gets there, your browser opens to sign in to ChatGPT, once. I'll show you the steps here.", "t10"]] : [])]},
     // the chosen mind connected before going on (Claude signs in, in a Terminal window): the Daemon waits, then helps
     {when: () => APP && A.model === "claude", run: () => modelWait()},
     {say: "Now my memory. Everything you tell me is kept in plain files, here on this Mac. To find things again by what they mean, not just by their words, I turn each note into a map of meaning.", sv: "t38"},
@@ -573,7 +591,9 @@ async function telegramSetup(){ connWant.add("telegram");
       {v: "yes", t: "Yes, that's me", d: "Only you can talk to your agents in this group."}, {v: "no", t: "No", d: "Send a message there yourself, then check again."}]});
     bubble(yes === "yes" ? "Yes, that's me" : "No", "you");
     const o = await tgPost({step: "owner", yes: yes === "yes"});
-    if (o.done){ await say("That's it. Once the install has set me up there, scan the code at the end and I'm on your phone.", "t51"); return; }
+    if (o.done){ if (SYS.telegram_handoff) await say("That's it. Once the install has set me up there, scan the code at the end and I'm on your phone.", "t51");
+      else { SYS.telegram = o.bot; await say(`That's it: I'm @${o.bot} on Telegram now. Write to me in the group, or scan the code on your dashboard.`); }
+      return; }
     if (o.error){ note(o.error); return tgLater(); } } }
 
 // A fixed public page opened on this Mac by the local server (Claude's connectors, an API key page).
@@ -632,23 +652,33 @@ async function googleSetup(){
     if (r.connected) return say("Perfect. I can read your mail and meetings now, here on this Mac.", "t59");
     note(r.error); if (/not installed/i.test(r.error || "")) return; } }
 
-// Claude chosen: it must be connected before memory. It signs in, in the Terminal window the install opens (or one opened
-// from here). The Daemon waits, speaks up after a minute, then offers another mind; the installer follows that choice.
+// Claude chosen: it must be connected before memory. It signs in right here: the button starts Claude Code's own sign-in
+// (claude auth login), which opens claude.ai in the browser; no Terminal. The Daemon waits, speaks up after a minute,
+// then offers another mind; the installer follows that choice. Terminal stays as a fallback.
 let modelWaiting = false;
-const CLAUDE_STEPS = ["Pick a look for Claude Code (any theme) and press Enter.", "Choose \"Claude account with subscription\" (Pro or Max).",
-  "Your browser opens: sign in to Claude, then click Authorize.", "In the Terminal window: press Enter through the notes, and answer Yes to trust the folder.",
-  "When the > prompt appears, you're signed in: type /exit, then come back here."];
+const CLAUDE_STEPS = ["Click Sign in to Claude, below.", "Your browser opens claude.ai: sign in with your Claude account (Pro or Max).",
+  "Click Authorize.", "Come back here: I notice it by myself, and we go on."];
 async function modelState(){ try { return await get("/api/model"); } catch { return null; } }
+async function claudeSignIn(b){ connWant.add("claude"); b.disabled = true; b.textContent = "Opening claude.ai…";
+  let r; try { r = await post("/api/claude/connect", {}); } catch (e){ r = {error: e.message}; }
+  b.disabled = false; b.textContent = r.started ? "Waiting for you in the browser" : "Try again";
+  return r; }
 async function modelWait(){
   let m = await modelState(); if (!m) return;
   if (m.claude){ connMark("claude"); return say("Claude is connected. I'll think with it from now on.", "t77"); }
   modelWaiting = true; claudeGuide(false); connWant.add("claude");
-  let hint, open;
-  const extra = () => { const d = el("div", "tgopen fade"), t = el("div"); open = openButton("Open Claude in Terminal", "claude", "Opened in Terminal");
-    hint = el("small"); t.append(open, hint); d.append(t); show(); return d; };
-  const show = () => { if (!hint) return; open.disabled = !m.cli;
-    hint.textContent = m.cli ? "Look for the Terminal window with Claude in it. Not there? This button opens one." :
-      "Claude Code is still installing on this Mac. Its Terminal window opens by itself in a moment."; };
+  let hint, go, again, term;
+  const extra = () => { const d = el("div", "tgopen fade"), t = el("div"), row = el("div", "nrow");
+    go = el("button", "go", "Sign in to Claude"); go.onclick = async () => { const r = await claudeSignIn(go); if (r.error) hint.textContent = r.error; else show(); };
+    again = el("button", "ghost", "Open the page again"); again.hidden = true; again.onclick = async () => { try { await post("/api/open", {to: "claude-signin"}); } catch {} };
+    term = el("button", "ndone", "Use Terminal instead"); term.onclick = async () => { try { await post("/api/open", {to: "claude"}); term.textContent = "Opened in Terminal"; guideFor("terminal"); claudeGuide(true, true); } catch {} };
+    hint = el("small"); row.append(go, again, term); t.append(row, hint); d.append(t); show(); return d; };
+  const show = () => { if (!hint) return; go.disabled = !m.cli || m.connecting; again.hidden = !m.connecting || !m.url; term.hidden = !m.cli;
+    if (m.connecting) go.textContent = "Waiting for you in the browser";
+    hint.textContent = !m.cli ? "Claude Code is still installing on this Mac. The button wakes up by itself in a moment." :
+      m.connecting ? "claude.ai is open in your browser. Sign in, click Authorize, then come back here." :
+      m.error ? "That sign-in didn't finish (" + m.error + "). Click Sign in to Claude to try again." :
+      "Your Claude subscription (Pro or Max) does the thinking. The key stays in this Mac's Keychain."; };
   let picked;
   const answer = ask({q: "Let's connect Claude now. I'll wait here until it's done:", qv: "t78", list: CLAUDE_STEPS, extra, later: "Choose another mind"})
     .then(v => { picked = true; return v; });
@@ -658,15 +688,16 @@ async function modelWait(){
     m = await modelState() || m; show();
     if (m.claude) break;
     const waited = (Date.now() - t0)/1000;
-    if (m.cli && nudged === 0 && waited > 60){ nudged = 1;
-      say("I'm still waiting for Claude. Look for the Terminal window with Claude in it, and follow the steps. Can't find it? Click Open Claude in Terminal.", "t75"); }
-    else if (nudged === 1 && waited > 180){ nudged = 2;
+    if (m.cli && nudged === 0 && waited > 90 && !m.connecting){ nudged = 1;
+      say("I'm still waiting for Claude. Click Sign in to Claude: your browser opens, you sign in and click Authorize. That's all."); }
+    else if (nudged < 2 && waited > 240){ nudged = 2;
       say("Still not connected? It happens. You can keep trying, or choose another mind for now, below. You can switch back to Claude any time.", "t76"); } }
-  modelWaiting = false;
+  modelWaiting = false; claudeGuide(false);
   if (!picked){ stopVoice(); $("ask").replaceChildren();
     if (connSeen.includes("claude")) return say("Claude is connected. I'll think with it from now on.", "t77");
     return celebrate("claude"); }
   await answer; bubble("Choose another mind", "you"); connWant.delete("claude");
+  try { await post("/api/claude/connect", {cancel: true}); } catch {}
   const step = SCRIPTS.daemon.find(s => s.ask === "model");
   const v = await ask({type: "options", noLater: true, q: "Which mind instead? You can come back to Claude any time.", qv: "t79", opts: step.opts.filter(o => o.v !== "claude")});
   bubble(display(step, v), "you"); await saveAnswer({model: v});
@@ -680,7 +711,7 @@ async function importGuide(){
   bubble(v === null ? "Later" : "Got it", "you");
   if (v !== null) await say("The file stays on this Mac. I keep what matters, and you can see everything I kept.", "t62"); }
 
-async function meet(only){ $("home").hidden = true; $("gear").hidden = true; $("meet").hidden = false; tween({cxf: innerWidth < 860 ? .5 : .3, dist: 1500, show: innerWidth < 860 ? .35 : 1, beam: innerWidth < 860 ? 0 : 1, flow: 0}, 1400);
+async function meet(only){ $("home").hidden = true; $("gear").hidden = true; $("autosBtn").hidden = true; $("meet").hidden = false; tween({cxf: innerWidth < 860 ? .5 : .3, dist: 1500, show: innerWidth < 860 ? .35 : 1, beam: innerWidth < 860 ? 0 : 1, flow: 0}, 1400);
   $("steps").replaceChildren(...ORDER.map(() => el("b")));
   for (const id of only || ORDER){
     if (!only && S.met.includes(id)) continue;
@@ -689,6 +720,11 @@ async function meet(only){ $("home").hidden = true; $("gear").hidden = true; $("
   if (only){ view.focus = -1; return home(); }
   await finale(); }
 
+// One guided step from the dashboard (Telegram after the install): the Daemon walks through it, then back home.
+async function guided(fn){ $("home").hidden = true; $("gear").hidden = true; $("autosBtn").hidden = true; $("meet").hidden = false; $("steps").replaceChildren();
+  tween({cxf: innerWidth < 860 ? .5 : .3, dist: 1500, show: innerWidth < 860 ? .35 : 1, beam: innerWidth < 860 ? 0 : 1, flow: 0}, 1400);
+  showWho(byId("daemon")); $("stream").replaceChildren(); $("ask").replaceChildren(); focusOn("daemon");
+  await fn(); await sleep(1600); view.focus = -1; await probe(); home(); }
 async function finale(){ view.focus = -1; tween({flow: 1, beam: 0}, 1600); const box = $("ask"); $("stream").replaceChildren(); box.replaceChildren(); tint(document.documentElement, TEAM[0]);
   $("whoName").textContent = "Your team is ready"; $("whoEl").textContent = "Earth · Wood · Fire · Metal · Water";
   $("steps").querySelectorAll("b").forEach(b => b.className = "done");
@@ -789,7 +825,7 @@ function recapLines(){ const out = [], M = {local: "a local model, nothing leave
 
 /* ---------- home: the owner's universe ---------- */
 let current = "daemon", chats = {}, sending = false, pollT = 0;
-function home(){ $("meet").hidden = true; $("home").hidden = false; $("gear").hidden = false;
+function home(){ $("meet").hidden = true; $("home").hidden = false; $("gear").hidden = false; $("autosBtn").hidden = !APP;
   tween({cxf: homeX(), dist: 2150, show: 1, flow: .55, beam: 0}, 1400); view.focus = -1;
   $("brandName").textContent = A.daemon_name ? "· " + A.daemon_name + "'s universe" : "";
   $("hello").style.left = homeX()*100 + "%"; $("hello").textContent = `Click a light to talk to it. ${dname()} is at the centre.`;
@@ -811,9 +847,8 @@ function renderNext(){ const n = dname(), items = [], C = SYS.connected || {}, D
   if (A.first_priority) items.push(["first", "First build", A.first_priority, `Let's plan my first build with the Architect: ${A.first_priority}.`]);
   if (A.briefing === "yes") items.push(["briefing", "Morning briefing", `Every morning at ${A.briefing_time || "07:00"}${A.briefing_topics ? ": " + A.briefing_topics.toLowerCase() : ""}.`,
     `Set up my morning briefing at ${A.briefing_time || "07:00"}${A.briefing_topics ? ", covering " + A.briefing_topics.toLowerCase() : ""}.`]);
-  if (A.model === "claude") items.push(["claude", "Connect Claude", "Sign in once, in Terminal. Claude Code keeps its key in the Keychain.", null, "Open Claude in Terminal",
-    async b => { connWant.add("claude"); try { const r = await fetch("/api/open", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to: "claude"})});
-      b.textContent = r.ok ? "Opened in Terminal" : "Run 'claude' in Terminal"; if (r.ok){ guideFor("claude"); claudeGuide(true, true); } } catch { b.textContent = "Run 'claude' in Terminal"; } }, C.claude]);
+  if (A.model === "claude") items.push(["claude", "Connect Claude", C.claude ? "Signed in." : "Your Claude subscription (Pro or Max) is my mind. Sign in once in your browser: claude.ai opens, you click Authorize.",
+    null, "Sign in to Claude", async b => { const r = await claudeSignIn(b); if (r.error) b.textContent = r.error.length < 60 ? r.error : "Try again"; }, C.claude]);
   else if (A.model === "codex") items.push(["codex", "Connect Codex", "Sign in once; the key stays in the Keychain.", "Help me connect Codex.", null, null, C.codex]);
   const G = C.google || {};
   items.push(["google", "Mail and calendar", G.connected ? `Connected as ${G.email || "you"}.` : !G.installed ? "Available once the install has set up my mail and calendar tools."
@@ -824,6 +859,10 @@ function renderNext(){ const n = dname(), items = [], C = SYS.connected || {}, D
       if (i){ email = i.value.trim(); if (!EMAIL_RE.test(email)){ i.value = ""; i.placeholder = "A Google address, like you@gmail.com"; return; } }
       const r = await googleConnect(b, email); if (!r.connected){ b.textContent = r.error && r.error.length < 60 ? r.error : "Try again"; } else renderNext(); },
     C.gmail && C.calendar]);
+  if (!SYS.telegram && SYS.telegram_setup) items.push(["telegram", "Talk from your phone", "Create your own Telegram bot (two minutes, I guide you), and I'm in your pocket too.",
+    null, "Set up Telegram", () => guided(telegramSetup)]);
+  items.push(["automations", "Choose your automations", "See what already runs by itself, and what you can turn on: briefs, rhythms, your tablet, your drives.",
+    null, "See automations", () => openAutos()]);
   if (A.embeddings === "cloud") items.push(["memory_key", "Memory key", "Add your OpenAI or Voyage key, so I can map your notes.", "Help me add my key for memory embeddings.", null, null, !!SYS.embeddings_key]);
   if (A.onepassword === "yes") items.push(["onepassword", "1Password", "Sign in, then turn on its CLI integration (Settings, Developer).", "Help me connect 1Password."]);
   if (A.import_ai === "yes") items.push(["import", "Bring your history", "Export from ChatGPT or Claude (Settings, then Export data), then tell me it's in Downloads.", "Help me import my past ChatGPT and Claude conversations."]);
@@ -839,7 +878,7 @@ function renderNext(){ const n = dname(), items = [], C = SYS.connected || {}, D
       x.onclick = async () => { await saveState({done: [...new Set([...(S.done || []), id])]}); renderNext(); }; row.appendChild(x); }
     li.append(el("b", "", t), el("small", "", d), row); ul.appendChild(li); }
   if (done.length){ const li = el("li", "next ok"); li.append(el("small", "", "✓ Done: " + done.map(it => it[1]).join(", "))); ul.appendChild(li); } }
-function renderTelegram(){ const on = A.telegram === "yes" && SYS.telegram; $("tgCard").hidden = !on; if (!on) return;
+function renderTelegram(){ const on = !!SYS.telegram; $("tgCard").hidden = !on; if (!on) return;
   if (!$("tgQr").src) $("tgQr").src = "/api/telegram-qr.svg"; $("tgText").textContent = `Scan to talk to ${dname()} from your phone, as @${SYS.telegram}.`; }
 function openChat(id){ current = id; const t = byId(id); tint($("chat"), t); focusOn(id);
   $("chatName").textContent = label(t); $("chatRole").textContent = t.id === "daemon" ? "Daemon · Earth" : t.role + " · " + t.el;
@@ -929,7 +968,7 @@ function layoutChat(){ $("chat").classList.toggle("away", chatHidden); $("chat")
   if (chatHidden){ renderSys(); if (!PULSE) pulseNow(); } }
 $("chatHide").onclick = () => chatShown(false);
 $("chatTab").onclick = $("sysChat").onclick = () => chatShown(true);
-for (const b of document.querySelectorAll(".sbtns button")){ b.dataset.sub = b.querySelector("small").textContent; b.onclick = () => { location.href = b.dataset.to; }; }
+for (const b of document.querySelectorAll(".sbtns button")){ b.dataset.sub = b.querySelector("small").textContent; b.onclick = () => b.dataset.to ? location.href = b.dataset.to : openAutos(); }
 async function pulseNow(){ clearTimeout(pulseT);
   if (APP && !$("sys").hidden && !document.hidden){ try { PULSE = await get("/api/pulse"); } catch {} renderSys(); }
   pulseT = setTimeout(pulseNow, 60000); }
@@ -965,10 +1004,56 @@ function renderSys(){ const P = PULSE || {}, box = $("srows"), rows = [];
   if (!m && !r.next) row("Rhythm", "Not set up yet", "Rituals and modes arrive with the engine.");
   const ag = SYS.agents || {}, ids = TEAM.filter(t => t.id !== "daemon"), up = TEAM.filter(t => ag[t.id]);
   row("Agents", !SYS.probed ? "Looking…" : `${up.length} of ${TEAM.length} awake`, SYS.probed && up.length < TEAM.length ? "Not set up yet: " + TEAM.filter(t => !ag[t.id]).map(label).join(", ") : ids.map(t => t.name).join(", ") + " around " + dname() + ".");
+  if (SYS.probed){ const C = SYS.connected || {}, G = C.google || {}, M = C.memory || {};
+    const links = [C.claude ? "Claude" + (C.claude_email ? " (" + C.claude_email + ")" : "") : null, G.connected ? "Google" : null, SYS.telegram ? "Telegram @" + SYS.telegram : null].filter(Boolean);
+    const miss = [!C.claude && "Claude", G.installed && !G.connected && "Google", !SYS.telegram && SYS.telegram_setup && "Telegram"].filter(Boolean);
+    row("Connected", links.length ? links.join(" · ") : "Nothing yet", miss.length ? "Not yet: " + miss.join(", ") + ". See the list on the home screen." : "", "", !C.claude);
+    row("Memory", M.installed ? "gbrain, on " + (M.engine || "this Mac") : "Not set up yet", M.installed ? dname() + " remembers what you say and sorts it at night." : "It arrives with the install."); }
   box.replaceChildren(...rows);
   $("sysWhen").textContent = PULSE ? "Updated " + new Date().toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"}) : "Looking…";
-  for (const b of document.querySelectorAll(".sbtns button")){ const ok = !!(P.pages && P.pages[b.dataset.page]); b.disabled = !ok;
+  for (const b of document.querySelectorAll(".sbtns button")){ if (!b.dataset.to) continue; const ok = !!(P.pages && P.pages[b.dataset.page]); b.disabled = !ok;
     b.title = ok ? "" : "Ready after the install"; b.querySelector("small").textContent = ok ? b.dataset.sub : "ready after the install"; } }
+
+/* ---------- automations: what runs by itself, and what the owner can turn on ---------- */
+let AUTOS = null, autosT = 0;
+async function openAutos(){ $("autos").hidden = false; $("autosClose").focus(); await loadAutos(); }
+async function loadAutos(){ clearTimeout(autosT); if (!APP){ AUTOS = {running: [], catalog: [], gateway: false}; return renderAutos(); }
+  try { AUTOS = await get("/api/automations"); } catch { AUTOS = AUTOS || {running: null, catalog: [], gateway: false}; }
+  renderAutos();
+  if (!$("autos").hidden && (AUTOS.catalog || []).some(a => a.state === "running")) autosT = setTimeout(loadAutos, 4000); }
+function renderAutos(){ const D = AUTOS || {}, C = SYS.connected || {}, G = C.google || {};
+  const cat = $("autoCat"); cat.replaceChildren();
+  for (const a of D.catalog || []){ const r = el("div", "auto"), d = el("div"), act = el("div", "act"), t = byId(a.agent) || TEAM[0]; tint(r, t);
+    d.append(el("b", "", a.title), el("small", "", a.what));
+    if (a.needs) d.append(el("small", "need", "Needs: " + a.needs));
+    if (a.state === "failed" && a.error) d.append(el("small", "err", "It didn't turn on: " + a.error));
+    const google = a.connect === "google" && G.installed, on = google ? !!G.connected : a.on;
+    if (on) act.append(el("span", "on", "✓ On" + (google && G.email ? " · " + G.email : "")));
+    else if (a.state === "running") act.append(el("span", "on", "Turning on… a few minutes"));
+    else { const b = el("button", "ghost", google ? "Connect Google" : a.state === "failed" ? "Try again" : "Turn on");
+      b.onclick = google ? async () => { let i = d.querySelector("input.gmail");
+          if (!i){ i = el("input", "field gmail"); i.type = "email"; i.placeholder = "you@gmail.com"; i.value = G.email || ""; d.append(i); i.focus(); return; }
+          const email = i.value.trim(); if (!EMAIL_RE.test(email)){ i.value = ""; i.placeholder = "A Google address, like you@gmail.com"; return; }
+          const res = await googleConnect(b, email); if (res.connected){ renderAutos(); renderNext(); } else b.textContent = res.error && res.error.length < 60 ? res.error : "Try again"; }
+        : async () => { b.disabled = true; b.textContent = "Starting…"; let res; try { res = await post("/api/automations/on", {id: a.id}); } catch (e){ res = {error: e.message}; }
+          if (res.error){ b.disabled = false; b.textContent = "Turn on"; d.append(el("small", "err", res.error)); return; } loadAutos(); };
+      act.append(b); }
+    r.append(el("div", "orb"), d, act); cat.appendChild(r); }
+  if (!(D.catalog || []).length) cat.append(el("p", "autos-empty", "Available once the install has finished."));
+  const run = $("autoRun"); run.replaceChildren();
+  if (!D.gateway || D.running === null) run.append(el("p", "autos-empty", "Your automations appear here once OpenClaw is running."));
+  else if (!D.running.length) run.append(el("p", "autos-empty", "Nothing runs on its own yet. Turn one on above, or ask " + dname() + " for one."));
+  for (const j of D.running || []){ const r = el("div", "auto" + (j.enabled ? "" : " off")), d = el("div"), act = el("div", "act"), t = byId(j.agent) || TEAM[0]; tint(r, t);
+    d.append(el("b", "", j.name), el("small", "", [j.when, j.what].filter(Boolean).join(" · ")));
+    const b = el("button", "ghost", j.enabled ? "On" : "Paused"); b.setAttribute("aria-pressed", String(j.enabled)); b.title = j.enabled ? "Pause it" : "Turn it back on";
+    b.onclick = async () => { b.disabled = true; let res; try { res = await post("/api/automations", {id: j.id, enabled: !j.enabled}); } catch (e){ res = {error: e.message}; }
+      b.disabled = false; if (res.error){ b.textContent = res.error.length < 40 ? res.error : "Try again"; return; } j.enabled = res.enabled; renderAutos(); };
+    act.append(b); r.append(el("div", "orb"), d, act); run.appendChild(r); } }
+$("autosBtn").onclick = () => openAutos();
+$("autosClose").onclick = () => { $("autos").hidden = true; clearTimeout(autosT); };
+$("autos").addEventListener("click", e => { if (e.target === $("autos")) $("autosClose").onclick(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("autos").hidden) $("autosClose").onclick(); });
+$("autosAsk").onclick = () => { $("autosClose").onclick(); if (chatHidden) chatShown(true); openChat("architect"); $("text").value = "I'd like a new automation: "; $("text").focus(); grow(); };
 
 /* ---------- start ---------- */
 async function probe(){ const before = JSON.stringify([SYS.agents, SYS.chat, SYS.telegram, SYS.probed]);
@@ -1033,19 +1118,24 @@ voiceLabel();
 // Claude's sign-in, step by step, while the Terminal window it opened is waiting (install) or after "Open Claude in Terminal"
 let guideShut = false;
 function claudeGuide(on, fromButton){ const g = document.getElementById("claudeGuide"); if (!g) return;
-  if (fromButton){ guideShut = false; document.getElementById("cgDone").textContent = "You'll know it worked: Claude shows its > prompt. Type /exit there, then come back here."; }
+  if (fromButton) guideShut = false;
   g.hidden = !on || guideShut; }
 document.getElementById("cgClose").onclick = () => { guideShut = true; claudeGuide(false); };
 const claudeSigningIn = d => !!(d && d.installing && !d.done && /^Claude Code sign-in/.test((d.status || "").trim()));
 const codexSigningIn = d => !!(d && d.installing && !d.done && A.model === "codex" && /^OpenClaw model provider/.test((d.status || "").trim()));
 // one card, two sign-ins: Claude in a Terminal window, ChatGPT (Codex) in the browser
-const GUIDE = {claude: null, codex: ["Connect ChatGPT in your browser", "OpenAI's sign-in page opens in your browser. About a minute:",
+const GUIDE = {claude: null, terminal: ["Connect Claude in the Terminal window", "A Terminal window just opened with Claude Code. About two minutes:",
+  ["Pick a look for Claude Code (any theme) and press Enter.", "Choose \"Claude account with subscription\" (Pro or Max).", "Your browser opens: sign in to Claude, then click Authorize.",
+   "In the Terminal window: press Enter through the notes, and answer Yes to trust the folder.", "When the > prompt appears, you're signed in: type /exit, then close that window."],
+  "You'll know it worked: Claude shows its > prompt. Type /exit there, then come back here."], codex: ["Connect ChatGPT in your browser", "OpenAI's sign-in page opens in your browser. About a minute:",
   ["Sign in with your ChatGPT account (Plus or Pro).", "Click Continue to let OpenClaw use it.", "When the page says you're signed in, close the tab and come back here."],
   "No page opened? The Terminal window shows the link: open it. If it asks anything, answer there. The install moves on by itself."]};
 function guideFor(kind){ const g = $("claudeGuide"); if (!GUIDE.claude) GUIDE.claude = [$("cgTitle").textContent, $("cgSub").textContent,
     [...g.querySelectorAll("ol li")].map(li => li.textContent), $("cgDone").textContent];
   if (g.dataset.kind === kind) return; g.dataset.kind = kind; guideShut = false; const [h, sub, steps, done] = GUIDE[kind];
-  $("cgTitle").textContent = h; $("cgSub").textContent = sub; g.querySelector("ol").replaceChildren(...steps.map(t => el("li", "", t))); $("cgDone").textContent = done; }
+  $("cgTitle").textContent = h; $("cgSub").textContent = sub; g.querySelector("ol").replaceChildren(...steps.map(t => el("li", "", t))); $("cgDone").textContent = done;
+  $("cgGo").hidden = kind !== "claude"; }
+$("cgGo").onclick = async () => { const b = $("cgGo"), r = await claudeSignIn(b); if (r.error) $("cgDone").textContent = r.error; };
 async function installBar(){
   let d; try { d = await get("/api/status"); } catch { return; }
   const kind = claudeSigningIn(d) && !modelWaiting ? "claude" : codexSigningIn(d) ? "codex" : null;   // the wait step shows Claude's steps itself

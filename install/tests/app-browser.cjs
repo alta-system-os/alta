@@ -212,7 +212,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
 
     // ---- 5b. Claude chosen: wait until it is connected; or choose another mind
     await p2.ev('document.getElementById("home").hidden = true; document.getElementById("meet").hidden = false; A.model = "claude"; connSeen = []; window.st = {claude: false, codex: false, cli: true}; modelState = async () => st; window.mw = modelWait(); 0');
-    await p2.until('/Choose another mind/.test(document.getElementById("ask").textContent) && /Open Claude in Terminal/.test(document.getElementById("ask").textContent)', 5000, 'Claude wait step');
+    await p2.until('/Choose another mind/.test(document.getElementById("ask").textContent) && /Sign in to Claude/.test(document.getElementById("ask").textContent)', 5000, 'Claude wait step');
     await sleep(300); if (await p2.ev('document.getElementById("ask").textContent === ""')) throw Error('wait step moved on before Claude was connected');
     await p2.ev('st.claude = true');
     await p2.until('!document.getElementById("conn").hidden && /connected to Claude/.test(document.getElementById("connTitle").textContent)', 5000, 'Claude connected screen');
@@ -251,6 +251,14 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     if (!/the whole system/.test(await p2.ev('document.getElementById("goGalaxy").textContent'))) throw Error('built page lost its line');
     if (!/^Builds what Alta.* · Wood$/.test(await p2.ev('[...document.querySelectorAll("#team .mate small")][1].textContent'))) throw Error('role should come before the element');
     shots.push(await p2.shot('home-system'));
+    // automations: what runs (pause/resume) and what the owner can turn on, from the top button
+    if (await p2.ev('document.getElementById("autosBtn").hidden')) throw Error('Automations button hidden at home');
+    await p2.click('#autosBtn'); await p2.until('document.querySelectorAll("#autoRun .auto").length && document.querySelectorAll("#autoCat .auto").length', 8000, 'automations sheet');
+    shots.push(await p2.shot('automations'));
+    const was = await p2.ev('document.querySelector("#autoRun .auto button").getAttribute("aria-pressed")');
+    await p2.click('#autoRun .auto button'); await p2.until(`document.querySelector("#autoRun .auto button").getAttribute("aria-pressed") !== "${was}"`, 5000, 'automation toggled');
+    await p2.click('#autosClose'); if (!await p2.ev('document.getElementById("autos").hidden')) throw Error('automations sheet did not close');
+    console.log('PASS automations: what runs can be paused, what can be turned on is listed');
     const pg = await p2.ev(`Promise.all(["/galaxy.html", "/rhythms.html", "/universe.html", "/cycles.html", "/body.html"].map(u => fetch(u).then(r => r.status + " " + (r.headers.get("Content-Security-Policy").match(/script-src ([^;]*)/) || [])[1])))`);
     if (!/^200 'sha256-[^ ']+' 'sha256-[^ ']+'$/.test(pg[0]) || !/^200 'sha256-[^ ']+'$/.test(pg[1]) || !/^404/.test(pg[2])
         || !/^200 'sha256-[^ ']+' 'sha256-[^ ']+'$/.test(pg[3]) || !/^404/.test(pg[4])) throw Error('system pages: ' + pg.join(' | '));
