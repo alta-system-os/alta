@@ -391,7 +391,7 @@ welcome_start() {
   # /usr/bin/python3 is a CLT shim on a virgin Mac: do not trigger its installer dialog.
   WELCOME_PY="$(command -v python3 2>/dev/null || true)"
   [ -n "$WELCOME_PY" ] || return 0
-  if [ "$WELCOME_PY" = /usr/bin/python3 ]; then xcode-select -p >/dev/null 2>&1 || return 0; fi
+  if [ "$wsl" = 0 ] && [ "$WELCOME_PY" = /usr/bin/python3 ]; then xcode-select -p >/dev/null 2>&1 || return 0; fi
   "$WELCOME_PY" -c 'import http.server, secrets' </dev/null >/dev/null 2>&1 || return 0
   WELCOME_TMP="$(mktemp -d "${TMPDIR:-/tmp}/alta-welcome.XXXXXX")" || return 0
   # The static assets travel inside curl | bash. No private GitHub access, Node or Engine needed.
