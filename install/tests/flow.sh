@@ -56,6 +56,25 @@ grep -q '^for f in git python@3.13; do$' <<<"$hb" && ! grep -qE 'FORMULAE|CASKS_
   && ok "Homebrew installs git and python@3.13 only, then retries the answers and the Alta window; packages, apps, name, power, PATH and folders are alta_machine's" \
   || bad "Homebrew step or moved machine steps"
 
+# --- Linux: git and python3 from apt with sudo -n (one apt-get update), the PATH block in ~/.profile, re-written in place
+L="$TMP/linux"; mkdir -p "$L/bin" "$L/home"
+for c in awk cat grep touch rm printf; do ln -sf "$(command -v $c)" "$L/bin/$c"; done
+printf '#!/bin/bash\necho "sudo $*" >> "$CALLS"; shift; [ "$1" = env ] && shift 2; exec "$@"\n' > "$L/bin/sudo"
+printf '#!/bin/bash\necho "apt-get $*" >> "$CALLS"\n' > "$L/bin/apt-get"; chmod +x "$L/bin/sudo" "$L/bin/apt-get"
+{ cat "$TMP/prelude.sh"; echo 'OS=Linux'
+  slice '# Idempotent block' '# Known issues'; awk 'index($0,"linux_packages() {")==1{f=1} f{print} f&&/^}$/{exit}' "$SRC"
+  echo 'printf "keep me\n" > "$HOME/.profile"; linux_packages; linux_packages; echo "BREW=$BREW_BIN"'; } > "$TMP/linux.sh"
+out="$(HOME="$L/home" CALLS="$L/calls" PATH="$L/bin" /bin/bash "$TMP/linux.sh" 2>&1)"
+prof="$(cat "$L/home/.profile")"
+[ "$(grep -c '^sudo -n apt-get update' "$L/calls")" = 1 ] && grep -q '^sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q git$' "$L/calls" \
+  && grep -q 'apt-get install -y -q python3$' "$L/calls" && grep -q 'packages from apt' <<<"$out" \
+  && [ "$(grep -c '>>> alta-system >>>' <<<"$prof")" = 1 ] && grep -q '^keep me$' <<<"$prof" && ! grep -q 'brew shellenv' <<<"$prof" \
+  && grep -q 'PATH block written to .*/.profile' <<<"$out" \
+  && ok "Linux packages: git and python3 via sudo -n apt-get (one update), PATH block once in ~/.profile, no brew line" \
+  || { bad "Linux packages"; echo "$out"; cat "$L/calls"; echo "$prof"; }
+grep -q 'MINGW\*|MSYS\*|CYGWIN\*) die "Windows: install WSL2' "$SRC" && grep -q '/run/systemd/system' "$SRC" \
+  && ok "preflight: Windows points to WSL2, Linux needs systemd running" || bad "preflight OS cases"
+
 # --- hand-over: install.sh ends by exec'ing alta-bootstrap install (same PID) with the install state, no token ---
 H="$TMP/handover"; mkdir -p "$H/bin" "$H/py/bin" "$H/engine/scripts/install" "$H/engine/lib"
 printf '#!/bin/bash\n[ "$1" = --prefix ] && { echo "%s"; exit 0; }\nexit 1\n' "$H/py" > "$H/bin/brew"
@@ -66,7 +85,7 @@ EOF
 chmod +x "$H/bin/brew" "$H/py/bin/python3.13"
 touch "$H/engine/scripts/install/alta-bootstrap" "$H/engine/lib/alta_machine.py"
 { cat "$TMP/prelude.sh"
-  echo 'ENGINE_DIR="$FAKE_ENGINE"; ENGINE_OK=1; ENGINE_SHA=""; ENGINE_URL=u; STEP_N=3; T0=$SECONDS; WARNINGS=""'
+  echo 'OS="${FAKE_OS:-Darwin}"; ENGINE_DIR="$FAKE_ENGINE"; ENGINE_OK=1; ENGINE_SHA=""; ENGINE_URL=u; STEP_N=3; T0=$SECONDS; WARNINGS=""'
   echo 'WELCOME_TMP=""; WELCOME_PID=""; WELCOME_PY=""; WELCOME_STARTED=0; ANSWERS_IMPORTED=0; ANSWERS_WORKFLOWS=""; WORKFLOW_SELECTION="sunrise"'
   echo 'SUDO_KEEPALIVE=4242; TELEGRAM_BOT_TOKEN=FAKE_TG_TOKEN; export TELEGRAM_BOT_TOKEN; echo "SHELL_PID=$$"'
   slice '# ---------- Hand-over' '}'
@@ -76,6 +95,15 @@ out="$(HOME="$TMP" PATH="$H/bin:/usr/bin:/bin" FAKE_ENGINE="$H/engine" bash "$TM
 spid="$(sed -n 's/^SHELL_PID=//p' <<<"$out")"
 grep -q "^PID=$spid ARGS=$H/engine/scripts/install/alta-bootstrap install TOKEN=unset STEP=3/24 KEEP=4242 LOG=$TMP/test.log DIR=$H/engine WITH=sunrise ENGINE_OK=1$" <<<"$out" \
   && ok "hand-over: same PID (exec), install state exported, the Telegram token not inherited" || { bad "hand-over"; echo "$out"; }
+# Linux: the system python3 (3.9 or later) takes the hand-over, no Homebrew; too old a python3 stops with a clear message
+mkdir -p "$H/linux"; printf '#!/bin/bash\n[ "$1" = -c ] && exit "${FAKE_PY_OLD:-0}"\n' > "$H/linux/python3"
+sed -n '2p' "$H/py/bin/python3.13" >> "$H/linux/python3"; chmod +x "$H/linux/python3"
+out="$(HOME="$TMP" FAKE_OS=Linux PATH="$H/linux:/usr/bin:/bin" FAKE_ENGINE="$H/engine" bash "$TMP/ho.sh" 2>&1)"
+spid="$(sed -n 's/^SHELL_PID=//p' <<<"$out")"
+grep -q "^PID=$spid ARGS=$H/engine/scripts/install/alta-bootstrap install TOKEN=unset STEP=3/24 " <<<"$out" || { bad "hand-over Linux"; echo "$out"; }
+out2="$(HOME="$TMP" FAKE_OS=Linux FAKE_PY_OLD=1 PATH="$H/linux:/usr/bin:/bin" FAKE_ENGINE="$H/engine" bash "$TMP/ho.sh" 2>&1)"; rc=$?
+[ "$rc" = 1 ] && grep -q 'Python 3.9 or later is missing' <<<"$out2" && ! grep -q '^PID=' <<<"$out2" \
+  && grep -q "^PID=$spid " <<<"$out" && ok "hand-over on Linux: the system python3 (exec, same PID), too old a python3 stops" || { bad "hand-over Linux old python"; echo "$out2"; }
 trash_lib() { mv "$H/engine/lib/alta_machine.py" "$H/alta_machine.py.off"; }
 trash_lib
 out="$(HOME="$TMP" PATH="$H/bin:/usr/bin:/bin" FAKE_ENGINE="$H/engine" bash "$TMP/ho.sh" 2>&1)"; rc=$?

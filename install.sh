@@ -1,8 +1,10 @@
 #!/bin/bash
-# install.sh (Alta System OS): first-boot setup of a fresh Mac as an Alta System host.
+# install.sh (Alta System OS): first-boot setup of a fresh Mac (or a Linux machine with systemd) as an Alta System host.
 #
 # Usage (as the admin user, NOT with sudo):   curl -fsSL https://os.altasystem.ai/install | bash
-# Re-runnable: every step checks before acting. Log: ~/Library/Logs/alta-system-install-<timestamp>.log
+# Re-runnable: every step checks before acting. Log: ~/Library/Logs/alta-system-install-<timestamp>.log (Linux:
+# ~/.local/state/alta/logs/). Linux (Debian/Ubuntu or Fedora, systemd): git and Python 3 come from apt or dnf (or
+# Homebrew if it is already there), services run as systemd --user units, no desktop apps. Windows: inside WSL2.
 # A thin bootstrapper: preflight, the Mac password (kept valid for the whole run), the Alta window, Homebrew with
 # Python 3.13 and git, then Alta System OS (public, no account needed) at the pinned release into
 # ~/alta_system/alta-system/engine. It then hands over (exec, same process, same log) to
@@ -141,8 +143,11 @@ alta_banner
 
 # ---------- Helpers ----------
 TS="$(date +%Y%m%d-%H%M%S)"
-LOG="$HOME/Library/Logs/alta-system-install-$TS.log"
-mkdir -p "$HOME/Library/Logs"
+OS="$(uname -s)"
+# Linux: the same folder lib/alta_platform.py logs_dir() gives the rest of the install.
+if [ "$OS" = Linux ]; then LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/alta/logs"; else LOG_DIR="$HOME/Library/Logs"; fi
+LOG="$LOG_DIR/alta-system-install-$TS.log"
+mkdir -p "$LOG_DIR"
 exec > >(tee -a "$LOG") 2>&1
 
 c_blue=$'\033[1;34m'; c_green=$'\033[1;32m'; c_yellow=$'\033[1;33m'; c_red=$'\033[1;31m'; c_off=$'\033[0m'
@@ -233,23 +238,26 @@ engine_pin_install() (
 )
 pilot_validate
 
-# Idempotent block in ~/.zprofile between markers
-ZPROFILE="$HOME/.zprofile"
+# Idempotent block in ~/.zprofile (Linux: ~/.profile) between markers
+if [ "$OS" = Linux ]; then ZPROFILE="$HOME/.profile"; else ZPROFILE="$HOME/.zprofile"; fi
+BREW_BIN=""; [ "$OS" = Darwin ] && BREW_BIN=/opt/homebrew/bin/brew   # Linux: set by linux_packages if Homebrew is there
 write_zprofile_block() {
   local begin="# >>> alta-system >>>" end="# <<< alta-system <<<"
   touch "$ZPROFILE"
   if grep -qF "$begin" "$ZPROFILE"; then
-    # drop the old block, keep everything else
-    /usr/bin/sed -i '' "/$begin/,/$end/d" "$ZPROFILE"
+    # drop the old block, keep everything else (awk: BSD and GNU sed -i differ)
+    awk -v b="$begin" -v e="$end" 'index($0,b)==1{d=1} !d{print} index($0,e)==1{d=0}' "$ZPROFILE" > "$ZPROFILE.alta-tmp" \
+      && cat "$ZPROFILE.alta-tmp" > "$ZPROFILE"; rm -f "$ZPROFILE.alta-tmp"
   fi
-  cat >> "$ZPROFILE" <<'EOF'
-# >>> alta-system >>>
-eval "$(/opt/homebrew/bin/brew shellenv)"
+  { echo "# >>> alta-system >>>"
+    [ -n "$BREW_BIN" ] && [ -x "$BREW_BIN" ] && printf 'eval "$(%s shellenv)"\n' "$BREW_BIN"
+    cat <<'EOF'
 export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
 export HOMEBREW_NO_ANALYTICS=1
 export HF_HUB_DISABLE_XET=1
 # <<< alta-system <<<
 EOF
+  } >> "$ZPROFILE"
 }
 # Known issues: docs/known-issues.md (rows quoted below by id). D1: Hugging Face downloads over plain HTTPS, the xet
 # backend stalls at 0 B/s; set for this run and, through the block above, for every later shell.
@@ -405,7 +413,7 @@ print(",".join((["briefing"] if saved.get("briefing") == "yes" else []) +
 answers_python() {   # a real Python 3, never the macOS CLT shim (it would open an install dialog)
   local py; py="$(command -v python3 2>/dev/null || true)"
   [ -n "$py" ] || return 1
-  if [ "$py" = /usr/bin/python3 ]; then xcode-select -p >/dev/null 2>&1 || return 1; fi
+  if [ "$(uname -s)" = Darwin ] && [ "$py" = /usr/bin/python3 ]; then xcode-select -p >/dev/null 2>&1 || return 1; fi
   printf '%s' "$py"
 }
 answers_import() {   # once; called before the welcome app and again after Homebrew if Python was missing
@@ -425,11 +433,22 @@ answers_import() {   # once; called before the welcome app and again after Homeb
 
 # ---------- 0. Preflight ----------
 step "Preflight"
-[ "$(uname -s)" = "Darwin" ] || die "macOS only."
-[ "$(uname -m)" = "arm64" ]  || die "Apple Silicon expected (got $(uname -m))."
+case "$OS" in
+  Darwin|Linux) ;;
+  MINGW*|MSYS*|CYGWIN*) die "Windows: install WSL2 with Ubuntu (wsl --install), then run this command inside it." ;;
+  *) die "macOS or Linux only (got $OS)." ;;
+esac
 [ "$(id -u)" -ne 0 ]         || die "Run as your admin user, not with sudo. The script asks for the password once."
-id -Gn | tr ' ' '\n' | grep -qx admin || die "User $(whoami) is not an administrator."
-ok "macOS $(sw_vers -productVersion), $(sysctl -n machdep.cpu.brand_string), user $(whoami)"
+if [ "$OS" = Darwin ]; then
+  [ "$(uname -m)" = "arm64" ]  || die "Apple Silicon expected (got $(uname -m))."
+  id -Gn | tr ' ' '\n' | grep -qx admin || die "User $(whoami) is not an administrator."
+  ok "macOS $(sw_vers -productVersion), $(sysctl -n machdep.cpu.brand_string), user $(whoami)"
+else
+  # The services run as systemd --user units (WSL2: systemd=true in /etc/wsl.conf). The sudo rights are checked by sudo -v below.
+  command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] \
+    || die "systemd is not running: Alta System runs its services as systemd --user units (WSL2: add [boot] systemd=true to /etc/wsl.conf, then wsl --shutdown)."
+  ok "$( (. /etc/os-release 2>/dev/null && printf '%s' "${PRETTY_NAME:-Linux}") || echo Linux) $(uname -m), user $(whoami)"
+fi
 ok "Log: $LOG"
 # Free disk: Homebrew, the OpenClaw app, models and the Engine need about 20 GB. Seen on a clean VM with 15 GB free:
 # "No space left on device" at the OpenClaw app copy, then a cascade of warnings. Stop here instead.
@@ -442,7 +461,8 @@ ok "Disk: ${FREE_GB:-?} GB free"
 answers_import
 welcome_start
 
-echo "  Your Mac password is needed once (Homebrew, sleep settings, Tailscale)."
+if [ "$OS" = Linux ]; then echo "  Your password is needed once (system packages, sleep settings)."
+else echo "  Your Mac password is needed once (Homebrew, sleep settings, Tailscale)."; fi
 sudo -v || die "sudo refused."
 # Keep the sudo timestamp valid until the script ends: refresh it every 50 s without ever asking (-n), stop when this
 # script is gone. The loop reads and writes nothing of ours (safe under curl | bash; never holds the log pipe open).
@@ -456,7 +476,34 @@ export HOMEBREW_SUDO_CHECKED=1
 
 
 # ---------- 1. Homebrew (also installs Xcode Command Line Tools), Python 3.13 and git ----------
-step "Homebrew"
+# Linux: git and Python 3 from Homebrew when it is already installed, else from apt or dnf (sudo -n: the password is
+# already given). alta-bootstrap and lib/alta_platform.py pick the same package manager for everything after.
+linux_packages() {
+  local lb=/home/linuxbrew/.linuxbrew/bin/brew mgr="" f
+  [ -x "$lb" ] || lb="$HOME/.linuxbrew/bin/brew"
+  if [ -x "$lb" ]; then BREW_BIN="$lb"; eval "$("$lb" shellenv)"; mgr=brew
+  elif command -v apt-get >/dev/null 2>&1; then mgr=apt
+  elif command -v dnf >/dev/null 2>&1; then mgr=dnf
+  else die "No package manager found (apt, dnf or Homebrew): install git and python3, then run this command again."; fi
+  ok "packages from $mgr"
+  for f in git python3; do
+    if command -v "$f" >/dev/null 2>&1; then ok "$f"; continue; fi
+    case "$mgr" in
+      brew) "$lb" install --quiet "$( [ "$f" = python3 ] && echo python@3.13 || echo git)" ;;
+      apt) { [ -n "${APT_UPDATED:-}" ] || { sudo -n apt-get update -q >/dev/null; APT_UPDATED=1; }; } \
+             && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$f" ;;
+      dnf) sudo -n dnf install -y -q "$f" ;;
+    esac && ok "$f (installed)" || warn "$f install failed ($mgr)"
+  done
+  write_zprofile_block
+  ok "PATH block written to $ZPROFILE"
+}
+if [ "$OS" = Linux ]; then PKG_STEP="System packages"; else PKG_STEP="Homebrew"; fi
+step "$PKG_STEP"
+if [ "$OS" = Linux ]; then
+  linux_packages
+  answers_import   # retry: Python 3 may have just been installed
+else
 if [ -x /opt/homebrew/bin/brew ]; then
   ok "already installed"
 else
@@ -479,6 +526,7 @@ for f in git python@3.13; do
 done
 answers_import   # retry: on a Mac without Command Line Tools there was no Python before Homebrew
 welcome_start    # same: the Alta window opens now if it could not at the preflight
+fi
 
 # ---------- 2. Alta System OS (public repository: no sign-in) ----------
 # Before the public release the repository is private: a GitHub sign-in with access (`gh auth login`) is used if present.
@@ -502,8 +550,15 @@ fi
 # exec keeps this process (same PID: the sudo keepalive and the Alta window's server keep running, same log pipe). The
 # EXIT trap does not survive exec: alta-bootstrap install does the same cleanup itself (the Alta window, the keepalive).
 BOOTSTRAP="$ENGINE_DIR/scripts/install/alta-bootstrap"
-PY="$(brew --prefix python@3.13 2>/dev/null)/bin/python3.13"
-[ -x "$PY" ] || die "Python 3.13 is missing (brew install python@3.13 failed): run this command again."
+if [ "$OS" = Linux ]; then
+  # The system Python 3, 3.9 or later (alta-bootstrap's floor; Debian 12 has 3.11, Ubuntu 22.04 3.10, Fedora 3.12+).
+  PY="$(command -v python3.13 || command -v python3 || true)"
+  [ -n "$PY" ] && "$PY" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null \
+    || die "Python 3.9 or later is missing (python3): install it, then run this command again."
+else
+  PY="$(brew --prefix python@3.13 2>/dev/null)/bin/python3.13"
+  [ -x "$PY" ] || die "Python 3.13 is missing (brew install python@3.13 failed): run this command again."
+fi
 [ "$ENGINE_OK" = 1 ] && [ -f "$BOOTSTRAP" ] || die "Alta System OS is not on this Mac ($ENGINE_DIR): the rest of the install runs from it. Check your network, then run this command again."
 [ -f "$ENGINE_DIR/lib/alta_machine.py" ] || die "This Alta System OS release (${ENGINE_SHA:-unpinned}) predates this installer (no lib/alta_machine.py): use the install command published with that release."
 if [ -n "$ENGINE_SHA" ]; then engine_pin_verify "$ENGINE_DIR" || die "Pinned Engine changed since checkout; expected clean $ENGINE_SHA."; fi
