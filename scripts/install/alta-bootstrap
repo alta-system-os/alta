@@ -10,11 +10,16 @@ Modes
             the exec approvals to ~/.local/share/archive/<date>/bootstrap/ (mode 600) before the first write
   check     plan, exit 1 on any diff (drift check; read-only, the posture probe is read from its last record)
   selftest  plan / apply / check against a temporary HOME with fake glab and openclaw (no network, no live write),
-            ending with the full fresh-HOME apply --with sunrise of tests/test_bootstrap_full_workflow.py
+            ending with the full fresh-HOME apply --with sunrise of tests/test_bootstrap_full_workflow.py and the
+            machine phase against fakes (tests/test_bootstrap_machine.py)
   automation-update KEY   apply the template alta:<module>:<slug> (alta:agent-<id>:<slug> for a core agent's) to its
             live job with `automations edit` (same id, enabled state kept); owner or main only, never run automatically
   workflow-launchagent apply|plan|check [--no-load]   install/check the external-drive mount job only
   automation-check   the step-6 and M3 template check alone, read-only (run by alta-os-check --live)
+  install   run by install.sh (exec) after its Engine step: the machine phase (R1-R15 of lib/alta_machine.py: Bun and
+            gbrain, the model, Claude Code and its sign-in, OpenClaw app/CLI/provider/agent/Gateway/inference, Telegram,
+            the Alta window's setup answers, 1Password, then plan / apply / check of this script, and the verification)
+            with install.sh's numbered steps, messages and log. OS calls go through lib/alta_platform.py
   seed-core --slug S --os-repo PATH   O3's local part only: owner core repo from templates/owner-os-repo, missing
             files only, one local commit; no network, no config (replaces the retired alta-owner-init)
 
@@ -53,6 +58,9 @@ Options
                      answers embeddings. Unset: a brain already on ollama:* or on a cloud model with its key stays as it
                      is; otherwise apply asks on the terminal (default cloud only when an OpenAI/Voyage key is ready,
                      else ollama) and a non-interactive run takes that default
+  --machine          plan / apply / check: the machine phase first (R1-R11, R13 on a saved 1Password yes: what
+                     install.sh used to install itself), as report lines under "== machine"; plan and check only read
+                     (no paid model call). A question it cannot ask is a need. --machine-step R2,R7 limits it
   --json             human lines go to stderr; stdout holds one JSON object: status (ok, need, fail, drift), steps,
                      ask (owner values with their defaults, plan), need (the first stop that needs the owner or the
                      onboarding agent: key, question, and how to answer), needs (all of them), summary
@@ -4079,6 +4087,9 @@ def main(argv):
         return automation_update(argv[1])
     if argv[:1] == ["automation-check"]:    # the template check alone, read-only (alta-os-check --live)
         return automation_check()
+    if argv[:1] == ["install"]:   # install.sh's steps after the Engine (lib/alta_machine.py)
+        import alta_machine
+        return alta_machine.install_main(argv[1:], os.path.realpath(__file__))
     opts = {"mode": "plan"}
     it = iter(argv)
     for a in it:
@@ -4112,6 +4123,11 @@ def main(argv):
             opts["company"] = True
         elif a == "--workflows-only":
             opts["workflows_only"] = True
+        elif a == "--machine":
+            opts["machine"] = True
+        elif a == "--machine-step":
+            opts["machine"] = True
+            opts["machine_steps"] = [x.strip().upper() for x in (next(it, "") or "").split(",") if x.strip()]
         elif a == "--yes":
             opts["yes"] = True
         elif a == "--non-interactive":
@@ -4575,6 +4591,11 @@ def run_main(opts):
         ok = workflows_phase(opts)
         print(f"workflows: {R.diffs} diff, {R.fails} fail, {R.warns} warn")
         return 0 if ok and not R.fails and not (opts["mode"] == "check" and R.diffs) else 1
+    if opts.get("machine"):   # what install.sh used to install itself (lib/alta_machine.py), before the system phase
+        import alta_machine
+        if not alta_machine.machine_phase(opts, R, need) and opts["mode"] == "apply":
+            print(f"== summary: {R.diffs} DIFF, {R.fails} FAIL, {R.warns} WARN ({opts['mode']})")
+            return 1
     ctx = {}
     ok = system_phase(opts, ctx)
     ok = ok and owner_phase(opts, ctx)
@@ -6912,6 +6933,25 @@ def selftest():
         summ = [l for l in fout.splitlines() if l.startswith("== summary")]
         if summ:
             print("  full bootstrap " + summ[-1])
+
+    # 10. the machine phase (`install`, --machine: lib/alta_machine.py and lib/alta_platform.py) against fakes:
+    # tests/test_bootstrap_machine.py, each case in its own temp HOME with no controlling terminal (macOS only).
+    mach_test = os.path.join(ENGINE, "tests", "test_bootstrap_machine.py")
+    t("machine phase: tests/test_bootstrap_machine.py present", os.path.isfile(mach_test), short(mach_test))
+    if os.path.isfile(mach_test):
+        menv = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "ALTA_", "TELEGRAM_"))}
+        try:
+            mr = subprocess.run([sys.executable, mach_test, ENGINE], env=menv, cwd=tmp, capture_output=True, text=True,
+                                stdin=subprocess.DEVNULL, timeout=900, start_new_session=True)
+            mout, mrc = mr.stdout + mr.stderr, mr.returncode
+        except subprocess.TimeoutExpired as e:
+            mout, mrc = f"timeout: {e}", -1
+        t("machine phase: R1-R15, install flow and plan/apply --machine against fakes",
+          mrc == 0 and "MACHINE_TESTS_RC=0" in mout,
+          "\n".join(l for l in mout.splitlines() if not l.startswith("PASS"))[-2500:])
+        summ = [l for l in mout.splitlines() if l.startswith("machine: ")]
+        if summ:
+            print("  " + summ[-1])
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"{'OK' if not failed else 'FAIL'} alta-bootstrap selftest: {passed[0]} passed, {len(failed)} failed")
     return 0 if not failed else 1
