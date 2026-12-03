@@ -477,6 +477,10 @@ def h4_apps(m):
     if flag("SKIP_GUI_APPS"):
         return
     m.out.step("H4")
+    if not P.DESKTOP_APPS:
+        m.out.ok("desktop apps are not installed on Linux; if you want them: "
+                 + "; ".join(f"{c}: {P.pkg_hint(c, cask=True)}" for c in CASKS_GUI))
+        return
     for c in CASKS_GUI:
         install_cask(m, c)
 
@@ -716,7 +720,7 @@ def claude_stale(m):
 
 
 def claude_auth_mark(m):
-    return P.secret_mark("Claude Code-credentials") + "\n" + bounded(30, [m.claude, "auth", "status", "--json"])[1]
+    return P.claude_credentials_mark() + "\n" + bounded(30, [m.claude, "auth", "status", "--json"])[1]
 
 
 SIGNIN_STEPS = """  Connect Claude: 5 steps, about 2 minutes
@@ -882,7 +886,7 @@ def oc_version():
 def prefetch_openclaw(m):
     if not m.writes or flag("ALTA_NO_PREFETCH"):
         return
-    if P.app_installed("OpenClaw") and which("openclaw"):
+    if (P.app_installed("OpenClaw") or not P.DESKTOP_APPS) and which("openclaw"):
         return
     os.makedirs(os.path.join(HOME, "alta_system"), exist_ok=True)
     log = os.path.join(HOME, "alta_system", ".install-openclaw-prefetch.log")
@@ -891,7 +895,7 @@ def prefetch_openclaw(m):
         with open(log, "w") as f:
             po = Out("install", stream=f)
             try:
-                if not flag("SKIP_OPENCLAW_APP"):
+                if not flag("SKIP_OPENCLAW_APP") and P.DESKTOP_APPS:
                     oc_app_install(po)
                 if not oc_find():
                     shell(OC_CLI_INSTALL, f)
@@ -918,7 +922,9 @@ def r5_openclaw_app(m):
     o = m.out
     o.step("R5")
     prefetch_join(m)
-    if P.app_installed("OpenClaw"):
+    if not P.DESKTOP_APPS:
+        o.ok("no OpenClaw app on Linux: the CLI and its Gateway service (systemd --user) do the work")
+    elif P.app_installed("OpenClaw"):
         o.ok(f"in {P.apps_dir()}")
     elif not m.writes:
         o.diff(f"install the OpenClaw app (newest signed arm64 DMG) in {P.apps_dir()}")
@@ -1464,12 +1470,14 @@ def install_cask(m, cask):
         o.ok(cask)
         return
     if not m.writes:
-        o.diff(f"brew install --cask {cask}")
+        o.diff(P.pkg_hint(cask, cask=True))
         return
     secs = int(env("CASK_TIMEOUT", "900"))
-    ok, _ = P.pkg_install(cask, cask=True, timeout=secs)
+    ok, rc = P.pkg_install(cask, cask=True, timeout=secs)
     if ok:
         o.ok(f"{cask} (installed)")
+    elif rc == 2:
+        o.warn(f"{cask} is not installed by this installer here: {P.pkg_hint(cask, cask=True)}")
     elif P.pkg_installed(cask, cask=True):
         o.warn(f"{cask} installed, but its setup step did not finish (stopped after {secs} s)")
     else:
@@ -1974,8 +1982,11 @@ class Install:
             next_line(f"Telegram: your Daemon is @{m.tg['bot']}, in your group.")
         else:
             next_line("Telegram (optional): ask your Daemon to set it up, in Alta or in chat.")
-        next_line("Open OpenClaw (Applications) once and allow the macOS permissions it asks for.")
-        next_line("System Settings > Privacy & Security > FileVault: on (keep the recovery key somewhere safe).")
+        if P.DESKTOP_APPS:
+            next_line("Open OpenClaw (Applications) once and allow the macOS permissions it asks for.")
+            next_line("System Settings > Privacy & Security > FileVault: on (keep the recovery key somewhere safe).")
+        else:
+            next_line("Disk encryption: if this disk is not encrypted (LUKS), keep this machine somewhere safe.")
         if P.app_installed("Tailscale"):
             next_line("Optional: open Tailscale and sign in, to reach this Mac from your phone or laptop.")
         if m.onepass == "yes":
