@@ -857,6 +857,15 @@ def every_text(sch):
                     '1': 'Mondays', '5': 'Fridays', '6': 'Saturdays'}.get(f[4], None)
             if f[2] == '*' and f[3] == '*' and days:
                 return f'{days} at {when}'
+            if f[2].isdigit() and f[3] == '*' and f[4] == '*':
+                n = int(f[2])
+                return 'the %d%s of each month at %s' % (n, 'th' if 10 < n % 100 < 14 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th'), when)
+        if len(f) == 5 and f[0].isdigit() and f[2:] == ['*', '*', '*']:
+            h = re.fullmatch(r'(\d+)-(\d+)', f[1])
+            if h:
+                return 'every hour at :%02d, %02d:00 to %02d:00' % (int(f[0]), int(h[1]), int(h[2]))
+            if f[1] == '*':
+                return 'every hour at :%02d' % int(f[0])
         return 'on a schedule (' + sch['expr'][:40] + ')'
     if sch.get('kind') == 'at':
         return 'once'
