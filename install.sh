@@ -365,9 +365,29 @@ welcome_server() {
   for ((i=0; i<50; i++)); do [ ! -s "$WELCOME_TMP/ready.json" ] || return 0; sleep .1; done
   return 1
 }
+# WSL2: Windows runs this Linux. The name check matches lib/alta_platform.py is_wsl().
+is_wsl() {
+  case "${ALTA_PLATFORM_WSL:-}" in 1) return 0 ;; 0) return 1 ;; esac
+  [ -n "${WSL_DISTRO_NAME:-}" ] && return 0
+  grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null
+}
+
+# Open a URL in the Windows browser from WSL: wslview, then explorer.exe, then PowerShell (target in env, not argv).
+windows_open() {
+  if command -v wslview >/dev/null 2>&1 && wslview "$1" >/dev/null 2>&1; then return 0; fi
+  if command -v explorer.exe >/dev/null 2>&1; then explorer.exe "$1" >/dev/null 2>&1; return 0; fi
+  if command -v powershell.exe >/dev/null 2>&1; then
+    ALTA_OPEN_TARGET="$1" WSLENV="ALTA_OPEN_TARGET${WSLENV:+:$WSLENV}" powershell.exe -NoProfile -NonInteractive \
+      -Command 'Start-Process -FilePath $env:ALTA_OPEN_TARGET' >/dev/null 2>&1 || true
+  fi
+}
+
 welcome_start() {
   [ "$WELCOME_STARTED" = 0 ] && [ "$TTY_OK" = 1 ] && [ "${ALTA_NO_WELCOME:-0}" != 1 ] || return 0
-  [ -x /usr/bin/open ] && [ "$(uname -s)" = Darwin ] || return 0
+  # macOS opens the native window; WSL2 on Windows opens the Windows browser (the loopback port is forwarded).
+  local wsl=0
+  if [ "$(uname -s)" = Linux ] && is_wsl; then wsl=1
+  elif ! { [ -x /usr/bin/open ] && [ "$(uname -s)" = Darwin ]; }; then return 0; fi
   # /usr/bin/python3 is a CLT shim on a virgin Mac: do not trigger its installer dialog.
   WELCOME_PY="$(command -v python3 2>/dev/null || true)"
   [ -n "$WELCOME_PY" ] || return 0
@@ -387,6 +407,11 @@ for name,value in json.loads(gzip.decompress(base64.b64decode(sys.stdin.read()))
     child=""
     trap '[ -z "$child" ] || kill "$child" 2>/dev/null; exit 0' TERM INT
     welcome_server || exit 0
+    if [ "$wsl" = 1 ]; then
+      url="$("$WELCOME_PY" -c 'import json,sys;print(json.load(open(sys.argv[1]))["url"])' "$WELCOME_TMP/ready.json")"
+      windows_open "$url"
+      exit 0
+    fi
     # Download/assemble the native shell alongside the machine setup and Claude sign-in.
     /bin/bash "$WELCOME_TMP/apps/onboarding/launch.sh" "$WELCOME_TMP/ready.json" >"$WELCOME_TMP/app.log" 2>&1 &
     child=$!
@@ -486,7 +511,7 @@ answers_import() {   # once; called before the welcome app and again after Homeb
 step "Preflight"
 case "$OS" in
   Darwin|Linux) ;;
-  MINGW*|MSYS*|CYGWIN*) die "Windows: install WSL2 with Ubuntu (wsl --install), then run this command inside it." ;;
+  MINGW*|MSYS*|CYGWIN*) die "Windows: run this in PowerShell instead (it sets up WSL2 and Ubuntu): irm https://os.altasystem.ai/install.ps1 | iex" ;;
   *) die "macOS or Linux only (got $OS)." ;;
 esac
 [ "$(id -u)" -ne 0 ]         || die "Run as your admin user, not with sudo. The script asks for the password once."
@@ -497,7 +522,8 @@ if [ "$OS" = Darwin ]; then
 else
   # The services run as systemd --user units (WSL2: systemd=true in /etc/wsl.conf). The sudo rights are checked by sudo -v below.
   command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] \
-    || die "systemd is not running: Alta System runs its services as systemd --user units (WSL2: add [boot] systemd=true to /etc/wsl.conf, then wsl --shutdown)."
+    || { is_wsl && die "systemd is not running in this WSL distribution. Run install.ps1 from Windows PowerShell (it turns systemd on): irm https://os.altasystem.ai/install.ps1 | iex. Or add [boot] systemd=true to /etc/wsl.conf, run wsl --shutdown in PowerShell, then rerun this command."; \
+         die "systemd is not running: Alta System runs its services as systemd --user units."; }
   ok "$( (. /etc/os-release 2>/dev/null && printf '%s' "${PRETTY_NAME:-Linux}") || echo Linux) $(uname -m), user $(whoami)"
 fi
 ok "Log: $LOG"

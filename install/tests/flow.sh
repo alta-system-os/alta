@@ -72,7 +72,7 @@ prof="$(cat "$L/home/.profile")"
   && grep -q 'PATH block written to .*/.profile' <<<"$out" \
   && ok "Linux packages: git, python3 and unzip via sudo -n apt-get (one update), PATH block once in ~/.profile, no brew line" \
   || { bad "Linux packages"; echo "$out"; cat "$L/calls"; echo "$prof"; }
-grep -q 'MINGW\*|MSYS\*|CYGWIN\*) die "Windows: install WSL2' "$SRC" && grep -q '/run/systemd/system' "$SRC" \
+grep -q 'MINGW\*|MSYS\*|CYGWIN\*) die "Windows: run this in PowerShell instead' "$SRC" && grep -q 'install.ps1 | iex' "$SRC" && grep -q '/run/systemd/system' "$SRC" \
   && ok "preflight: Windows points to WSL2, Linux needs systemd running" || bad "preflight OS cases"
 
 # --- hand-over: install.sh ends by exec'ing alta-bootstrap install (same PID) with the install state, no token ---

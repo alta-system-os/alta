@@ -80,6 +80,22 @@ welcome_start
 WELCOME_TMP=""
 echo 'PASS actual installer welcome: no-TTY / opt-out'
 ''')
+ # WSL2 on Windows: no Electron shell, the loopback URL opens in the Windows browser through wslview.
+ wb=t/'wslbin'; wb.mkdir()
+ (wb/'uname').write_text('#!/bin/sh\necho Linux\n'); (wb/'wslview').write_text('#!/bin/sh\necho "$1" >> "$OPENED"\n')
+ for f in ('uname','wslview'): (wb/f).chmod(0o755)
+ wsl=t/'wsl.sh'; wsl.write_text('set -eu\n'+block+'''
+WELCOME_STARTED=0; TTY_OK=1
+welcome_start
+[ "$WELCOME_STARTED" = 1 ]
+for i in $(seq 100); do [ -s "$OPENED" ] && break; sleep .1; done
+grep -Eq '^http://127\.0\.0\.1:[0-9]+/' "$OPENED"
+[ ! -e "$WELCOME_TMP/app.log" ]
+echo 'PASS actual installer welcome on WSL2: the Windows browser opens the loopback URL, no Electron'
+''')
+ opened=t/'opened'
+ subprocess.run(['bash',str(wsl)],check=True,env={**os.environ,'PATH':f"{wb}:{os.environ['PATH']}",'ALTA_PLATFORM_WSL':'1','OPENED':str(opened)})
+ assert len(opened.read_text().split())==1, 'opened once'
  fixture=t/'fixture'; (fixture/'install/onboarding').mkdir(parents=True); (fixture/'install/onboarding/server.py').write_bytes((root/'install/onboarding/server.py').read_bytes())
  home=t/'home'; (home/'.config/alta').mkdir(parents=True);(home/'.config/alta/onboarding.json').write_text(json.dumps(saved))
  subprocess.run(['bash',str(sh)],check=True,env={**os.environ,'HOME':str(home),'FIXTURE':str(fixture)})
