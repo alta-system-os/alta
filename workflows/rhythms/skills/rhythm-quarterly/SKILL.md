@@ -35,6 +35,7 @@ A short pass, one line each, holds or not, with the evidence:
 
 ## 5. Close
 - `~/.local/bin/alta-rhythm record quarterly <event_id> --note <note> --summary "<quarter in one line>; proposed mode <mode>"`.
+- This record closes the major version (v1.x becomes v2.0). Pass what the next version must keep as `--seed "<text>"`, one per seed, at most 7: an invariant that does not hold, a decision still due, a gap that came back every month. Fewer is better; none is allowed. `alta-rhythm versions` shows the current version and its seeds.
 - Reply for the owner: the quarter in three lines, the proposed mode and why, the card ids, the question (usually: "Mode <mode> for the next quarter?"). The sky name may follow in brackets (winter solstice).
 
 ## Where it comes from

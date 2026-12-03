@@ -225,7 +225,67 @@ def core_modules(galaxy):
     return out
 
 
-def body(m, galaxy, daemon_name):
+# The imbalance gauge (Body, at the centre): the open gaps of the system, weighted, each carried by a phase. A little
+# remainder is normal (a system with no open gap at all is usually one that measures nothing), so the gauge shows a
+# zone, not a target of zero. Weights and zone limits: IMBALANCE_DEFAULTS, overridden by the "imbalance" key of
+# ~/.config/alta/lifecycle.json.
+IMBALANCE_WEIGHTS = {"cheng": 3, "wu": 3, "weak": 2, "mismatch": 1, "unwatched": 1, "module": 2, "automation": 1,
+                     "orphan": 2, "mock": 0.5}
+IMBALANCE_DEFAULTS = {"calm": 6, "tense": 15, "mock_cap": 3}   # elements without a source weigh at most mock_cap
+IMBALANCE_KINDS = {"cheng": "control overacts", "wu": "control runs backwards", "weak": "control not running",
+                   "mismatch": "watched against the cycles", "unwatched": "nobody watches it",
+                   "module": "module not healthy", "automation": "automation failing", "orphan": "runs with no module",
+                   "mock": "shown without a source"}
+
+
+def imbalance(forces, daemon, modules, checks, control, orphans, mocks, cfg=None):
+    """The gauge: every open gap as {kind, phase, weight, text}, the total, its share per phase and its zone
+    (calm / tense / out of balance). Counts only what the map already measured; nothing is guessed."""
+    w = dict(IMBALANCE_WEIGHTS, **{k: v for k, v in ((cfg or {}).get("weights") or {}).items()
+                                   if k in IMBALANCE_WEIGHTS and isinstance(v, (int, float))})
+    lim = dict(IMBALANCE_DEFAULTS, **{k: v for k, v in (cfg or {}).items() if k in IMBALANCE_DEFAULTS and isinstance(v, (int, float))})
+    items = []
+
+    def add(kind, phase, text, n=1):
+        items.append({"kind": kind, "label": IMBALANCE_KINDS[kind], "phase": phase if phase in PHASES else None,
+                      "weight": round(w[kind] * n, 2), "text": text})
+
+    for c in checks:
+        for i in c["issues"]:
+            if i["kind"] == "cheng":
+                continue                 # counted once per pair below
+            add(i["kind"], c["phase"], "%s (%s): %s" % (c["function"], c.get("holder") or c["phase"], i["text"]))
+    for p in (control or {}).get("pairs") or []:
+        if p.get("state") == "cheng":
+            add("cheng", p["controller"], "%s → %s (%s): %s while %s" % (p["controller"], p["controlled"], p["who"],
+                p["pressure"]["text"], p["stagnation"]["text"]))
+    for md in modules:
+        if md["state"] in ("degraded", "incomplete", "unknown"):
+            add("module", md["phase"], "%s is %s" % (md["id"], md["state"]))
+        if md["failing"]:
+            add("automation", md["phase"], "%s: %d automation(s) failing" % (md["id"], md["failing"]), md["failing"])
+    for f in forces:
+        if f["failing"]:
+            add("automation", f["phase"], "%s: %d of its own automation(s) failing" % (f["name"], f["failing"]), f["failing"])
+    if daemon.get("failing"):
+        add("automation", "Earth", "%s: %d of its own automation(s) failing" % (daemon["name"], daemon["failing"]),
+            daemon["failing"])
+    for o in orphans:
+        add("orphan", o.get("phase"), "%s: %s" % (o["name"], o["orphan"]))
+    if mocks:
+        add("mock", None, "%d element(s) on the map have no source (MAQUETTE)" % mocks, mocks)
+        items[-1]["weight"] = min(items[-1]["weight"], lim["mock_cap"])
+    total = round(sum(i["weight"] for i in items), 1)
+    share = {}
+    for i in items:
+        k = i["phase"] or "none"
+        share[k] = round(share.get(k, 0) + i["weight"], 2)
+    zone = "calm" if total <= lim["calm"] else "tense" if total <= lim["tense"] else "out of balance"
+    return {"total": total, "zone": zone, "limits": lim, "share": share, "items": items,
+            "note": "A little remainder is normal: the aim is the calm zone, not zero."}
+
+
+def body(m, galaxy, daemon_name, cfg=None):
     autos = m.get("automations") or []
     by_agent_err = {}
     for a in autos:
@@ -284,9 +344,17 @@ def body(m, galaxy, daemon_name):
             row["issues"].append({"kind": "cheng", "text": "control overacts (cheng): %s while %s"
                                   % (cp["pressure"]["text"], cp["stagnation"]["text"])})
         checks.append(row)
-    return {"daemon": {"name": daemon_name, "phase": "Earth", "function": "memory and state",
-                       "automations": sum(1 for a in autos if a.get("enabled") and a.get("agent") in (None, "main")),
-                       "failing": by_agent_err.get("main", 0) + by_agent_err.get(None, 0)},
+    daemon = {"name": daemon_name, "phase": "Earth", "function": "memory and state",
+              "automations": sum(1 for a in autos if a.get("enabled") and a.get("agent") in (None, "main")),
+              "failing": by_agent_err.get("main", 0) + by_agent_err.get(None, 0)}
+    # orphans carry the phase of their agent when it is a known force, else none
+    ph_of = {f["id"]: f["phase"] for f in forces}
+    orphans = [{"name": a.get("name"), "orphan": a["orphan"], "phase": ph_of.get(a.get("agent"))}
+               for a in autos if a.get("enabled") and a.get("orphan")]
+    gcnt = ((galaxy or {}).get("meta") or {}).get("counts") or {}
+    mocks = gcnt.get("page_mock") if isinstance(gcnt.get("page_mock"), int) else ((m.get("counts") or {}).get("mock") or 0)
+    gauge = imbalance(forces, daemon, modules, checks, m.get("control") or {}, orphans, mocks, cfg)
+    return {"daemon": daemon, "imbalance": gauge,
             "forces": forces, "modules": modules, "checks": checks,
             "sheng": [[a, b] for a, b in SHENG.items()], "ke": [[a, b] for a, b in KE.items()],
             "earth_season": "the four 18-day windows before each turn of season (the stability window)",
@@ -316,7 +384,8 @@ def cycles(m, rhythm=None):
                          "state": r.get("state")})
     rh = None
     if isinstance(rhythm, dict):
-        rh = {k: rhythm.get(k) for k in ("at", "tz", "hour", "day", "cycle", "quarter", "mode", "moon", "season")}
+        rh = {k: rhythm.get(k) for k in ("at", "tz", "hour", "day", "cycle", "quarter", "mode", "moon", "season",
+                                         "versions")}
         rh["next"] = (rhythm.get("next") or [])[:5]
     return {"slots": slots, "timed": timed, "beats": sorted(beats, key=lambda b: b["period"]), "modules": mods,
             "rhythm": rh, "holling": "The moon sets the review cadence; the adaptive-cycle phase (α r K Ω) is placed by "
@@ -324,5 +393,5 @@ def cycles(m, rhythm=None):
             "disclaimer": DISCLAIMER}
 
 
-def build(m, galaxy, rhythm=None, daemon_name="your Daemon"):
-    return {"body": body(m, galaxy, daemon_name), "cycles": cycles(m, rhythm)}
+def build(m, galaxy, rhythm=None, daemon_name="your Daemon", imbalance_cfg=None):
+    return {"body": body(m, galaxy, daemon_name, imbalance_cfg), "cycles": cycles(m, rhythm)}

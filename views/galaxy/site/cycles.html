@@ -7,7 +7,8 @@
 <style>
 /* VOICE   a night clock: when this system beats
    IDEA    a 24 h dial in twelve two-hour slots, every automation a pulsar at its real hour, the faster ones as an inner beat
-   PICTURE the dial, the hand at now, module slots as a band, the next checkpoints of the cycle beside it
+   PICTURE the dial, the hand at now, module slots as a band, the next checkpoints of the cycle beside it; the version in
+           the centre under the time, its seeds as gold points around it
    RULE    tech first: the job of each slot; the organ clock, moon and seasons only with Inspirations on, with the disclaimer
    COLOUR  galaxy night, the five phase colours as the only hues, sun for now, red for a failing automation
    LAYOUT  laptop: dial left, today's list right; phone: dial, then the list */
@@ -112,6 +113,16 @@ const hm = t => { const [a, b] = t.split(':').map(Number); return a + b / 60; };
 const now = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
 function stateCol(s) { return ST[s] || ST.ok; }
 
+const VER = () => (D.rhythm && D.rhythm.versions) || null;
+const HOLL = { alpha: 'α reorganise', r: 'r grow', K: 'K hold', omega: 'Ω release' };
+function versionHtml(V) {
+  return `<h2>Version ${esc(V.current)}</h2><p>${V.since ? 'Since ' + esc(String(V.since).slice(0, 10)) + '. ' : 'No Cleanup or Quarterly review has closed a version yet. '}${V.reloads ? 'The system has closed ' + V.reloads + ' version' + (V.reloads > 1 ? 's' : '') + ' so far, each on purpose.' : ''}</p>
+    <div class="kv"><span>phase</span><span>${V.phase ? esc(HOLL[V.phase.holling] || V.phase.holling) + ' · after the ' + esc(V.phase.ritual) : 'not placed yet (no ritual has run)'}</span><span>rule</span><span>${esc(V.rule)}</span></div>
+    <h3>Seeds kept from the last version (${(V.seeds || []).length} of ${esc(V.seeds_max)})</h3>${(V.seeds || []).map((x, i) => `<div class="row" data-k="seed:${i}"><span>${esc(x)}</span></div>`).join('') || '<p>None yet. The next Cleanup or Quarterly review names them.</p>'}
+    ${(V.history || []).length ? '<h3>Closed versions</h3>' + V.history.map(h => `<div style="padding:5px 0;border-bottom:1px solid var(--line)"><b>${esc(h.closed)}</b> → ${esc(h.opened)} <span class="v" style="color:var(--muted)">${esc(String(h.at || '').slice(0, 10))} · ${esc(h.by)}</span>${h.summary ? '<br><span style="color:var(--ink2)">' + esc(h.summary) + '</span>' : ''}${h.seeds.length ? '<br><span style="color:var(--muted)">' + h.seeds.length + ' seed' + (h.seeds.length > 1 ? 's' : '') + '</span>' : ''}</div>`).join('') : ''}
+    <p class="insp i-only" style="margin-top:8px">${esc(D.holling)}</p>${askLink('We are on version ' + V.current + '. What should pass to the next version, and what can we let go?')}`;
+}
+
 function render() {
   const W = svg.clientWidth || 800, H = svg.clientHeight || 600, cx = W / 2, cy = H / 2 + 4, R = Math.max(120, Math.min(W, H) / 2 - 64), small = W < 560;
   const p = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
@@ -143,7 +154,13 @@ function render() {
   // the hand and the centre
   const na = ang(now()), [hx, hy] = p(R - 24, na), d = new Date();
   h += `<line x1="${cx}" y1="${cy}" x2="${hx}" y2="${hy}" stroke="#F3D7A6" stroke-width="1.6" stroke-opacity=".85"/>`;
-  h += `<circle cx="${cx}" cy="${cy}" r="30" fill="#141210" stroke="#F3D7A6" stroke-opacity=".5"/><text x="${cx}" y="${cy + 5}" font-size="15" font-weight="650" fill="#F3D7A6" text-anchor="middle">${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</text>`;
+  const V = VER();
+  // the version: its number in the centre under the time, its seeds as gold points around it
+  if (V) { const sd = V.seeds || [], sr = 40;
+    sd.forEach((x, i) => { const a = -Math.PI / 2 + (i + .5) * 2 * Math.PI / Math.max(sd.length, 1), [sx, sy] = p(sr, a), sel = FOCUS === 'seed:' + i;
+      h += `<circle class="hit" data-k="seed:${i}" cx="${sx}" cy="${sy}" r="${sel ? 4.5 : 3}" fill="#F3D7A6" stroke="${sel ? '#fff' : 'none'}"><title>${esc(x)}</title></circle>`; }); }
+  h += `<g class="hit" data-k="version"><circle cx="${cx}" cy="${cy}" r="30" fill="#141210" stroke="#F3D7A6" stroke-opacity="${FOCUS === 'version' ? 1 : .5}"/><text x="${cx}" y="${cy + (V ? 1 : 5)}" font-size="15" font-weight="650" fill="#F3D7A6" text-anchor="middle">${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</text>`
+    + (V ? `<text x="${cx}" y="${cy + 16}" font-size="11" fill="#D2A35C" text-anchor="middle">${esc(V.current)}</text>` : '') + '</g>';
   svg.innerHTML = h;
   $('foot').textContent = (INSP() ? D.disclaimer + ' ' : '') + 'Times as scheduled in each automation; inner rings are the frequent beats.';
   side();
@@ -153,7 +170,10 @@ function side() {
   const el = $('side'), k = FOCUS || '', r = D.rhythm;
   const T = D.timed.flatMap(t => t.times.map(x => ({ t, at: x }))).sort((a, b) => a.at < b.at ? -1 : 1);
   const n = now(), next = T.find(x => hm(x.at) > n);
-  if (k.startsWith('a:')) { const id = k.slice(2), t = D.timed.find(x => x.id === id) || D.beats.find(x => x.id === id); if (!t) { FOCUS = null; return side(); }
+  const V = VER();
+  if ((k === 'version' || k.startsWith('seed:')) && V) { el.innerHTML = versionHtml(V);
+    if (k.startsWith('seed:')) { const row = el.querySelector(`[data-k="${k}"]`); if (row) row.style.color = '#F3D7A6'; }
+  } else if (k.startsWith('a:')) { const id = k.slice(2), t = D.timed.find(x => x.id === id) || D.beats.find(x => x.id === id); if (!t) { FOCUS = null; return side(); }
     el.innerHTML = `<h2>${esc(t.name)}</h2><p><span class="chip ${esc(t.state)}">${esc(t.state)}</span>${t.times ? esc(t.times.join(', ')) + ' daily' : esc(per(t.period))}</p>
       <div class="kv"><span>agent</span><span>${esc(t.agent || 'the Daemon')}</span>${t.module ? '<span>module</span><span>' + esc(t.module) + '</span>' : ''}<span>period</span><span>${esc(per(t.period))}</span>${srcLine(t.src)}</div>
       ${askLink(t.state === 'error' ? 'Why is the automation "' + t.name + '" failing, and how do we fix it?' : 'What does the automation "' + t.name + '" do, and when did it last run?')}`;
@@ -166,6 +186,7 @@ function side() {
     const errs = D.timed.concat(D.beats).filter(t => t.state === 'error');
     el.innerHTML = `<h2>Today</h2><p>${T.length} scheduled runs a day, ${D.beats.length} background beats${errs.length ? ', <b style="color:#FF6B5A">' + errs.length + ' failing</b>' : ''}.${next ? ' Next: ' + esc(next.t.name) + ' at ' + esc(next.at) + '.' : ''}</p>
       ${errs.length ? '<h3>Failing</h3>' + errs.map(t => t.times ? rowT({ t, at: t.times[0] }) : rowB(t)).join('') : ''}
+      ${V ? `<div class="row" data-k="version"><span>Version ${esc(V.current)}</span><span class="v">${(V.seeds || []).length} seed${(V.seeds || []).length === 1 ? '' : 's'}</span></div>` : ''}
       ${r ? `<h3>The cycle</h3><div class="kv"><span>now</span><span>${esc((r.hour || {}).job || '')}</span><span>cycle</span><span>day ${esc(Math.round(((r.cycle || {}).day || 0) * 10) / 10)} of ${esc((r.cycle || {}).length || '')}</span><span>quarter</span><span>${esc((r.quarter || {}).mode || '')}${r.mode && r.mode.current ? ' (you: ' + esc(r.mode.current) + ')' : ''}</span></div>
         <h3>Next checkpoints</h3>${(r.next || []).map(e => `<div class="row"><span>${esc(e.title)}<span class="i-only insp"> · ${esc(e.sky)}</span></span><span class="v">${esc(e.in_days < 1 ? 'today' : Math.round(e.in_days) + ' d')}</span></div>`).join('')}
         <p class="insp i-only" style="margin-top:8px">${esc(D.holling)}</p><p class="insp i-only">Moon: ${esc((r.moon || {}).label || '')} · season: ${esc((r.season || {}).name || '')} (${esc((r.season || {}).element || '')}). ${esc(D.disclaimer)}</p>` : ''}
@@ -178,7 +199,7 @@ const rowT = x => `<div class="row" data-k="a:${esc(x.t.id)}"><span><b style="fo
 const rowB = b => `<div class="row" data-k="a:${esc(b.id)}"><span>${esc(b.name)}</span><span class="v">${b.state === 'error' ? '<span class="chip error">failing</span>' : esc(per(b.period))}</span></div>`;
 
 svg.addEventListener('click', e => { const t = e.target.closest('[data-k]'); setFocus(t ? (t.dataset.k === FOCUS ? null : t.dataset.k) : null); render(); });
-if (FOCUS && !FOCUS.includes(':')) FOCUS = 'm:' + FOCUS;
+if (FOCUS && !FOCUS.includes(':') && FOCUS !== 'version') FOCUS = 'm:' + FOCUS;
 navLinks(); INSP = inspirations(); render();
 if (HTTP) $('rh').href = '/rhythms.html';
 const ro = new ResizeObserver(() => render()); ro.observe($('stage'));

@@ -689,3 +689,57 @@ def sky(now_s, tz, cfg, days_back=380, days_ahead=400, mode=None, pulse=None, re
             "elements": ELEMENTS, "phases": PHASES, "earth_days": ed, "synodic": SYNODIC,
             "tz_offset_min": int(local(now_s, tz).utcoffset().total_seconds() // 60),
             "pulse": pulse or [], "records": records or []}
+
+
+# Versions: the system lives in numbered versions. Each Cleanup closes a minor version (v1.3 -> v1.4), each Quarterly
+# review a major one (v1.4 -> v2.0). Each closing ritual may carry its seeds: the few things kept for the next version
+# (invariants, decisions still due, gaps that came back, a lesson), at most SEEDS_MAX. Read from the ritual records.
+SEEDS_MAX = 7
+CLOSES = {"cleanup": "minor", "quarterly": "major"}
+
+
+def records_path():
+    return os.path.join(os.environ.get("ALTA_RHYTHM_DIR") or os.path.join(os.path.expanduser("~"), ".local/share/rhythms"),
+                        "records.jsonl")
+
+
+def read_records(path=None):
+    """Every ritual run of records.jsonl (alta-rhythm record), oldest first; [] when there is none."""
+    out = []
+    try:
+        with open(path or records_path(), encoding="utf-8") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("ritual"):
+                    out.append(r)
+    except OSError:
+        return []
+    return sorted(out, key=lambda r: r.get("unix") or 0)
+
+
+def versions(records):
+    """The current version, the seeds it started from, the adaptive-cycle phase placed by the last ritual that ran
+    (planning alpha, check-in r, scorecard K, cleanup omega), and the history of closed versions, newest first."""
+    major, minor, seeds, since, hist, phase = 1, 0, [], None, [], None
+    for r in records or []:
+        rid = r.get("ritual")
+        h = (RITUALS.get(rid) or {}).get("holling")
+        if h in ("alpha", "r", "K", "omega"):
+            phase = {"holling": h, "ritual": rid, "at": r.get("at")}
+        kind = CLOSES.get(rid)
+        if not kind:
+            continue
+        closed = "v%d.%d" % (major, minor)
+        major, minor = (major + 1, 0) if kind == "major" else (major, minor + 1)
+        seeds = [str(x)[:160] for x in (r.get("seeds") or []) if str(x).strip()][:SEEDS_MAX]
+        since = r.get("at")
+        hist.append({"closed": closed, "opened": "v%d.%d" % (major, minor), "by": rid, "at": r.get("at"),
+                     "summary": r.get("summary") or "", "seeds": seeds})
+    return {"current": "v%d.%d" % (major, minor), "since": since, "seeds": seeds, "phase": phase,
+            "reloads": len(hist), "history": list(reversed(hist))[:12], "seeds_max": SEEDS_MAX,
+            "rule": "a Cleanup closes a minor version, a Quarterly review a major one; each passes on at most %d seeds"
+                    % SEEDS_MAX}
+

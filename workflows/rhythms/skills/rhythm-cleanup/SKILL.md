@@ -34,6 +34,7 @@ When: about day 22 of the cycle (the automation sends `rhythm-cleanup for moon-l
 
 ## 5. Close
 - `~/.local/bin/alta-rhythm record cleanup <event_id> --note <note> --summary "<n> endings proposed"`.
+- This record closes the minor version (v1.2 becomes v1.3). Pass what the next version must keep as `--seed "<text>"`, one per seed, at most 7: an ending still waiting for a yes, a limit that keeps being hit, a lesson from what was let go. Fewer is better; none is allowed. `alta-rhythm versions` shows the current version and its seeds.
 - Reply for the owner: the endings with their evidence in one line each, the card ids, the question. The sky name may follow in brackets (last quarter).
 
 ## Where it comes from
