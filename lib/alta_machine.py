@@ -432,6 +432,9 @@ def h1_machine_name(m):
     o = m.out
     o.step("H1")
     name = env("ALTA_COMPUTER_NAME")
+    if P.is_wsl():   # WSL takes the Windows computer's name
+        o.ok(f"{P.computer_name() or '?'} (WSL: the Windows computer's name; rename it in Windows Settings)")
+        return
     if not name:
         o.ok(f"kept: {P.computer_name() or '?'} (set ALTA_COMPUTER_NAME to rename)")
         return

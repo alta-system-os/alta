@@ -19,10 +19,12 @@ os.makedirs(FAKES)
 os.environ.update({"ALTA_PLATFORM_OS": "linux", "HOME": os.path.join(TMP, "home"), "USER": "maria", "CALLS": CALLS,
                    "PATH": FAKES + os.pathsep + "/usr/bin:/bin"})
 for k in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR", "DISPLAY", "WAYLAND_DISPLAY", "ALTA_OPEN_CMD",
-          "ALTA_BOOTSTRAP_OPEN", "ALTA_BOOTSTRAP_BREW", "ALTA_PLATFORM_PKG", "ALTA_PLATFORM_SECURITY", "ALTA_PLATFORM_SUDO"):
+          "ALTA_BOOTSTRAP_OPEN", "ALTA_BOOTSTRAP_BREW", "ALTA_PLATFORM_PKG", "ALTA_PLATFORM_SECURITY", "ALTA_PLATFORM_SUDO",
+          "WSL_DISTRO_NAME", "WSLENV", "ALTA_PLATFORM_SYSTEMD_DIR"):
     os.environ.pop(k, None)
 os.makedirs(os.environ["HOME"])
 os.environ["ALTA_PLATFORM_SUDO"] = os.path.join(FAKES, "sudo")   # never the real sudo
+os.environ["ALTA_PLATFORM_WSL"] = "0"   # plain Linux unless a test says WSL (even when this runs inside WSL)
 sys.path.insert(0, os.path.join(ROOT, "lib"))
 import alta_platform as P  # noqa: E402
 
@@ -79,8 +81,9 @@ def calls():
 def reset(**env):
     open(CALLS, "w").close()
     for k in ("FAKE_ACTIVE", "FAKE_ENABLED", "FAKE_LINGER", "FAKE_INSTALLED", "ALTA_PLATFORM_PKG", "DISPLAY", "FAKE_SHOW",
-              "FAKE_SS", "FAKE_SHA"):
+              "FAKE_SS", "FAKE_SHA", "WSL_DISTRO_NAME", "WSLENV", "ALTA_PLATFORM_SYSTEMD_DIR"):
         os.environ.pop(k, None)
+    os.environ["ALTA_PLATFORM_WSL"] = "0"
     os.environ.update(env)
     P._apt_updated.clear()
 
@@ -311,6 +314,61 @@ reset()
 t("headless: no browser and no terminal window opened, no app bundle",
   P.open_url("https://example.com") is False and P.open_in_terminal("/tmp/x.sh") is False
   and P.open_app("OpenClaw") is False and P.install_app_image("/tmp/x.dmg")[0] is False and calls() == [], calls())
+
+# --- WSL2 on Windows: links in the Windows browser, name and sleep left to Windows, systemd required
+WINBIN = os.path.join(TMP, "winbin")
+os.makedirs(WINBIN)
+for name, body in (("wslview", LOG + '\nexit "${FAKE_WSLVIEW:-0}"'), ("explorer.exe", LOG + "\nexit 1"),
+                   ("powershell.exe", LOG + '\necho "powershell.exe target=$ALTA_OPEN_TARGET wslenv=$WSLENV" >> "$CALLS"'),
+                   ("hostnamectl", LOG + '\n[ "$1 $2" = "hostname --pretty" ] && echo "DESKTOP-MARIA"; exit 0')):
+    with open(os.path.join(WINBIN, name), "w") as f:
+        f.write("#!/bin/bash\n" + body + "\n")
+    os.chmod(os.path.join(WINBIN, name), 0o755)
+url = "http://127.0.0.1:8123/welcome.html?t=abc&x=1"
+reset(ALTA_PLATFORM_WSL="")
+os.environ.pop("ALTA_PLATFORM_WSL")
+os.environ["WSL_DISTRO_NAME"] = "Ubuntu-24.04"
+detected = P.is_wsl()
+os.environ.pop("WSL_DISTRO_NAME")
+t("wsl: WSL_DISTRO_NAME detects WSL; ALTA_PLATFORM_WSL=0 forces plain Linux",
+  detected and (os.environ.update(ALTA_PLATFORM_WSL="0") or not P.is_wsl()))
+path0 = os.environ["PATH"]
+reset(ALTA_PLATFORM_WSL="1", PATH=WINBIN + os.pathsep + path0)
+ok_view = P.open_url(url)
+c1 = calls()
+reset(ALTA_PLATFORM_WSL="1", PATH=WINBIN + os.pathsep + path0, FAKE_WSLVIEW="3")
+ok_explorer = P.open_url(url)
+c2 = calls()
+t("wsl: a URL opens in the Windows browser (wslview first; explorer.exe next, its exit 1 counts), headless or not",
+  ok_view and c1 == ["wslview " + url] and ok_explorer and c2 == ["wslview " + url, "explorer.exe " + url], (c1, c2))
+os.remove(os.path.join(WINBIN, "wslview"))
+os.remove(os.path.join(WINBIN, "explorer.exe"))
+reset(ALTA_PLATFORM_WSL="1", PATH=WINBIN + os.pathsep + path0)
+ok_ps = P.open_url(url)
+c3 = calls()
+t("wsl: without wslview or explorer.exe, PowerShell Start-Process gets the URL through the environment (never argv)",
+  ok_ps and len(c3) == 2 and url not in c3[0] and "Start-Process -FilePath $env:ALTA_OPEN_TARGET" in c3[0]
+  and c3[1] == f"powershell.exe target={url} wslenv=ALTA_OPEN_TARGET", c3)
+reset(ALTA_PLATFORM_WSL="1", PATH=WINBIN + os.pathsep + path0, WSL_DISTRO_NAME="Ubuntu-24.04")
+ok_term = P.open_in_terminal("/home/maria/x.sh")
+c4 = calls()
+t("wsl: a terminal window is a new Windows console running the script in this distribution",
+  ok_term and any("Start-Process wsl.exe" in x for x in c4)
+  and c4[-1] == "powershell.exe target=/home/maria/x.sh wslenv=ALTA_OPEN_TARGET:WSL_DISTRO_NAME", c4)
+reset(ALTA_PLATFORM_WSL="1", PATH=WINBIN + os.pathsep + path0)
+renamed = P.set_computer_name("Maria box", "maria-box")
+t("wsl: name is Windows' (no hostnamectl set-hostname), sleep is Windows' (no systemctl mask), both reported ok",
+  P.computer_name() == "DESKTOP-MARIA" and renamed is False and P.power_server_ok() and P.power_set_server()
+  and "Windows" in P.power_describe() and P.power_settings() == {}
+  and not any("set-hostname" in x or "systemctl" in x for x in calls()), calls())
+reset(ALTA_PLATFORM_WSL="1", ALTA_PLATFORM_SYSTEMD_DIR=os.path.join(TMP, "no-systemd"))
+why = P.supported()
+os.makedirs(os.path.join(TMP, "systemd"))
+os.environ["ALTA_PLATFORM_SYSTEMD_DIR"] = os.path.join(TMP, "systemd")
+t("wsl: without systemd, supported() says how to turn it on (install.ps1 or /etc/wsl.conf); with it, supported",
+  why and "systemd=true" in why and "install.ps1" in why and P.supported() is None, why)
+os.environ["PATH"] = path0
+reset()
 
 # --- everything above: never a macOS command
 mac = open(CALLS + ".macos").read() if os.path.exists(CALLS + ".macos") else ""
