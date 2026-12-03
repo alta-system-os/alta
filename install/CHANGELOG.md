@@ -11,6 +11,8 @@
 - Add the pinned, checksum-verified Electron shell (115.3 MiB arm64 / 119.4 MiB x64); local assembly, ad-hoc signing,
   browser fallback with token rotation, and no remote renderer content.
 - Keep no-TTY/opt-out fallback and stop the local server on install exit or user inactivity.
+- Re-running with a newer pin moves a clean existing Engine (from Alta System OS, HEAD on origin) to it, detached;
+  local changes (path named), local commits or another origin are refused and nothing is changed.
 
 ## v1.2.1 (2026-11-30, Engine v0.2.2)
 
