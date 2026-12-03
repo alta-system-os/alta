@@ -461,7 +461,10 @@ function Invoke-AltaInstall {
     $sudoers = "/etc/sudoers.d/alta-install"
     if ($created) {
         # The password was just chosen here: sudo does not ask it again during this install. Removed right after.
-        [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "$AltaStdinClean > $sudoers.tmp && chmod 0440 $sudoers.tmp && /usr/sbin/visudo -cqf $sudoers.tmp && mv $sudoers.tmp $sudoers") -InputText "$linuxUser ALL=(ALL) NOPASSWD:ALL")
+        # verifypw=any: install.sh starts with `sudo -v`, which still asks for the password while any sudoers rule of the
+        # user lacks NOPASSWD (Ubuntu's %sudo rule does), whatever this NOPASSWD rule says.
+        $r = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "$AltaStdinClean > $sudoers.tmp && chmod 0440 $sudoers.tmp && /usr/sbin/visudo -cqf $sudoers.tmp && mv $sudoers.tmp $sudoers") -InputText "Defaults:$linuxUser verifypw=any`n$linuxUser ALL=(ALL) NOPASSWD:ALL"
+        if ($r.Code -ne 0) { Write-AltaWarn "sudo will ask for the password you just chose (temporary sudo rule refused: $($r.Out))" }
     }
     $url = $AltaInstallShUrl; if ($env:ALTA_INSTALL_URL) { $url = $env:ALTA_INSTALL_URL }
     $savedWslEnv = $env:WSLENV

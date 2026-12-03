@@ -107,7 +107,7 @@ Get-Keepalive | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorActi
 Start-Sleep 2
 $r = Invoke-Schtasks -Arguments @("/Run", "/TN", $AltaTaskName)
 Write-Info "schtasks /Run: $($r.Out)"
-$k = @(); for ($i = 0; $i -lt 30 -and $k.Count -eq 0; $i++) { Start-Sleep 1; $k = Get-Keepalive }
+$k = @(); for ($i = 0; $i -lt 30 -and $k.Count -eq 0; $i++) { Start-Sleep 1; $k = @(Get-Keepalive) }
 Test-Check "logon task started the keepalive" ($k.Count -ge 1)
 if ($k.Count -ge 1) {
     $parent = Get-CimInstance Win32_Process -Filter "ProcessId = $($k[0].ParentProcessId)" -ErrorAction SilentlyContinue
@@ -132,7 +132,7 @@ $out | ForEach-Object { Write-Host "    | $_" }
 Test-Check "uninstall.ps1 says Done" (($out -join "`n") -match "Done\.")
 Test-Check "uninstall: logon task gone" ((Invoke-Schtasks -Arguments @("/Query", "/TN", $AltaTaskName)).Code -ne 0)
 Start-Sleep 2
-Test-Check "uninstall: keepalive stopped" ((Get-Keepalive).Count -eq 0)
+Test-Check "uninstall: keepalive stopped" (@(Get-Keepalive).Count -eq 0)
 Test-Check "uninstall: $distro kept" ((Invoke-Wsl -Arguments @("-l", "-q")).Out -match $distro)
 
 Write-Host ""

@@ -191,7 +191,7 @@ Describe "install.ps1 flow (mocked Windows)" {
         $i.WSLENV -split ":" | Should -Contain "ALTA_ANSWERS/u"
         $i.WSLENV -split ":" | Should -Not -Contain "ALTA_ENGINE_SHA/u"
         $i.WSLENV -split ":" | Should -Contain "ALTA_INSTALL_URL/u"
-        $i.Sudoers | Should -Be "marialopez ALL=(ALL) NOPASSWD:ALL"
+        $i.Sudoers | Should -Be "Defaults:marialopez verifypw=any`nmarialopez ALL=(ALL) NOPASSWD:ALL"
         $global:F.Sudoers | Should -BeNullOrEmpty
         $global:F.RunOnce | Should -BeNullOrEmpty
         Test-Path (Join-Path $env:LOCALAPPDATA "Alta/resume.json") | Should -BeFalse
