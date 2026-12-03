@@ -580,6 +580,25 @@ def human_period(sec):
     return "every %d s" % sec
 
 
+def control_now(m):
+    """Cheng signals (lens_data.control_signals) from the local journals, read only. Overrides for tests:
+    ALTA_LIFE_DIR (lifecycle state), ALTA_REVIEWER_STATE; limits from the "cheng" key of lifecycle.json."""
+    life = os.environ.get("ALTA_LIFE_DIR") or os.path.join(HOME, ".local", "share", "lifecycle")
+    rev = os.environ.get("ALTA_REVIEWER_STATE") or os.path.join(HOME, ".local", "share", "reviewer")
+    cfg = {}
+    try:
+        with open(os.path.join(os.environ.get("ALTA_CONFIG_DIR") or os.path.join(HOME, ".config", "alta"),
+                               "lifecycle.json"), encoding="utf-8") as f:
+            c = json.load(f).get("cheng")
+            cfg = c if isinstance(c, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        return lens_mod().control_signals(life, rev, m.get("activity") or {}, m.get("automations") or [], cfg=cfg)
+    except Exception as e:              # a journal shape we do not know must not break the map
+        return {"error": str(e)[:200], "pairs": []}
+
+
 def lifecycle_lists():
     """(failing names and ids, overdue names, measured_at) from the pulse's status.json; empty and None when the file
     is missing, unreadable or older than LIFECYCLE_STATUS_TTL."""
@@ -970,6 +989,7 @@ def collect(args, sysinfo=None):
     m["automations"], aw = collect_automations(si, mods)
     warns += aw
     m["activity"] = lens_mod().activity(si["os_repo"], mods)
+    m["control"] = control_now(m)
 
     # drawn elements of the owner's layout overlay (companies, devices, interfaces...): MAQUETTE unless linked to a module
     m["layout"], lw = collect_layout(si, cat, m["installs"])
@@ -1457,6 +1477,7 @@ def cmd_live(args):
     else:
         m["automations"], _ = collect_automations(si, mods)
         m["activity"] = lens_mod().activity(si["os_repo"], mods)
+        m["control"] = control_now(m)
     sys.path.insert(0, VIEWS_DIR)
     import galaxy_data
     drawing, _ = load_drawing(si)

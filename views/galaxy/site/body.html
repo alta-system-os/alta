@@ -7,7 +7,7 @@
 <style>
 /* VOICE   calm instrument: who does what in this system, read at a glance
    IDEA    the centre model (Hetu): the Daemon (Earth) at the centre, the four forces on one orbit, every module in its phase
-   PICTURE sheng around the ring, ke across it; a watch-matrix conflict (wu, mismatch, weak control) in red on its ke line
+   PICTURE sheng around the ring, ke across it; a watch-matrix conflict (wu, mismatch, weak control) in red on its ke line, a measured cheng in orange
    RULE    tech first: modules and agents by name; organs, the Earth season and the "why" only with Inspirations on
    COLOUR  galaxy night, the five phase colours as the only hues, sun for the Daemon
    LAYOUT  laptop: the map left, the panel right; phone: map, then panel */
@@ -111,7 +111,8 @@ const svg = $('map');
 
 function force(ph) { return D.forces.find(f => f.phase === ph) || null; }
 function modsOf(ph) { return D.modules.filter(m => m.phase === ph); }
-function issueFor(a, b) { for (const c of D.checks) for (const i of c.issues) if ((c.controller === a && c.phase === b) || (i.kind === 'wu' && c.controller === b && c.phase === a)) return i; return null; }
+const KCOL = i => i.kind === 'cheng' ? '#F2A93B' : '#FF6B5A';
+function issueFor(a, b) { for (const c of D.checks) for (const i of c.issues) if ((c.controller === a && c.phase === b) || (i.kind === 'wu' && c.controller === b && c.phase === a)) return i; const p = ((D.control || {}).pairs || []).find(p => p.controller === a && p.controlled === b && p.state === 'cheng'); return p ? {kind: 'cheng', text: p.pressure.text + ' while ' + p.stagnation.text} : null; }
 function modColor(m) { return m.failing || MOD_BAD[m.state] ? ST.error : (m.state === 'building' ? ST.warn : E[m.phase] || '#8A8F98'); }
 
 function render() {
@@ -119,6 +120,7 @@ function render() {
   const small = W < 560, at = ph => ph === 'Earth' ? [cx, cy] : [cx + POS[ph][0] * R, cy + POS[ph][1] * R];
   let h = `<defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#F3D7A6" fill-opacity=".7"/></marker>
     <marker id="ak" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#8A8F98"/></marker>
+    <marker id="ao" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#F2A93B"/></marker>
     <marker id="ae" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#FF6B5A"/></marker>
     <radialGradient id="sun"><stop offset="0" stop-color="#FFF4DD"/><stop offset=".35" stop-color="#F3D7A6"/><stop offset="1" stop-color="#D2A35C" stop-opacity="0"/></radialGradient></defs>`;
   h += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(255,255,255,.1)" stroke-dasharray="2 6"/>`;
@@ -131,8 +133,8 @@ function render() {
   for (const [a, b] of [['Fire', 'Earth'], ['Earth', 'Metal']]) { const [sx, sy, mx, my, ex, ey] = toward(a, b, 26, 52, 26); h += `<path d="M${sx},${sy} Q${mx},${my} ${ex},${ey}" fill="none" stroke="#F3D7A6" stroke-opacity=".4" stroke-width="1.3" marker-end="url(#ar)"/>`; }
   // ke: straight dashed lines; a watch-matrix issue paints its line red with its kind
   for (const [a, b] of D.ke) { const iss = issueFor(a, b), [sx, sy, mx, my, ex, ey] = toward(a, b, a === 'Earth' ? 50 : 26, b === 'Earth' ? 52 : 26, 0);
-    h += `<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${iss ? '#FF6B5A' : '#8A8F98'}" stroke-opacity="${iss ? .9 : .35}" stroke-dasharray="5 6" marker-end="url(#${iss ? 'ae' : 'ak'})"/>`;
-    if (iss) h += `<text x="${(sx + ex) / 2 + 6}" y="${(sy + ey) / 2 - 6}" font-size="12" fill="#FF6B5A">${esc(iss.kind)}</text>`; }
+    h += `<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${iss ? KCOL(iss) : '#8A8F98'}" stroke-opacity="${iss ? .9 : .35}" stroke-dasharray="5 6" marker-end="url(#${iss ? (iss.kind === 'cheng' ? 'ao' : 'ae') : 'ak'})"/>`;
+    if (iss) h += `<text x="${sx * .3 + ex * .7 + 6}" y="${sy * .3 + ey * .7 - 6}" font-size="12" fill="${KCOL(iss)}">${esc(iss.kind)}</text>`; }
   // the Daemon
   const dm = D.daemon || {}, em = modsOf('Earth');
   h += `<g class="hit" data-k="daemon"><circle cx="${cx}" cy="${cy}" r="46" fill="url(#sun)"/><circle cx="${cx}" cy="${cy}" r="12" fill="#FFF4DD"/></g>`;
@@ -190,6 +192,7 @@ function side() {
     el.innerHTML = `<h2>Who does what</h2><p>${esc(DAEMON())} at the centre, the four forces on one orbit. Each module sits in the phase its <code>architect/views.yaml</code> row names.</p>
       <h3>Needs a look</h3>${bad.map(rowM).join('') || '<p>Nothing failing.</p>'}
       <h3>Watch matrix (ke and sheng)</h3>${iss.map(chk).join('') || (D.checks.length ? '<p>' + D.checks.length + ' rows, all in line with the cycles.</p>' : '<p>No holders in views.yaml.</p>')}
+      <h3>Control strength (cheng, 7 days)</h3>${ctlRows()}
       ${D.branches.length ? '<h3>Building now</h3>' + D.branches.slice(0, 6).map(b => `<div class="row"><span>${esc(b.name.replace('build/', ''))}</span><span class="v">${esc(ago(b.at))}</span></div>`).join('') : ''}
       <h3>Unplaced</h3>${D.modules.filter(m => !m.phase).map(rowM).join('') || '<p>Every module has a phase.</p>'}
       <p class="insp i-only" style="margin-top:14px">Sheng: the mother feeds the child (Water → Wood → Fire → Earth → Metal → Water). Ke: the controller tempers (Water → Fire, Fire → Metal, Metal → Wood, Wood → Earth, Earth → Water). Wu is a control running backwards; cheng is a control that overacts.</p>`;
@@ -197,7 +200,12 @@ function side() {
   for (const r of el.querySelectorAll('[data-k]')) r.onclick = () => { setFocus(r.dataset.k); render(); };
 }
 const rowM = m => `<div class="row" data-k="m:${esc(m.id)}"><span>${esc(m.id)}</span><span class="v">${m.failing ? '<span class="chip error">' + m.failing + ' failing</span>' : esc(m.state)}</span></div>`;
-const chk = c => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(c.function)}</b> · ${esc(c.holder || '')} (${esc(c.phase)})<br><span class="v" style="color:var(--muted)">controller ${esc(c.controller || '—')} ${c.controller_who ? '(' + esc(c.controller_who) + ')' : ''} · mother ${esc(c.mother || '—')}</span>${c.issues.map(i => `<div class="chip error">${esc(i.kind)}</div> <span style="color:#FF6B5A">${esc(i.text)}</span>`).join('<br>')}</div>`;
+const ctlNum = (g, v) => g.unit === 'share' ? Math.round(v * 100) + '%' : String(v);
+const ctlSig = g => !g ? 'no journal' : g.value === null ? esc(g.text) : `${esc(ctlNum(g, g.value))} (limit ${esc(ctlNum(g, g.limit))}): ${esc(g.text)}`;
+const ctlRows = () => { const P = (D.control || {}).pairs || []; if (!P.length) return '<p>Not measured yet.</p>';
+  return P.map(p => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(p.controller)} → ${esc(p.controlled)}</b> · ${esc(p.who)} <span class="chip ${p.state === 'cheng' ? 'warn' : ''}">${p.state === 'unmeasured' ? 'not measured' : esc(p.state)}</span><br><span class="v" style="color:var(--muted)">holds: ${ctlSig(p.pressure)}<br>stalls: ${ctlSig(p.stagnation)}</span></div>`).join('')
+    + '<p class="v" style="color:var(--muted)">Cheng needs both: the controller holds a lot and the controlled side stalls. No journal, no verdict.</p>'; };
+const chk = c => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(c.function)}</b> · ${esc(c.holder || '')} (${esc(c.phase)})<br><span class="v" style="color:var(--muted)">controller ${esc(c.controller || '—')} ${c.controller_who ? '(' + esc(c.controller_who) + ')' : ''} · mother ${esc(c.mother || '—')}</span>${c.issues.map(i => `<div class="chip ${i.kind === 'cheng' ? 'warn' : 'error'}">${esc(i.kind)}</div> <span style="color:${KCOL(i)}">${esc(i.text)}</span>`).join('<br>')}</div>`;
 
 svg.addEventListener('click', e => { const t = e.target.closest('[data-k]'); setFocus(t ? (t.dataset.k === FOCUS ? null : t.dataset.k) : null); render(); });
 if (FOCUS && !FOCUS.includes(':') && FOCUS !== 'daemon') FOCUS = 'm:' + FOCUS;

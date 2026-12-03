@@ -66,7 +66,8 @@ class AltaMapTest(unittest.TestCase):
         self.env = {"ALTA_MAP_HOME": os.path.join(self.tmp, "out"), "ALTA_CONFIG_DIR": os.path.join(self.tmp, "cfg"),
                     "ALTA_SYSTEM_TOML": os.path.join(self.tmp, "cfg", "system.toml"), "ALTA_OS_REPO": "",
                     "ALTA_OWNER": "", "HOME": self.tmp,
-                    "ALTA_AUTOMATIONS_LIST": ""}   # no test reads a real Gateway
+                    "ALTA_AUTOMATIONS_LIST": "",   # no test reads a real Gateway or the real journals
+                    "ALTA_LIFE_DIR": os.path.join(self.tmp, "life"), "ALTA_REVIEWER_STATE": os.path.join(self.tmp, "rev")}
         # an OS repo with a MANIFEST, under <root>/tester-system/tester-os
         self.root = os.path.join(self.tmp, "root")
         self.os_repo = os.path.join(self.root, "tester-system", "tester-os")
@@ -466,6 +467,75 @@ class AltaMapTest(unittest.TestCase):
         self.assertEqual(sorted(p["id"] for p in d["live"]["pulsars"]), ["auto:g1", "auto:g2"])
         for text in (json.dumps(m), open(cache).read(), open(os.path.join(site, "galaxy-data.json")).read()):
             self.assertNotIn("PRIVATE-", text)
+
+    def test_cheng_signals(self):
+        # cheng = the controller holds a lot AND the controlled side stalls, both measured over 7 days; one signal
+        # alone is a strict-but-useful control (ok); a missing journal is `unmeasured`; only counts leave the journals.
+        sys.path.insert(0, os.path.join(REPO, "views", "galaxy"))
+        import lens_data
+        from datetime import datetime
+        now = 1796300000
+        life, rev = os.path.join(self.tmp, "life"), os.path.join(self.tmp, "rev")
+        os.makedirs(os.path.join(life, "guardian"))
+        with open(os.path.join(life, "pulse.jsonl"), "w") as f:
+            for i in range(20):
+                f.write(json.dumps({"ts_s": now - i * 900, "anomalies": ["ram-low(8%)"] if i < 10 else [],
+                                    "vitals": {"heavy": ["build"] if i < 4 else []},
+                                    "escalation": {"budget": {"over": i < 8}}}) + "\n")
+            f.write(json.dumps({"ts_s": now - 9 * 86400, "anomalies": ["old"], "escalation": {"budget": {"over": True}}}) + "\n")
+        with open(os.path.join(life, "guardian", "actions.jsonl"), "w") as f:
+            f.write(json.dumps({"ts": "2026-12-01T10:00:00+0700", "verb": "defer", "marker": "PROPOSED",
+                                "reason": "PRIVATE-REASON"}) + "\n")
+        autos = [{"enabled": True, "agent": "operator", "state": "error", "name": "Ops"},
+                 {"enabled": True, "agent": "main", "state": "ok", "name": "Dreaming"}]
+        act = {"branches": [{"name": "build/a", "at": "2026-11-20T10:00:00+00:00"},
+                            {"name": "build/b", "at": "2026-11-21T10:00:00+00:00"}], "merges_7d": 0}
+        c = lens_data.control_signals(life, rev, act, autos, now_s=now)
+        P = {(p["controller"], p["controlled"]): p for p in c["pairs"]}
+        self.assertEqual(c["pulses"], 20)
+        self.assertEqual(P[("Water", "Fire")]["state"], "cheng")          # 8/20 over budget, Operator job failing
+        self.assertEqual(P[("Water", "Fire")]["pressure"]["value"], 0.4)
+        self.assertEqual(P[("Metal", "Wood")]["state"], "cheng")          # 2 branches > 3 days, no merge in 7 days
+        self.assertEqual(P[("Wood", "Earth")]["state"], "ok")             # heavy + low RAM 4 times, memory jobs fine
+        self.assertEqual(P[("Fire", "Metal")]["state"], "unmeasured")     # no reviewer state dir
+        self.assertEqual(P[("Earth", "Water")]["state"], "unmeasured")
+        self.assertNotIn("PRIVATE-", json.dumps(c))
+        os.makedirs(rev)
+        for i in (1, 2, 3, 4, 5):
+            os.makedirs(os.path.join(rev, datetime.fromtimestamp(now - i * 86400).strftime("%Y-%m-%d")))
+        c = lens_data.control_signals(life, rev, act, autos, now_s=now, cfg={"busy_share": 0.9})
+        P = {(p["controller"], p["controlled"]): p for p in c["pairs"]}
+        self.assertEqual((P[("Fire", "Metal")]["state"], P[("Fire", "Metal")]["stagnation"]["value"]), ("ok", 2))
+        c = lens_data.control_signals(os.path.join(self.tmp, "none"), rev, {}, [], now_s=now)
+        self.assertEqual({p["state"] for p in c["pairs"]}, {"unmeasured"})
+
+    def test_cheng_on_body_lens(self):
+        # the live map carries the cheng signals; the Body lens marks the watch row of a measured cheng pair
+        import time
+        life = self.env["ALTA_LIFE_DIR"]
+        os.makedirs(life)
+        with open(os.path.join(life, "pulse.jsonl"), "w") as f:
+            for i in range(8):
+                f.write(json.dumps({"ts_s": int(time.time()) - i * 900, "anomalies": [],
+                                    "escalation": {"budget": {"over": True}}}) + "\n")
+        lst = os.path.join(self.tmp, "list.json")
+        open(lst, "w").write(json.dumps({"jobs": [{"id": "o1", "name": "Ops", "agentId": "operator", "enabled": True,
+                                                   "schedule": {"kind": "every", "everyMs": 600000},
+                                                   "state": {"consecutiveErrors": 3}}]}))
+        self.env["ALTA_AUTOMATIONS_LIST"] = lst
+        views = os.path.join(self.os_repo, "architect")
+        os.makedirs(views)
+        open(os.path.join(views, "views.yaml"), "w").write(textwrap.dedent("""\
+            holders:
+              run: {element: Fire, holder: "operator", watched_by: {controller: {element: Water, who: "g"}, mother: {element: Wood, who: "a"}}}
+            """))
+        page, d, site = self.galaxy_build()
+        rc, out, err = run("live", "--json", "--alta-root", self.root, env=self.env)
+        self.assertEqual(rc, 0, err)
+        b = json.loads(out)["body"]
+        self.assertEqual([p["state"] for p in b["control"]["pairs"] if p["controller"] == "Water"], ["cheng"])
+        self.assertEqual([i["kind"] for c in b["checks"] for i in c["issues"]], ["cheng"])
+        self.assertIn("Control strength", open(os.path.join(site, "body.html"), encoding="utf-8").read())
 
     def test_live_map_and_lens_pages(self):
         # phase 1-3: build writes the Body and Cycles pages next to the galaxy; `live --json` returns the galaxy, body

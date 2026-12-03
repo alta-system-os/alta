@@ -172,8 +172,24 @@ One map, three lenses, the same data (`system-map.json`), plus the rhythm clock:
 | Lens | Page | Shows |
 |---|---|---|
 | Galaxy | `site/index.html` (`/galaxy.html` in the app) | what exists and runs; pulsars = the automations |
-| Body | `site/body.html` (template `site/body.html`, data from `lens_data.py`) | the centre model (Hetu): the Daemon (Earth) at the centre, the four core agents on one orbit, each module in the phase of its `architect/views.yaml` `cycle.element`; sheng around the ring, ke across it; the watch matrix checked against both cycles (`wu` = reversed control, `mismatch`, `weak` = the controller's own automations fail, `unwatched`) |
+| Body | `site/body.html` (template `site/body.html`, data from `lens_data.py`) | the centre model (Hetu): the Daemon (Earth) at the centre, the four core agents on one orbit, each module in the phase of its `architect/views.yaml` `cycle.element`; sheng around the ring, ke across it; the watch matrix checked against both cycles (`wu` = reversed control, `mismatch`, `weak` = the controller's own automations fail, `unwatched`, `cheng` = a measured control that overacts) |
 | Cycles | `site/cycles.html` | the 24 h clock in twelve two-hour slots (job first), every enabled automation at its daily times, faster ones as inner beats, module slots from `views.yaml`, the cycle's next checkpoints |
+
+Cheng (a control that overacts) is measured, never guessed: `lens_data.control_signals()` scores each ke pair over
+7 days from the local journals, read only and counts only. A pair is `cheng` only when the controller holds a lot AND
+the controlled side stalls; one signal alone is a strict but useful control. A missing journal = `not measured`.
+
+| Pair | Holds (pressure) | Stalls (stagnation) |
+|------|------------------|---------------------|
+| Metal → Wood (Reviewer over Architect) | build/* branches waiting > 3 days (git) | no merge in 7 days (git) |
+| Water → Fire (Guardian over Operator) | share of pulses with the Operator over budget (`lifecycle/pulse.jsonl`), Guardian holds (`lifecycle/guardian/actions.jsonl`: budget lowered, card deferred, delete refused) | Operator automations failing or overdue |
+| Fire → Metal (Operator over Reviewer) | share of pulses with an open anomaly | daily reviews missed (`~/.local/share/reviewer/<date>/`) |
+| Wood → Earth (builds over the Daemon) | pulses with a heavy job while RAM is low | the Daemon's own automations failing or overdue |
+| Earth → Water | not measured yet | |
+
+Limits: `CHENG_DEFAULTS` in `lens_data.py`, overridden by the `"cheng"` key of `~/.config/alta/lifecycle.json`. The
+Body lens paints a cheng ke line orange and lists every pair under "Control strength". Test overrides: `ALTA_LIFE_DIR`,
+`ALTA_REVIEWER_STATE`.
 
 Tech first: organs, the organ clock, the moon and the seasons show only with **Inspirations** on, always with the line
 "A metaphor for system tasks, not health advice." The moon sets the review cadence; the adaptive-cycle phase comes
