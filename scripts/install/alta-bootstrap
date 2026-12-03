@@ -181,6 +181,7 @@ except ImportError:  # /usr/bin/python3 is 3.9: install.sh installs python@3.13
 ENGINE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.path.insert(0, os.path.join(ENGINE, "lib"))
 import alta_owner  # noqa: E402  linked_files / ENGINE_MARKER: one definition of a linked command (folder layout)
+import alta_platform as P  # noqa: E402  user services (launchd on macOS, systemd --user on Linux) and other OS calls
 HOME = os.path.expanduser("~")
 CORE_AGENTS = ["operator", "reviewer", "guardian", "architect"]   # R-050: the five core agents, each with an Engine template
 RESERVED_SLUGS = {"alta", "altasystem"}
@@ -194,7 +195,7 @@ LINK_DIR = os.path.join(HOME, ".local", "bin")
 STATE_DIR = os.path.join(HOME, ".local", "state", "alta", "bootstrap")
 LOCK_PATH = os.path.join(STATE_DIR, "lock")   # known issues R1-R3: one apply at a time, in the one state dir
 WORKSHOP_SKILLS = os.path.join(HOME, ".openclaw", "agents", "main", "agent", "workshop-skills")   # X6
-LA_DIR = os.path.join(HOME, "Library", "LaunchAgents")
+LA_DIR = P.user_services_dir()   # ~/Library/LaunchAgents (macOS); the plists systemd units come from (Linux)
 GBRAIN_MCP = "ai.altasystem.gbrain-mcp"                    # G1: the one shared `gbrain serve --http`
 GALAXY_JOB = "ai.altasystem.galaxy-status"                 # S5: `alta-map build` every 15 min (module galaxy)
 PULSE_JOB = "ai.altasystem.pulse"                          # S5: pulse.py --once at minute 05 of every hour (module lifecycle, no LLM)
@@ -208,6 +209,8 @@ OLLAMA_CHAT_KEYS = ("chat_model", "expansion_model", "models.default", "models.t
                     "models.dream.synthesize", "models.dream.synthesize_verdict", "models.dream.patterns",
                     "models.dream.triage")
 GBRAIN_AUTOPILOT = "com.gbrain.autopilot"                  # E11 (gbrain-local): written by `gbrain autopilot --install`
+GBRAIN_AUTOPILOT_UNIT = "gbrain-autopilot"                  # its systemd --user unit on Linux (gbrain --target linux-systemd)
+LINT_OK = "plutil -lint OK" if P.NAME == "macos" else "parsed"   # what render_plist checked
 # S3 store (decision gbrain-store = homebrew-postgres, {{OWNER_NAME}} 2026-11-27 ~15:10, card a041b54c): the brain lives in a
 # native Homebrew Postgres + pgvector on 127.0.0.1:5432, database gbrain; no Docker in the default install.
 # The Postgres major follows pgvector (rc18): Homebrew's pgvector bottle only ships the extension for the postgresql@N
@@ -347,8 +350,20 @@ def oc_bin():
     return os.environ.get("ALTA_BOOTSTRAP_OPENCLAW", "openclaw")
 
 
-def launchctl_bin():
-    return os.environ.get("ALTA_BOOTSTRAP_LAUNCHCTL", "/bin/launchctl")
+def svc_label(target):
+    return target.rsplit("/", 1)[-1]   # gui/<uid>/<label> -> label
+
+
+def svc_loaded(target):
+    return P.service_status(svc_label(target))
+
+
+def svc_restart(target):
+    return P.service_restart(svc_label(target))
+
+
+def svc_unload(target):
+    return P.service_unload(svc_label(target))
 
 
 def glab_api(path, method="GET", fields=None, host=DEFAULT_HOST):
@@ -642,7 +657,7 @@ def owner_phase(opts, ctx):
         glab_api(f"groups/{urllib.parse.quote(group, safe='')}", host=host)
     if st == "later":
         R.line("SKIP", "O2 group", f"hosting later: {group} on {host} is set up with the owner afterwards (Guardian); "
-                                   "the system is on this Mac only until then")
+                                   f"the system is on {P.HERE} only until then")
     elif st == "ok":
         vis = (g or {}).get("visibility")
         st_u, me = glab_api("user", host=host)
@@ -1233,9 +1248,9 @@ def local_core_step(ctx, opts):
     Turning hosting on later (hosting = "gitlab", apply) creates the project and seed_core adds origin and pushes."""
     local = os.path.join(HOME, "alta_system", ctx["group"], "core")
     if os.path.isdir(os.path.join(local, ".git")) and run(["git", "-C", local, "log", "-1", "--format=%h"])[1].strip():
-        R.line("OK", "O3 core", f"{short(local)} on this Mac (hosting later)")
+        R.line("OK", "O3 core", f"{short(local)} on {P.HERE} (hosting later)")
         return True
-    R.line("DIFF", "O3 core", f"create {short(local)} from the owner template, on this Mac only (hosting later)")
+    R.line("DIFF", "O3 core", f"create {short(local)} from the owner template, on {P.HERE} only (hosting later)")
     if opts["mode"] != "apply":
         return True
     try:
@@ -2482,6 +2497,8 @@ def render_plist(path):
         # HOME in ~/.openclaw/tmp, the node's TMPDIR) would be rewritten a second time.
         text = re.sub(re.escape(th) + r"(?=[/<])", lambda m: HOME, text)
     text, _ = render(text, {"OWNER_HOME": HOME, "home": HOME})
+    if P.NAME != "macos":   # the templates log to ~/Library/Logs/<job>/: the platform's log folder instead
+        text = re.sub(re.escape(os.path.join(HOME, "Library", "Logs")) + r"(?=[/<])", lambda m: P.logs_dir(), text)
     problems = []
     try:
         d = plistlib.loads(text.encode("utf-8"))
@@ -2505,6 +2522,8 @@ def render_plist(path):
                 yield from strings(x)
     problems += [f"value starts with ~ ({s[:40]!r})" for s in strings(d) if s.startswith("~")]
     problems += [f"placeholder not rendered ({s[:40]!r})" for s in strings(d) if PLACEHOLDER_RE.search(s)]
+    if not os.path.exists("/usr/bin/plutil"):   # Linux: plistlib parsed it above; the systemd units come from that
+        return text, problems
     with tempfile.NamedTemporaryFile("w", suffix=".plist", delete=False, encoding="utf-8") as f:
         f.write(text)
     rc, out, err = run(["/usr/bin/plutil", "-lint", f.name])
@@ -2543,17 +2562,17 @@ def workflow_launchagent(argv):
         with open(dst, "x", encoding="utf-8") as f:
             f.write(text)
     if mode == "apply":
-        os.makedirs(os.path.join(HOME, "Library", "Logs", "external-drive-ingest"), exist_ok=True)
+        os.makedirs(os.path.join(P.logs_dir(), "external-drive-ingest"), exist_ok=True)
     if no_load:
         print("OK external-drive-ingest LaunchAgent rendered/linted (not loaded)")
         return 0
     target = f"gui/{os.getuid()}/{label}"
-    if run([launchctl_bin(), "print", target])[0] != 0:
+    if not svc_loaded(target):
         if mode != "apply":
             print("DIFF load " + label)
             return int(mode == "check")
-        rc, out, err = run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
-        if run([launchctl_bin(), "print", target])[0] != 0:
+        rc, out, err = P.service_bootstrap(dst)
+        if not svc_loaded(target):
             print(f"FAIL {label} not loaded: {rc} {(err or out).strip()[:160]}")
             return 1
     print("OK external-drive-ingest LaunchAgent installed and loaded")
@@ -3080,10 +3099,10 @@ def sb_autostart(opts, ctx):
         if open(dst, encoding="utf-8").read() != text:
             R.line("WARN", w, f"{short(dst)} differs from the rendered template: kept as it is (never replaced)")
     else:
-        R.line("DIFF", w, f"install {short(dst)} (open -g -a Docker at login; absolute paths, plutil -lint OK)")
+        R.line("DIFF", w, f"install {short(dst)} (open -g -a Docker at login; absolute paths, {LINT_OK})")
         status = "diff"
     target = f"gui/{os.getuid()}/{DOCKER_AUTOSTART}"
-    loaded = run([launchctl_bin(), "print", target])[0] == 0
+    loaded = svc_loaded(target)
     if not loaded:
         R.line("DIFF", w, f"load {DOCKER_AUTOSTART}")
         status = "diff"
@@ -3097,8 +3116,8 @@ def sb_autostart(opts, ctx):
         with open(dst, "x", encoding="utf-8") as f:   # 'x': never overwrites
             f.write(text)
     if not loaded:
-        rc, out, err = run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
-        if run([launchctl_bin(), "print", target])[0] != 0:
+        rc, out, err = P.service_bootstrap(dst)
+        if not svc_loaded(target):
             R.line("FAIL", w, f"{DOCKER_AUTOSTART} not loaded after bootstrap (exit {rc}: {(err or out).strip()[:120]})")
             return "fail"
     R.line("OK", w, f"{DOCKER_AUTOSTART} installed and loaded")
@@ -3127,9 +3146,17 @@ def brew_env():
     return dict(os.environ, HOMEBREW_NO_AUTO_UPDATE="1")
 
 
+def pg_distro():
+    """True on a Linux whose packages come from apt or dnf (not Homebrew): the brain's Postgres is the distribution's
+    binaries running the owner's own cluster as a systemd --user service (s3_postgres_linux)."""
+    return P.NAME == "linux" and P.pkg_manager() in ("apt", "dnf")
+
+
 def pg_formula():
     """The postgresql@N formula pgvector ships the extension for (lowest of its build dependencies in `brew info
     --json=v2 pgvector`), PG_FALLBACK when brew is missing or does not answer. Read once per run."""
+    if "formula" not in PG_CHOICE and pg_distro():
+        PG_CHOICE["formula"] = f"postgresql@{P.pg_major() or 16}"
     if "formula" not in PG_CHOICE:
         f = PG_FALLBACK
         b = brew_bin()
@@ -3156,6 +3183,8 @@ def pg_bin(name, formula=None):
     """psql / createdb / pg_isready of a Homebrew Postgres formula (keg-only: not on PATH), pg_formula() by default.
     ALTA_BOOTSTRAP_PG_BIN (tests)."""
     d = os.environ.get("ALTA_BOOTSTRAP_PG_BIN")
+    if not d and pg_distro():
+        d = P.pg_bindir() or "/usr/bin"
     if not d:
         b = brew_bin()
         prefix = os.path.dirname(os.path.dirname(b)) if os.path.isabs(b) else "/opt/homebrew"
@@ -3239,13 +3268,15 @@ def pg_cluster_empty(formula):
 
 
 def pg_listen_problems():
-    """Every TCP listener on PG_PORT that is not loopback (lsof -F n: n127.0.0.1:5432, n[::1]:5432, n*:5432)."""
-    rc, out, _ = run([lsof_bin(), "-nP", f"-iTCP:{PG_PORT}", "-sTCP:LISTEN", "-Fn"], timeout=30)
+    """Every TCP listener on PG_PORT that is not loopback (lsof -F n: n127.0.0.1:5432, n[::1]:5432, n*:5432; ss on
+    Linux)."""
+    if P.NAME == "linux":
+        addrs = P.tcp_listen_addrs(PG_PORT)
+    else:
+        rc, out, _ = run([lsof_bin(), "-nP", f"-iTCP:{PG_PORT}", "-sTCP:LISTEN", "-Fn"], timeout=30)
+        addrs = [ln[1:].rsplit(":", 1)[0] for ln in out.splitlines() if ln.startswith("n")]
     bad = []
-    for ln in out.splitlines():
-        if not ln.startswith("n"):
-            continue
-        addr = ln[1:].rsplit(":", 1)[0]
+    for addr in addrs:
         if addr.startswith("127.") or addr in ("[::1]", "localhost"):
             continue
         a = "0.0.0.0" if addr in ("*", "0.0.0.0", "[::]") else addr
@@ -3274,6 +3305,8 @@ def s3_postgres(opts, ctx):
     vector extension in it. Another Homebrew Postgres running on 5432 (a previous run's postgresql@17) is stopped only
     when it holds no data (no database but an empty gbrain); one with data is a FAIL and is never touched. plan and
     check only read (brew info/list/services list, pg_isready, lsof, SELECT); a rerun keeps what is there."""
+    if pg_distro():
+        return s3_postgres_linux(opts, ctx)
     w = "S3 postgres"
     apply = opts["mode"] == "apply"
     brew = brew_bin()
@@ -3371,11 +3404,18 @@ def s3_postgres(opts, ctx):
             S3["pg"] = "blocked"
             return "fail"
         status = "changed"
+    return pg_finish(w, apply, status, pgf, later, f"set listen_addresses = 'localhost' in the {pgf} postgresql.conf, "
+                     f"restart it with brew services restart {pgf}", f"Homebrew {pgf}", "`brew services list` shows the "
+                     "Homebrew ones; otherwise Postgres.app or another install")
+
+
+def pg_finish(w, apply, status, pgf, later, listen_fix, what, others):
+    """The part of S3 postgres every system shares, once a Postgres answers on PG_HOST:PG_PORT: loopback only, the
+    expected major, database gbrain, vector in it."""
     bad = pg_listen_problems()
     if bad:
         R.line("FAIL", w, f"something listens on {', '.join(a + ':' + str(PG_PORT) for a in bad)}: nothing may listen "
-               f"on 0.0.0.0; set listen_addresses = 'localhost' in the {pgf} postgresql.conf, restart it with "
-               f"brew services restart {pgf}, then re-run")
+               f"on 0.0.0.0; {listen_fix}, then re-run")
         S3["pg"] = "blocked"
         return "fail"
     rc, out, err = pg_sql("postgres", "SHOW server_version_num")
@@ -3384,8 +3424,7 @@ def s3_postgres(opts, ctx):
     if major != pg_major(pgf):
         R.line("FAIL", w, f"the Postgres answering on {PG_HOST}:{PG_PORT} is "
                + (f"version {major}" if major else f"unreadable ({(err or out).strip()[:120]})")
-               + f", not Homebrew {pgf} (the major pgvector supports): stop it (`brew services list` shows the Homebrew "
-               "ones; otherwise Postgres.app or another install), then re-run")
+               + f", not {what} (the major pgvector supports): stop it ({others}), then re-run")
         S3["pg"] = "blocked"
         return "fail"
     rc, out, err = pg_sql("postgres", f"SELECT 1 FROM pg_database WHERE datname = '{PG_DB}'")
@@ -3420,10 +3459,109 @@ def s3_postgres(opts, ctx):
             S3["pg"] = "blocked"
             return "fail"
         status = "changed"
-    R.line("OK", w, f"{pgf} + pgvector " + ("set up" if status == "changed" else "running")
+    R.line("OK", w, f"{what if pg_distro() else pgf} + pgvector " + ("set up" if status == "changed" else "running")
            + f" on {PG_HOST}:{PG_PORT} (localhost only, nothing on 0.0.0.0), database {PG_DB} with vector")
     S3["pg"] = "ok"
     return "ok"
+
+
+PG_SERVICE = "ai.altasystem.postgres"                       # S3 on Linux (apt/dnf): the owner's cluster, systemd --user
+
+
+def s3_postgres_linux(opts, ctx):
+    """S3 postgres on a Linux with apt or dnf (decision 2026-12-03, option B): the distribution's server + pgvector
+    packages (apt: Debian's default main cluster turned off first, so no system cluster listens), the owner's own
+    cluster in ~/.local/share/alta/postgres (initdb as the owner, trust on 127.0.0.1 like Homebrew's), run by the
+    systemd --user service ai.altasystem.postgres on 127.0.0.1:5432 only, then the shared tail (pg_finish). A cluster
+    already on 5432 (a system one, another install) is never stopped or changed: pg_finish names it. plan and check
+    only read."""
+    w = "S3 postgres"
+    apply = opts["mode"] == "apply"
+    major = P.pg_major()
+    pgf = f"postgresql@{major}" if major else "postgresql"
+    what = f"PostgreSQL {major}" if major else "PostgreSQL"
+    data = P.pg_data_dir()
+    short = data.replace(HOME, "~", 1)
+    unit = f"{PG_SERVICE} (systemd --user, {PG_HOST}:{PG_PORT}, localhost only)"
+    later = [f"start it: {unit}", f"createdb {PG_DB} (owner {pg_user()})", f"CREATE EXTENSION vector in {PG_DB}"]
+    status = "ok"
+
+    def planned(lines):
+        for x in lines:
+            R.line("DIFF", w, x)
+        S3["pg"] = "planned"
+        return "diff"
+
+    pkgs = P.pg_packages()
+    if not pkgs:
+        need("postgres", "cannot tell which PostgreSQL the distribution ships (apt-cache depends postgresql gave no "
+             "postgresql-N): install postgresql-N and postgresql-N-pgvector by hand, then re-run",
+             answer="re-run once they are installed")
+        S3["pg"] = "blocked"
+        return "fail"
+    missing = P.pg_missing()
+    if missing:
+        R.line("DIFF", w, f"install {' '.join(missing)}" + (" (Debian's default main cluster turned off first)"
+                                                              if P.pkg_manager() == "apt" else ""))
+        if not apply:
+            return planned([f"create the owner's cluster in {short} (initdb)"] + later)
+        R.line("INFO", w, f"installing {' '.join(missing)}")
+        ok, detail = P.pg_install(missing)
+        if not ok or P.pg_missing():
+            need("postgres", f"{detail or 'install of ' + ' '.join(missing) + ' did not complete'}: install them by "
+                 "hand, then re-run", answer="re-run once they are installed")
+            S3["pg"] = "blocked"
+            return "fail"
+        major = P.pg_major()
+        pgf, what = f"postgresql@{major}", f"PostgreSQL {major}"
+        PG_CHOICE["formula"] = pgf
+        status = "changed"
+    if not os.path.isfile(os.path.join(data, "PG_VERSION")):
+        R.line("DIFF", w, f"create the owner's cluster in {short} (initdb, empty)")
+        if not apply:
+            return planned(later)
+        if os.path.isdir(data) and os.listdir(data):
+            R.line("FAIL", w, f"{data} exists without PG_VERSION and is not empty: alta-bootstrap never touches it; "
+                   "move it aside, then re-run")
+            S3["pg"] = "blocked"
+            return "fail"
+        rc, out, err = P.pg_initdb(data, pg_user())
+        if rc != 0 or not os.path.isfile(os.path.join(data, "PG_VERSION")):
+            R.line("FAIL", w, f"initdb {short} (exit {rc}): {script_failure(out, err)[:200]}")
+            S3["pg"] = "blocked"
+            return "fail"
+        R.line("OK", w, f"cluster created in {short} (initdb)")
+        status = "changed"
+    dst = os.path.join(LA_DIR, PG_SERVICE + ".plist")
+    import plistlib
+    text = plistlib.dumps(P.pg_service_plist(PG_SERVICE, data, PG_HOST, PG_PORT)).decode("utf-8")
+    try:
+        same = open(dst, encoding="utf-8").read() == text
+    except OSError:
+        same = False
+    loaded = svc_loaded(PG_SERVICE)
+    if not same or not loaded:
+        if not loaded and pg_ready():   # something else answers on 5432: pg_finish names it, nothing starts over it
+            return pg_finish(w, apply, status, pgf, later, f"it is not {PG_SERVICE}", what,
+                             "`systemctl list-units 'postgresql*'` shows a system cluster")
+        R.line("DIFF", w, later[0] if not loaded else f"update {PG_SERVICE} (its command changed) and restart it")
+        if not apply:
+            return planned(later[1:])
+        os.makedirs(LA_DIR, exist_ok=True)
+        with open(dst, "w", encoding="utf-8") as f:
+            f.write(text)
+        rc, out, err = P.service_bootstrap(dst)
+        if loaded:
+            svc_restart(PG_SERVICE)
+        if not pg_wait():
+            R.line("FAIL", w, f"{PG_SERVICE} (exit {rc}: {(err or out).strip()[:120]}): Postgres does not answer on "
+                   f"{PG_HOST}:{PG_PORT} within {os.environ.get('ALTA_BOOTSTRAP_PG_WAIT', '60')}s; look with "
+                   f"`journalctl --user -u {PG_SERVICE}` and {os.path.join(P.logs_dir(), 'postgres')}")
+            S3["pg"] = "blocked"
+            return "fail"
+        status = "changed"
+    return pg_finish(w, apply, status, pgf, later, f"{PG_SERVICE} listens on {PG_HOST} only; stop what else does",
+                     what, "`systemctl list-units 'postgresql*'` shows a system cluster")
 
 
 DB_URL_RE = re.compile(r"^postgres(?:ql)?://(?:[^@/?]*@)?(\[[^\]]*\]|[^/:?]*)(?::(\d+))?(?:/([^?]*))?(?:\?|$)", re.I)
@@ -3484,7 +3622,7 @@ def brain_gate(status):
     where = f"the native Postgres {PG_HOST}:{PG_PORT}/{PG_DB}"
     if eng != "postgres":
         return False, (f"gbrain runs on {eng or 'an unknown engine'} (gbrain engine status --json): the shared serve "
-                       f"needs {where} (Homebrew {pg_formula()}, known issue G1); move the brain there (gbrain "
+                       f"needs {where} ({'' if pg_distro() else 'Homebrew '}{pg_formula()}, known issue G1); move the brain there (gbrain "
                        "playbook, requirement), then re-run")
     m = DB_URL_RE.match(url)
     host, port, db = (m.group(1), m.group(2) or "5432", m.group(3) or "") if m else ("", "", "")
@@ -3581,10 +3719,10 @@ def s3_gbrain_serve(opts, ctx):
         if open(dst, encoding="utf-8").read() != text:
             R.line("WARN", w, f"{short(dst)} differs from the rendered template: kept as it is")
     else:
-        R.line("DIFF", w, f"install {short(dst)} (absolute paths, plutil -lint OK)")
+        R.line("DIFF", w, f"install {short(dst)} (absolute paths, {LINT_OK})")
         status = "diff"
     target = f"gui/{os.getuid()}/{GBRAIN_MCP}"
-    loaded = run([launchctl_bin(), "print", target])[0] == 0
+    loaded = svc_loaded(target)
     if not loaded:
         R.line("DIFF", w, f"load {GBRAIN_MCP} (127.0.0.1:3131, one serve for every session)")
         status = "diff"
@@ -3596,10 +3734,10 @@ def s3_gbrain_serve(opts, ctx):
             os.makedirs(LA_DIR, exist_ok=True)
             with open(dst, "x", encoding="utf-8") as f:   # 'x': never overwrites
                 f.write(text)
-        os.makedirs(os.path.join(HOME, "Library", "Logs", "gbrain-mcp"), exist_ok=True)   # launchd creates no log dir
+        os.makedirs(os.path.join(P.logs_dir(), "gbrain-mcp"), exist_ok=True)   # launchd creates no log dir
         if not loaded:
-            rc, out, err = run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
-            if run([launchctl_bin(), "print", target])[0] != 0:
+            rc, out, err = P.service_bootstrap(dst)
+            if not svc_loaded(target):
                 R.line("FAIL", w, f"{GBRAIN_MCP} not loaded after bootstrap (exit {rc}: {(err or out).strip()[:120]})")
                 return "fail"
         R.line("OK", w, f"{GBRAIN_MCP} installed and loaded")
@@ -3677,7 +3815,7 @@ def embeddings_choice(opts, prog, cur):
         return "cloud", "kept"
     default = "cloud" if keyed else "ollama"
     if opts["mode"] == "apply":
-        a = (ask("Brain embeddings: ollama (local, nothing leaves this Mac) or cloud (your OpenAI/Voyage key)",
+        a = (ask(f"Brain embeddings: ollama (local, nothing leaves {P.HERE}) or cloud (your OpenAI/Voyage key)",
                  default=default, opts=opts) or "").strip().lower()
         if a:
             return a, "asked"
@@ -3714,26 +3852,34 @@ def s3_embeddings(opts, ctx):
         return "ok"
     ob = ollama_bin()
     if not ob or not os.access(ob, os.X_OK):
-        need("ollama", "ollama is not installed (install.sh installs it: brew install ollama), then re-run",
-             answer="brew install ollama, then re-run")
+        need("ollama", f"ollama is not installed (install.sh installs it: {P.pkg_hint('ollama')}), then re-run",
+             answer=f"{P.pkg_hint('ollama')}, then re-run")
         return "ok"
     tpl = os.path.join(ENGINE, "launchagents", OLLAMA_JOB + ".plist")
     dst = os.path.join(LA_DIR, OLLAMA_JOB + ".plist")
     target = f"gui/{os.getuid()}/{OLLAMA_JOB}"
-    present = os.path.exists(dst)
-    loaded = run([launchctl_bin(), "print", target])[0] == 0
+    # Linux: Ollama's own installer runs it as the system service ollama.service on 127.0.0.1:11434; reused as it is,
+    # never doubled by a user service on the same port.
+    sysd = P.NAME == "linux" and P.system_service("ollama")[0]
+    job = "ollama.service (the system service Ollama's installer set up)" if sysd else OLLAMA_JOB
+
+    def ollama_loaded():
+        return P.system_service("ollama")[1] if sysd else svc_loaded(target)
+
+    present = sysd or os.path.exists(dst)
+    loaded = ollama_loaded()
     models = ollama_models(ob)
     miss = [m for m in (OLLAMA_EMBED, OLLAMA_CHAT) if models is None or m not in models]
     chat_off = chat_routes_to_set(prog)
     embed_off = cur != f"ollama:{OLLAMA_EMBED}"
     if present and loaded and models is not None and not miss and not chat_off and not embed_off:
-        R.line("OK", w, f"local Ollama: {OLLAMA_JOB} loaded, {OLLAMA_EMBED} + {OLLAMA_CHAT} present, gbrain embeds with "
+        R.line("OK", w, f"local Ollama: {job} loaded, {OLLAMA_EMBED} + {OLLAMA_CHAT} present, gbrain embeds with "
                f"ollama:{OLLAMA_EMBED}, chat routes on ollama:{OLLAMA_CHAT} ({how})")
         return "ok"
     if not present:
         R.line("DIFF", w, f"install {OLLAMA_JOB} (ollama serve on 127.0.0.1:11434) from the Engine template and load it")
     elif not loaded:
-        R.line("DIFF", w, f"load {OLLAMA_JOB} ({short(dst)} kept as it is)")
+        R.line("DIFF", w, f"start {job}" if sysd else f"load {OLLAMA_JOB} ({short(dst)} kept as it is)")
     if miss:
         R.line("DIFF", w, f"pull {', '.join(miss)} (ollama pull; a few GB the first time)")
     if chat_off:
@@ -3762,13 +3908,13 @@ def s3_embeddings(opts, ctx):
             R.line("FAIL", w, f"{OLLAMA_JOB}.plist: " + "; ".join(problems))
             return "fail"
         os.makedirs(LA_DIR, exist_ok=True)
-        os.makedirs(os.path.join(HOME, "Library", "Logs", "ollama"), exist_ok=True)
+        os.makedirs(os.path.join(P.logs_dir(), "ollama"), exist_ok=True)
         with open(dst, "x", encoding="utf-8") as f:   # 'x': never overwrites
             f.write(text)
-    if run([launchctl_bin(), "print", target])[0] != 0:
-        run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
+    if not ollama_loaded():
+        P.pkg_service_start("ollama") if sysd else P.service_bootstrap(dst)
     elif ollama_models(ob) is None:   # loaded but not serving (an earlier run's spawn failed): start it again now
-        run([launchctl_bin(), "kickstart", "-k", target])
+        P.system_service_restart("ollama") if sysd else svc_restart(target)
     wait_s = float(os.environ.get("ALTA_BOOTSTRAP_OLLAMA_WAIT", "90"))
     poll = float(os.environ.get("ALTA_BOOTSTRAP_OLLAMA_POLL", "2"))
     t0 = time.time()
@@ -3776,8 +3922,10 @@ def s3_embeddings(opts, ctx):
         time.sleep(poll)
     models = ollama_models(ob)
     if models is None:
-        R.line("FAIL", w, f"Ollama does not answer on 127.0.0.1:11434 after {wait_s:g} s (launchctl print {target}; "
-               "~/Library/Logs/ollama/)")
+        R.line("FAIL", w, f"Ollama does not answer on 127.0.0.1:11434 after {wait_s:g} s ("
+               + ("systemctl status ollama; journalctl -u ollama" if sysd else
+                  f"{'launchctl print ' + target if P.NAME == 'macos' else 'systemctl --user status ' + OLLAMA_JOB}; "
+                  f"{short(os.path.join(P.logs_dir(), 'ollama'))}/") + ")")
         return "fail"
     for m in (OLLAMA_EMBED, OLLAMA_CHAT):
         if m in models:
@@ -3799,17 +3947,17 @@ def s3_embeddings(opts, ctx):
         # --embedding-dimensions N` (keeps the database URL, pages and facts), with the brain's other writers stopped
         # (requires_exclusive), then `embed --stale` fills the vectors.
         stopped = []
-        for job in (GBRAIN_AUTOPILOT, GBRAIN_MCP):
+        for job in (autopilot_label(), GBRAIN_MCP):
             tgt = f"gui/{os.getuid()}/{job}"
-            if run([launchctl_bin(), "print", tgt])[0] == 0:
-                run([launchctl_bin(), "bootout", tgt])
+            if svc_loaded(tgt):
+                svc_unload(tgt)
                 stopped.append(job)
         try:
             rc, out, err = run([prog, "init", "--force", "--non-interactive", "--embedding-model", f"ollama:{OLLAMA_EMBED}",
                                 "--embedding-dimensions", "1024"], env=gbrain_env(prog), cwd=HOME, timeout=600)
         finally:
             for job in stopped:
-                run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", os.path.join(LA_DIR, job + ".plist")])
+                autopilot_start() if job == autopilot_label() else P.service_bootstrap(os.path.join(LA_DIR, job + ".plist"))
         if gbrain_get(prog, "embedding_model") != f"ollama:{OLLAMA_EMBED}" or gbrain_get(prog, "embedding_disabled") == "true":
             R.line("FAIL", w, f"gbrain init --force --embedding-model ollama:{OLLAMA_EMBED} did not turn embeddings on "
                    f"(exit {rc}): {redact((err or out).strip()[-200:])}")
@@ -3819,7 +3967,7 @@ def s3_embeddings(opts, ctx):
             R.line("WARN", w, f"gbrain embed --stale exit {rc}: the autopilot's next cycle fills the vectors "
                    "(gbrain migrate embeddings --status)")
     if gbrain_get(prog, "embedding_model") != f"ollama:{OLLAMA_EMBED}":
-        ap = os.path.exists(os.path.join(LA_DIR, GBRAIN_AUTOPILOT + ".plist"))
+        ap = os.path.exists(autopilot_file())
         if ap:
             run([prog, "autopilot", "pause", "--reason", "alta-bootstrap: embeddings to local Ollama"],
                 env=gbrain_env(prog), cwd=HOME, timeout=120)
@@ -3834,10 +3982,27 @@ def s3_embeddings(opts, ctx):
                    "`gbrain migrate embeddings --status` shows where it stopped (it resumes)")
             return "fail"
         mcp = f"gui/{os.getuid()}/{GBRAIN_MCP}"
-        if run([launchctl_bin(), "print", mcp])[0] == 0:
-            run([launchctl_bin(), "kickstart", "-k", mcp])   # the shared serve reads gbrain's config once at start
+        if svc_loaded(mcp):
+            svc_restart(mcp)   # the shared serve reads gbrain's config once at start
     R.line("OK", w, f"local Ollama: {OLLAMA_EMBED} + {OLLAMA_CHAT}, gbrain embeds with ollama:{OLLAMA_EMBED} ({how})")
     return "ok"
+
+
+def autopilot_label():
+    return GBRAIN_AUTOPILOT_UNIT if P.NAME == "linux" else GBRAIN_AUTOPILOT
+
+
+def autopilot_file():
+    """What `gbrain autopilot --install` writes: its LaunchAgent plist (macOS), its systemd --user unit (Linux)."""
+    if P.NAME == "linux":
+        return os.path.join(P.units_dir(), GBRAIN_AUTOPILOT_UNIT + ".service")
+    return os.path.join(LA_DIR, GBRAIN_AUTOPILOT + ".plist")
+
+
+def autopilot_start():
+    if P.NAME == "linux":
+        return P.service_enable(GBRAIN_AUTOPILOT_UNIT)
+    return P.service_bootstrap(autopilot_file())
 
 
 def s3_gbrain_autopilot(opts, ctx):
@@ -3857,18 +4022,19 @@ def s3_gbrain_autopilot(opts, ctx):
     if S3.get("brain") == "nogbrain":
         R.line("WARN", w, "gbrain not installed: the autopilot daemon waits for it")
         return "ok"
-    dst = os.path.join(LA_DIR, GBRAIN_AUTOPILOT + ".plist")
-    target = f"gui/{os.getuid()}/{GBRAIN_AUTOPILOT}"
+    dst = autopilot_file()
+    label = autopilot_label()
+    target = f"gui/{os.getuid()}/{label}"
     present = os.path.exists(dst)
-    loaded = run([launchctl_bin(), "print", target])[0] == 0
+    loaded = svc_loaded(target)
     if present and loaded:
-        R.line("OK", w, f"{GBRAIN_AUTOPILOT} present and loaded")
+        R.line("OK", w, f"{label} present and loaded")
         return "ok"
     if present:
-        R.line("DIFF", w, f"load {GBRAIN_AUTOPILOT} ({short(dst)} written by gbrain, kept as it is)")
+        R.line("DIFF", w, f"load {label} ({short(dst)} written by gbrain, kept as it is)")
     else:
         R.line("DIFF", w, "install the brain maintenance daemon after the brain gate: gbrain autopilot --install "
-               f"(writes and loads {GBRAIN_AUTOPILOT})")
+               f"(writes and loads {label})")
     if not apply:
         return "diff"
     if S3.get("brain") != "ok":
@@ -3876,7 +4042,8 @@ def s3_gbrain_autopilot(opts, ctx):
         return "fail"
     if not present:
         # --yes: the persistent_install consent ({{OWNER_NAME}}'s flip go, plan section 7, E11); --no-inject: never edit agent files
-        rc, out, err = run([prog, "autopilot", "--install", "--target", "macos", "--no-inject", "--yes"],
+        rc, out, err = run([prog, "autopilot", "--install", "--target", "linux-systemd" if P.NAME == "linux" else "macos",
+                            "--no-inject", "--yes"],
                            env=gbrain_env(prog), timeout=300, cwd=HOME)   # cwd: Bun loads ./.env
         both = (err or "") + (out or "")
         if rc != 0 and re.search(r"autopilot_no_repo|No repo path", both):
@@ -3887,13 +4054,13 @@ def s3_gbrain_autopilot(opts, ctx):
         if rc != 0:
             R.line("FAIL", w, f"gbrain autopilot --install failed (exit {rc}): {redact((err or out).strip()[-200:])}")
             return "fail"
-    if os.path.exists(dst) and run([launchctl_bin(), "print", target])[0] != 0:
-        run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
-    if not os.path.exists(dst) or run([launchctl_bin(), "print", target])[0] != 0:
-        R.line("FAIL", w, f"{GBRAIN_AUTOPILOT} not present and loaded after gbrain autopilot --install "
+    if os.path.exists(dst) and not svc_loaded(target):
+        autopilot_start()
+    if not os.path.exists(dst) or not svc_loaded(target):
+        R.line("FAIL", w, f"{label} not present and loaded after gbrain autopilot --install "
                "(look at `gbrain autopilot --status`)")
         return "fail"
-    R.line("OK", w, f"{GBRAIN_AUTOPILOT} installed and loaded")
+    R.line("OK", w, f"{label} installed and loaded")
     return "ok"
 
 
@@ -3993,7 +4160,7 @@ def s5_pulse(opts, ctx):
 # ------------------------------------------------------------------ S5: galaxy page build + refresh job (card 6c896b76)
 def galaxy_paths():
     return (os.path.join(LINK_DIR, "alta-map"), os.path.join(HOME, ".local", "share", "galaxy", "site", "index.html"),
-            os.path.join(LA_DIR, GALAXY_JOB + ".plist"), os.path.join(HOME, "Library", "Logs", "alta-galaxy"))
+            os.path.join(LA_DIR, GALAXY_JOB + ".plist"), os.path.join(P.logs_dir(), "alta-galaxy"))
 
 
 def s5_galaxy(opts, ctx):
@@ -4014,7 +4181,7 @@ def s5_galaxy(opts, ctx):
         return "fail"
     amap, index, dst, logdir = galaxy_paths()
     target = f"gui/{os.getuid()}/{GALAXY_JOB}"
-    loaded = run([launchctl_bin(), "print", target])[0] == 0
+    loaded = svc_loaded(target)
     if loaded:
         if os.path.exists(dst) and open(dst, encoding="utf-8").read() != text:
             R.line("WARN", w, f"{short(dst)} differs from the rendered template: kept as it is")
@@ -4036,7 +4203,7 @@ def s5_galaxy(opts, ctx):
         if open(dst, encoding="utf-8").read() != text:
             R.line("WARN", w, f"{short(dst)} differs from the rendered template: kept as it is")
     else:
-        todo.append(f"install {short(dst)} (absolute paths, plutil -lint OK)")
+        todo.append(f"install {short(dst)} (absolute paths, {LINT_OK})")
     todo.append(f"load {GALAXY_JOB} (alta-map build every 15 min, log {short(logdir)}/refresh.log)")
     R.line("DIFF", w, "; ".join(todo))
     if not apply:
@@ -4059,8 +4226,8 @@ def s5_galaxy(opts, ctx):
         os.makedirs(LA_DIR, exist_ok=True)
         with open(dst, "x", encoding="utf-8") as f:   # 'x': never overwrites
             f.write(text)
-    rc, out, err = run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
-    if run([launchctl_bin(), "print", target])[0] != 0:
+    rc, out, err = P.service_bootstrap(dst)
+    if not svc_loaded(target):
         R.line("FAIL", w, f"{GALAXY_JOB} not loaded after bootstrap (exit {rc}: {(err or out).strip()[:120]})")
         return "fail"
     R.line("OK", w, f"galaxy page built and {GALAXY_JOB} loaded: open {short(index)}")
@@ -7020,6 +7187,19 @@ def selftest():
         summ = [l for l in mout.splitlines() if l.startswith("machine: ")]
         if summ:
             print("  " + summ[-1])
+    # 11. the Linux implementation of lib/alta_platform.py (ALTA_PLATFORM_OS=linux) against fakes: tests/test_platform_linux.py
+    lin_test = os.path.join(ENGINE, "tests", "test_platform_linux.py")
+    if os.path.isfile(lin_test):
+        lenv = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "ALTA_", "TELEGRAM_"))}
+        try:
+            lr = subprocess.run([sys.executable, lin_test], env=lenv, cwd=tmp if os.path.isdir(tmp) else None,
+                                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300, start_new_session=True)
+            lout, lrc = lr.stdout + lr.stderr, lr.returncode
+        except subprocess.TimeoutExpired as e:
+            lout, lrc = f"timeout: {e}", -1
+        t("platform: the Linux implementation (systemd --user units, apt/dnf, secret-tool) against fakes",
+          lrc == 0 and "platform linux:" in lout and ", 0 failed" in lout,
+          "\n".join(l for l in lout.splitlines() if not l.startswith("PASS"))[-1500:])
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"{'OK' if not failed else 'FAIL'} alta-bootstrap selftest: {passed[0]} passed, {len(failed)} failed")
     return 0 if not failed else 1

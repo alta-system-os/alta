@@ -462,21 +462,29 @@ def h2_power(m):
 def h3_packages(m):
     o = m.out
     o.step("H3")
-    for f in FORMULAE:
+    for f in FORMULAE + P.EXTRA_FORMULAE:
         if P.pkg_installed(f):
             o.ok(f)
         elif not m.writes:
             o.diff(P.pkg_hint(f))
-        elif P.pkg_install(f)[0]:
-            o.ok(f"{f} (installed)")
         else:
-            o.warn(f"{P.pkg_hint(f)} failed")
+            done, rc = P.pkg_install(f)
+            if done:
+                o.ok(f"{f} (installed)")
+            elif rc == 2:   # Linux: not packaged by the distribution
+                o.warn(f"{f} is not packaged here: {P.pkg_hint(f)}")
+            else:
+                o.warn(f"{P.pkg_hint(f)} failed")
 
 
 def h4_apps(m):
     if flag("SKIP_GUI_APPS"):
         return
     m.out.step("H4")
+    if not P.DESKTOP_APPS:
+        m.out.ok("desktop apps are not installed on Linux; if you want them: "
+                 + "; ".join(f"{c}: {P.pkg_hint(c, cask=True)}" for c in CASKS_GUI))
+        return
     for c in CASKS_GUI:
         install_cask(m, c)
 
@@ -552,12 +560,17 @@ MODELS = ("local", "claude", "codex")
 
 
 def model_label(m):
-    return {"local": "a local model (Ollama, on this Mac)", "claude": "Claude", "codex": "Codex (ChatGPT)"}.get(m, m)
+    return {"local": "a local model (Ollama, on this computer)", "claude": "Claude", "codex": "Codex (ChatGPT)"}.get(m, m)
 
 
 def local_model_for_ram():
     gb = P.memory_bytes() // 1073741824
     return "qwen3:14b" if gb >= 32 else "qwen3:8b" if gb >= 16 else "qwen3:4b"
+
+
+def pull_log():
+    p = os.path.join(P.logs_dir(), "alta-ollama-pull.log")
+    return "~" + p[len(HOME):] if p.startswith(HOME + os.sep) else p
 
 
 def local_model_start(m):
@@ -566,7 +579,7 @@ def local_model_start(m):
         return
     m.local_model = env("ALTA_LOCAL_MODEL") or local_model_for_ram()
     P.pkg_service_start("ollama")
-    log = os.path.join(P.logs_dir(), "alta-ollama-pull.log")
+    log = os.path.join(P.logs_dir(), "alta-ollama-pull.log")   # pull_log(), shown with ~
     os.makedirs(os.path.dirname(log), exist_ok=True)
     script = 'for _ in $(seq 1 30); do ollama list >/dev/null 2>&1 && break; sleep 2; done; ollama pull "$1"'
     try:
@@ -575,7 +588,7 @@ def local_model_start(m):
                                              stdout=f, stderr=subprocess.STDOUT)
     except OSError:
         m.ollama_pull = None
-    m.out.ok(f"downloading {m.local_model} in the background (log: ~/Library/Logs/alta-ollama-pull.log)")
+    m.out.ok(f"downloading {m.local_model} in the background (log: {pull_log()})")
 
 
 def r2_model(m):
@@ -716,7 +729,7 @@ def claude_stale(m):
 
 
 def claude_auth_mark(m):
-    return P.secret_mark("Claude Code-credentials") + "\n" + bounded(30, [m.claude, "auth", "status", "--json"])[1]
+    return P.claude_credentials_mark() + "\n" + bounded(30, [m.claude, "auth", "status", "--json"])[1]
 
 
 SIGNIN_STEPS = """  Connect Claude: 5 steps, about 2 minutes
@@ -896,7 +909,7 @@ def oc_version():
 def prefetch_openclaw(m):
     if not m.writes or flag("ALTA_NO_PREFETCH"):
         return
-    if P.app_installed("OpenClaw") and which("openclaw"):
+    if (P.app_installed("OpenClaw") or not P.DESKTOP_APPS) and which("openclaw"):
         return
     os.makedirs(os.path.join(HOME, "alta_system"), exist_ok=True)
     log = os.path.join(HOME, "alta_system", ".install-openclaw-prefetch.log")
@@ -905,7 +918,7 @@ def prefetch_openclaw(m):
         with open(log, "w") as f:
             po = Out("install", stream=f)
             try:
-                if not flag("SKIP_OPENCLAW_APP"):
+                if not flag("SKIP_OPENCLAW_APP") and P.DESKTOP_APPS:
                     oc_app_install(po)
                 if not oc_find():
                     shell(OC_CLI_INSTALL, f)
@@ -932,7 +945,9 @@ def r5_openclaw_app(m):
     o = m.out
     o.step("R5")
     prefetch_join(m)
-    if P.app_installed("OpenClaw"):
+    if not P.DESKTOP_APPS:
+        o.ok("no OpenClaw app on Linux: the CLI and its Gateway service (systemd --user) do the work")
+    elif P.app_installed("OpenClaw"):
         o.ok(f"in {P.apps_dir()}")
     elif not m.writes:
         o.diff(f"install the OpenClaw app (newest signed arm64 DMG) in {P.apps_dir()}")
@@ -987,13 +1002,13 @@ def oc_quick_onboard(m):
     if m.model == "local":
         m.local_model = m.local_model or env("ALTA_LOCAL_MODEL") or local_model_for_ram()
         if m.ollama_pull:
-            o.say(f"waiting for {m.local_model} to finish downloading (log: ~/Library/Logs/alta-ollama-pull.log)")
+            o.say(f"waiting for {m.local_model} to finish downloading (log: {pull_log()})")
             m.ollama_pull.wait()
             m.ollama_pull = None
         if run(["ollama", "show", m.local_model], timeout=60)[0] != 0 and \
                 append_log_run(["ollama", "pull", m.local_model], m.log) != 0:
             return False
-        o.say(f"Setting up OpenClaw with {m.local_model} on this Mac (no questions).")
+        o.say(f"Setting up OpenClaw with {m.local_model} on {P.HERE} (no questions).")
         return append_log_run(base + ["--auth-choice", "ollama", "--custom-model-id", m.local_model] + OC_SKIPS
                               + ["--suppress-gateway-token-output"], m.log) == 0
     if m.model == "codex":
@@ -1004,6 +1019,15 @@ def oc_quick_onboard(m):
         return tty_run(["openclaw", "onboard", "--accept-risk", "--flow", "quickstart", "--auth-choice", "openai"]
                        + OC_SKIPS, m.tty) == 0
     return False
+
+
+def verify_tools(model):
+    """The commands the final check looks for. Linux: the distribution's python3 (3.9+), and Homebrew only where it
+    is the package manager (the Ubuntu VM run, 2026-12-03, reported 'missing: brew python3.13')."""
+    tools = "brew git gh uv node python3.13 jq ollama ffmpeg bun gbrain openclaw".split()
+    if P.NAME == "linux":
+        tools = ["python3" if c == "python3.13" else c for c in tools if c != "brew" or P.pkg_manager() == "brew"]
+    return tools + (["claude"] if model == "claude" else [])
 
 
 def oc_answers(m):
@@ -1026,7 +1050,8 @@ def oc_answers(m):
                 final = json.loads(out).get("final") or ""
             except (ValueError, AttributeError):
                 final = ""
-            if isinstance(final, str) and "smoke-ok" in final:
+            # a small local model paraphrases: "Smoke OK." (qwen3:0.6b, Ubuntu VM, 2026-12-03) is an answer too
+            if isinstance(final, str) and "smokeok" in re.sub(r"[^a-z]", "", final.lower()):
                 m.oc_live = True
                 break
             if not re.search(r"offline maintenance|retry when it finishes", out, re.I):
@@ -1082,6 +1107,8 @@ def r7_provider(m):
         return
     # Only a live turn says the model answers: `models status --check` passed on a clean run (2026-12-02) while the
     # Claude CLI route was "indeterminate", so no setup ran and the inference check reopened the OpenClaw setup.
+    if not P.user_services_ready():
+        o.warn("the user service folder is writable by others: OpenClaw will not install its Gateway there")
     if oc_answers(m):
         o.ok("a model provider is already configured, and it answers")
     elif not flag("ALTA_OPENCLAW_WIZARD") and oc_quick_onboard(m):
@@ -1089,7 +1116,7 @@ def r7_provider(m):
     elif m.tty.ok:
         o.say("The OpenClaw setup opens on this terminal: pick your AI provider and sign in (browser or key, masked).")
         if m.claude_ok:
-            o.say("Claude Code is already signed in on this Mac (step above), if you use your Claude subscription.")
+            o.say(f"Claude Code is already signed in on {P.HERE} (step above), if you use your Claude subscription.")
         o.say("It also installs the Gateway as a background service. Channels come next, in this script.")
         if tty_run(OC_WIZARD, m.tty) != 0:
             o.warn("OpenClaw setup did not finish: re-run this script (it starts again here)")
@@ -1478,12 +1505,14 @@ def install_cask(m, cask):
         o.ok(cask)
         return
     if not m.writes:
-        o.diff(f"brew install --cask {cask}")
+        o.diff(P.pkg_hint(cask, cask=True))
         return
     secs = int(env("CASK_TIMEOUT", "900"))
-    ok, _ = P.pkg_install(cask, cask=True, timeout=secs)
+    ok, rc = P.pkg_install(cask, cask=True, timeout=secs)
     if ok:
         o.ok(f"{cask} (installed)")
+    elif rc == 2:
+        o.warn(f"{cask} is not installed by this installer here: {P.pkg_hint(cask, cask=True)}")
     elif P.pkg_installed(cask, cask=True):
         o.warn(f"{cask} installed, but its setup step did not finish (stopped after {secs} s)")
     else:
@@ -1641,7 +1670,7 @@ def gbrain_into_gateway(m):
         o.warn("could not connect your memory to OpenClaw: ask your Daemon (gbrain-local, shared serve)")
         return
     oc(["gateway", "restart"], timeout=120)
-    o.ok("your agents reach your memory (gbrain, on this Mac only)")
+    o.ok(f"your agents reach your memory (gbrain, on {P.HERE} only)")
 
 
 def all_jobs():
@@ -1885,7 +1914,7 @@ class Install:
         # The Alta window's last setup answer is your go; in this Terminal, asked once
         a = "y"
         if not answers:
-            t.write("\nSet up your system now? It writes your config on this Mac and sets up your memory and core agents. "
+            t.write(f"\nSet up your system now? It writes your config on {P.HERE} and sets up your memory and core agents. "
                     "Nothing goes online. [Y/n] ")
             kind, a = t.read()
             a = a.strip() if kind == "line" else "n"
@@ -1908,7 +1937,7 @@ class Install:
                 automations_on(m)
         if emb:
             if gbrain_key_save(os.path.join(HOME, ".gbrain", "config.json"), f"{emb[0]}_api_key", emb[1]):
-                o.ok(f"your {emb[0]} key is saved for your memory (gbrain's config, on this Mac only)")
+                o.ok(f"your {emb[0]} key is saved for your memory (gbrain's config, on {P.HERE} only)")
             else:
                 o.warn(f"your {emb[0]} key could not be saved for your memory yet: your Daemon helps you add it")
             emb = None
@@ -1929,9 +1958,7 @@ class Install:
                 o.p(f"  {C_RED}[FAIL]{C_OFF} {label}  -> {fix}")
                 fails[0] += 1
 
-        tools = "brew git gh uv node python3.13 jq ollama ffmpeg bun gbrain openclaw".split()
-        if m.model == "claude":
-            tools.append("claude")
+        tools = verify_tools(m.model)
         missing = [c for c in tools if not which(c) and not os.access(os.path.join(HOME, ".local", "bin", c), os.X_OK)]
         vline("tools installed", "ok" if not missing else "fail", "missing: " + " ".join(missing) + " (see the warnings)")
         bad = path_dirs_unsearchable()
@@ -2019,8 +2046,11 @@ class Install:
             next_line(f"Telegram: your Daemon is @{m.tg['bot']}, in your group.")
         else:
             next_line("Telegram (optional): ask your Daemon to set it up, in Alta or in chat.")
-        next_line("Open OpenClaw (Applications) once and allow the macOS permissions it asks for.")
-        next_line("System Settings > Privacy & Security > FileVault: on (keep the recovery key somewhere safe).")
+        if P.DESKTOP_APPS:
+            next_line("Open OpenClaw (Applications) once and allow the macOS permissions it asks for.")
+            next_line("System Settings > Privacy & Security > FileVault: on (keep the recovery key somewhere safe).")
+        else:
+            next_line("Disk encryption: if this disk is not encrypted (LUKS), keep this machine somewhere safe.")
         if P.app_installed("Tailscale"):
             next_line("Optional: open Tailscale and sign in, to reach this Mac from your phone or laptop.")
         if m.onepass == "yes":

@@ -393,6 +393,9 @@ os.unlink(os.path.join(c.home, "oc.calls"))
 c.run(OA, env={"FAKE_OC_FINAL": "nope"})
 t("oc_answers: wrong answer -> not answering", "SILENT" in c.out, c.show())
 os.unlink(os.path.join(c.home, "oc.calls"))
+c.run(OA, env={"FAKE_OC_FINAL": "Smoke OK."})
+t("oc_answers: a small local model's 'Smoke OK.' (case, punctuation) -> answers", "ANSWERS" in c.out, c.show())
+os.unlink(os.path.join(c.home, "oc.calls"))
 c.run(OA, env={"FAKE_OC_FINAL": "smoke-ok", "FAKE_OC_BUSY": "2"})
 t("oc_answers: Gateway state in maintenance -> waits and retries, then answers (no setup reopened)",
   "ANSWERS" in c.out and read(os.path.join(c.home, "oc.calls")).count("\n") == 3, c.show())
@@ -979,6 +982,46 @@ t("H1 without ALTA_COMPUTER_NAME keeps the name; H4 skipped with SKIP_GUI_APPS=1
   and not os.path.exists(os.path.join(c.home, "sudo.calls")), c.show())
 c.run('print("SLUG=" + M.host_slug("Marie\'s Mac 2"))')
 t("host name slug: lower case, spaces to dashes, nothing else kept (as install.sh's tr did)", "SLUG=maries-mac-2\n" in c.out, c.show())
+
+# ====================================================================== H1-H6 and R5 on Linux (ALTA_PLATFORM_OS=linux, apt)
+L_LOG = 'echo "$(basename "$0") $*" >> "$HOME/linux.calls"\n'
+c = Case("hlinux")
+c.fake("hostnamectl", L_LOG + '[ "$1 $2" = "hostname --pretty" ] && { cat "$HOME/pretty" 2>/dev/null || echo box; }\n'
+                      '[ "$1 $2" = "set-hostname --pretty" ] && echo "$3" > "$HOME/pretty"\n'
+                      '[ "$1" = set-hostname ] && [ "$2" != --pretty ] && echo "$2" > "$HOME/host"; exit 0\n')
+c.fake("hostname", 'cat "$HOME/host" 2>/dev/null || echo box\n')
+c.fake("systemctl", L_LOG + 'case "$1" in is-enabled) [ -f "$HOME/masked" ] && echo masked || echo enabled ;; '
+                    'mask) touch "$HOME/masked" ;; esac\n')
+c.fake("dpkg-query", L_LOG + 'f="${!#}"; [ "$f" = jq ] && [ ! -f "$HOME/jq.done" ] && exit 1; printf "install ok installed"\n')
+c.fake("apt-get", L_LOG + '[ "$1" = install ] && [ "${!#}" = jq ] && touch "$HOME/jq.done"; exit 0\n')
+for cmd in ("uv", "ollama", "whisper-cli"):
+    c.fake(cmd, "exit 0\n")
+LX = {"ALTA_PLATFORM_OS": "linux", "ALTA_PLATFORM_PKG": "apt", "LOCKED": "/nonexistent", "ALTA_COMPUTER_NAME": "Marie Box"}
+c.run(H_RUN, env=dict(LX, MODE="plan"))
+plan_out = c.out
+c.run(H_RUN, env=dict(LX, MODE="apply"))
+lc, sc = read(os.path.join(c.home, "linux.calls")), read(os.path.join(c.home, "sudo.calls"))
+t("Linux H1-H6 plan: hostnamectl rename, masked sleep targets, sudo apt-get install jq, desktop apps listed, no writes",
+  "rename this computer to Marie Box (marie-box.local)" in plan_out and "  sudo apt-get install jq" in plan_out
+  and "desktop apps are not installed on Linux" in plan_out and "obsidian.md" in plan_out
+  and "never sleep on AC power" in plan_out, plan_out)
+t("Linux H1-H6 apply: renamed with sudo -n hostnamectl, sleep targets masked, jq through sudo -n apt-get, no warning",
+  read(os.path.join(c.home, "pretty")) == "Marie Box\n" and read(os.path.join(c.home, "host")) == "marie-box\n"
+  and os.path.exists(os.path.join(c.home, "masked")) and "sleep.target suspend.target" in sc
+  and "apt-get install -y -q jq" in sc and sc.count("apt-get update") == 1 and "WARNS=0" in c.out
+  and os.path.isdir(os.path.join(c.home, "alta_system")), c.show() + sc + lc)
+t("Linux H1-H6: no brew, scutil, pmset or Keychain call",
+  not os.path.exists(os.path.join(c.home, "brew.calls")) and not os.path.exists(os.path.join(c.home, "scutil.ComputerName"))
+  and "pmset" not in sc and "scutil" not in sc, sc)
+c.run('m = M.Machine("apply", M.Out("install")); M.r5_openclaw_app(m); print("WARNS=%d" % len(m.out.warnings))', env=LX)
+t("Linux R5: no OpenClaw app, the CLI and its systemd --user Gateway do the work; nothing downloaded",
+  "no OpenClaw app on Linux" in c.out and "WARNS=0" in c.out, c.show())
+c.run('print("APT=" + " ".join(M.verify_tools("local")))', env=LX)
+apt_tools = c.out
+c.run('print("BREW=" + " ".join(M.verify_tools("claude")))', env={**LX, "ALTA_PLATFORM_PKG": "brew"})
+t("Linux verification: python3 (not python3.13), brew only when Homebrew is the package manager",
+  "APT=git gh uv node python3 jq" in apt_tools and "brew" not in apt_tools
+  and "BREW=brew git gh uv node python3 jq" in c.out and c.out.strip().endswith("claude"), apt_tools + c.out)
 
 # ====================================================================== the step titles install.sh counts (STEP_TOTAL)
 src = read(os.path.join(LIB, "alta_machine.py"))
