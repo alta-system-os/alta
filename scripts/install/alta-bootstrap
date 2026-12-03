@@ -653,7 +653,7 @@ def owner_phase(opts, ctx):
         glab_api(f"groups/{urllib.parse.quote(group, safe='')}", host=host)
     if st == "later":
         R.line("SKIP", "O2 group", f"hosting later: {group} on {host} is set up with the owner afterwards (Guardian); "
-                                   "the system is on this Mac only until then")
+                                   f"the system is on {P.HERE} only until then")
     elif st == "ok":
         vis = (g or {}).get("visibility")
         st_u, me = glab_api("user", host=host)
@@ -1244,9 +1244,9 @@ def local_core_step(ctx, opts):
     Turning hosting on later (hosting = "gitlab", apply) creates the project and seed_core adds origin and pushes."""
     local = os.path.join(HOME, "alta_system", ctx["group"], "core")
     if os.path.isdir(os.path.join(local, ".git")) and run(["git", "-C", local, "log", "-1", "--format=%h"])[1].strip():
-        R.line("OK", "O3 core", f"{short(local)} on this Mac (hosting later)")
+        R.line("OK", "O3 core", f"{short(local)} on {P.HERE} (hosting later)")
         return True
-    R.line("DIFF", "O3 core", f"create {short(local)} from the owner template, on this Mac only (hosting later)")
+    R.line("DIFF", "O3 core", f"create {short(local)} from the owner template, on {P.HERE} only (hosting later)")
     if opts["mode"] != "apply":
         return True
     try:

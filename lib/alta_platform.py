@@ -31,6 +31,7 @@ def _detect():
 
 NAME = _detect()
 DESKTOP_APPS = NAME == "macos"   # .app bundles (the OpenClaw app, casks): none on Linux
+HERE = "this Mac" if NAME == "macos" else "this computer"   # on-screen copy: "on this Mac" / "on this computer"
 
 
 def run(argv, timeout=120, input_text=None, env=None, cwd=None, tty=False):
@@ -255,6 +256,11 @@ def service_status(label):
 def user_services_dir():
     """Where the user's service definitions (LaunchAgent plists) are written: ~/Library/LaunchAgents."""
     return os.path.join(os.path.expanduser("~"), "Library", "LaunchAgents")
+
+
+def user_services_ready():
+    """The user service directory is safe for a service manager to write to. Nothing to do on macOS."""
+    return True
 
 
 def service_bootstrap(plist_path):
@@ -593,6 +599,21 @@ if NAME == "linux":
             return True
         return run([lc, "enable-linger", user], timeout=30)[0] == 0 or as_admin([lc, "enable-linger", user], timeout=30)
 
+    def user_services_ready():
+        """~/.config/systemd/user exists and is not group/world-writable. A umask of 002 (Ubuntu's default for users
+        with their own group) leaves it 0775, and OpenClaw then refuses to install its Gateway service there
+        ("unsafe-permissions", Ubuntu 24.04 VM, 2026-12-03). Only directories we own, never recursive."""
+        d = _units_dir()
+        try:
+            os.makedirs(d, mode=0o700, exist_ok=True)
+            for p in (d, os.path.dirname(d)):
+                st = os.stat(p)
+                if st.st_uid == os.getuid() and st.st_mode & 0o022:
+                    os.chmod(p, st.st_mode & ~0o022 & 0o7777)
+            return not os.stat(d).st_mode & 0o022
+        except OSError:
+            return False
+
     def service_status(label):
         return run([_systemctl(), "--user", "is-active", "--quiet", _unit(label)], timeout=30)[0] == 0
 
@@ -602,7 +623,7 @@ if NAME == "linux":
                 units = systemd_units(plistlib.load(f))
         except (OSError, ValueError, KeyError, plistlib.InvalidFileException) as e:
             return 1, "", f"{plist_path}: {e}"
-        os.makedirs(_units_dir(), exist_ok=True)
+        user_services_ready()
         for name, text in units.items():
             with open(os.path.join(_units_dir(), name), "w", encoding="utf-8") as f:
                 f.write(text)

@@ -138,6 +138,12 @@ t("restart and unload: restart the service, disable --now the timer",
   P.service_restart("ai.alta.sunrise") and P.service_unload("ai.alta.sunrise")
   and calls() == ["systemctl --user restart ai.alta.sunrise.service",
                   "systemctl --user disable --now ai.alta.sunrise.timer"], calls())
+os.chmod(units, 0o775)
+os.chmod(os.path.dirname(units), 0o777)
+ready = P.user_services_ready()
+t("user services: a group/world-writable ~/.config/systemd{,/user} (umask 002) loses go-w, nothing else changes",
+  ready and os.stat(units).st_mode & 0o777 == 0o755 and os.stat(os.path.dirname(units)).st_mode & 0o777 == 0o755
+  and P.HERE == "this computer", oct(os.stat(units).st_mode))
 bad = os.path.join(TMP, "broken.plist")
 open(bad, "w").write("not a plist")
 rc, _, err = P.service_bootstrap(bad)

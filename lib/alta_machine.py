@@ -994,7 +994,7 @@ def oc_quick_onboard(m):
         if run(["ollama", "show", m.local_model], timeout=60)[0] != 0 and \
                 append_log_run(["ollama", "pull", m.local_model], m.log) != 0:
             return False
-        o.say(f"Setting up OpenClaw with {m.local_model} on this Mac (no questions).")
+        o.say(f"Setting up OpenClaw with {m.local_model} on {P.HERE} (no questions).")
         return append_log_run(base + ["--auth-choice", "ollama", "--custom-model-id", m.local_model] + OC_SKIPS
                               + ["--suppress-gateway-token-output"], m.log) == 0
     if m.model == "codex":
@@ -1083,6 +1083,8 @@ def r7_provider(m):
         return
     # Only a live turn says the model answers: `models status --check` passed on a clean run (2026-12-02) while the
     # Claude CLI route was "indeterminate", so no setup ran and the inference check reopened the OpenClaw setup.
+    if not P.user_services_ready():
+        o.warn("the user service folder is writable by others: OpenClaw will not install its Gateway there")
     if oc_answers(m):
         o.ok("a model provider is already configured, and it answers")
     elif not flag("ALTA_OPENCLAW_WIZARD") and oc_quick_onboard(m):
@@ -1090,7 +1092,7 @@ def r7_provider(m):
     elif m.tty.ok:
         o.say("The OpenClaw setup opens on this terminal: pick your AI provider and sign in (browser or key, masked).")
         if m.claude_ok:
-            o.say("Claude Code is already signed in on this Mac (step above), if you use your Claude subscription.")
+            o.say(f"Claude Code is already signed in on {P.HERE} (step above), if you use your Claude subscription.")
         o.say("It also installs the Gateway as a background service. Channels come next, in this script.")
         if tty_run(OC_WIZARD, m.tty) != 0:
             o.warn("OpenClaw setup did not finish: re-run this script (it starts again here)")
@@ -1644,7 +1646,7 @@ def gbrain_into_gateway(m):
         o.warn("could not connect your memory to OpenClaw: ask your Daemon (gbrain-local, shared serve)")
         return
     oc(["gateway", "restart"], timeout=120)
-    o.ok("your agents reach your memory (gbrain, on this Mac only)")
+    o.ok(f"your agents reach your memory (gbrain, on {P.HERE} only)")
 
 
 def rhythm_job():
@@ -1858,7 +1860,7 @@ class Install:
         # The Alta window's last setup answer is your go; in this Terminal, asked once
         a = "y"
         if not answers:
-            t.write("\nSet up your system now? It writes your config on this Mac and sets up your memory and core agents. "
+            t.write(f"\nSet up your system now? It writes your config on {P.HERE} and sets up your memory and core agents. "
                     "Nothing goes online. [Y/n] ")
             kind, a = t.read()
             a = a.strip() if kind == "line" else "n"
@@ -1880,7 +1882,7 @@ class Install:
                     rhythm_on(m)
         if emb:
             if gbrain_key_save(os.path.join(HOME, ".gbrain", "config.json"), f"{emb[0]}_api_key", emb[1]):
-                o.ok(f"your {emb[0]} key is saved for your memory (gbrain's config, on this Mac only)")
+                o.ok(f"your {emb[0]} key is saved for your memory (gbrain's config, on {P.HERE} only)")
             else:
                 o.warn(f"your {emb[0]} key could not be saved for your memory yet: your Daemon helps you add it")
             emb = None
