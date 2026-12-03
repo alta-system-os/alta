@@ -1,7 +1,7 @@
 #!/bin/bash
-# tests/flow.sh: what is left of install.sh's own flow once steps 6 to 14 moved to alta-bootstrap install
-# (lib/alta_machine.py, tested by tests/test_bootstrap_machine.py): the progress total, die(), the sudo keepalive, the
-# PATH check and the hand-over (exec alta-bootstrap install with the install state, never the Telegram token), run as
+# tests/flow.sh: what is left of install.sh's own flow once every step but Preflight, Homebrew and the Engine moved to
+# alta-bootstrap install (lib/alta_machine.py, tested by tests/test_bootstrap_machine.py): the progress total, die(),
+# the sudo keepalive, Homebrew's Python and git, and the hand-over (exec alta-bootstrap install with the install state, never the Telegram token), run as
 # slices of the real install.sh against a temp HOME and fakes. No network, no sudo, nothing written outside the temp dir.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
@@ -29,7 +29,7 @@ out="$(HOME="$TMP" bash "$TMP/die.sh" 2>&1)"; rc=$?
   && grep -q '\[01\] a step' <<<"$out" && ok "die(): FAIL line + re-run hint + log path, numbered step" || { bad "die"; echo "$out"; }
 
 # --- progress bar in Alta.app: STEP_TOTAL = install.sh's step() calls + alta_machine's o.step("R..") calls
-n_sh="$(grep -cE '(^|[;)] *| )step "' "$SRC")"; n_py="$(grep -cE '\.step\("R[0-9]+"' "$MACHINE")"
+n_sh="$(grep -cE '(^|[;)] *| )step "' "$SRC")"; n_py="$(grep -cE '\.step\("[HR][0-9]+"' "$MACHINE")"
 t_steps="$(sed -n 's/.*STEP_TOTAL=\([0-9]*\).*/\1/p' "$SRC" | head -1)"
 [ "$((n_sh + n_py))" = "$t_steps" ] && ok "progress: STEP_TOTAL=$t_steps = $n_sh step() in install.sh + $n_py in alta_machine" \
   || bad "STEP_TOTAL=$t_steps but $n_sh + $n_py step() calls"
@@ -47,15 +47,14 @@ printf '%s\n' "$pre" | grep -q 'while kill -0 "\$\$" 2>/dev/null; do sudo -n tru
   && ok "sudo keepalive: never prompts (-n), detached from stdin and the log, killed on exit (handed to alta-bootstrap install)" \
   || bad "sudo keepalive line changed"
 
-# --- card 06b6a2a6: unsearchable PATH directories detected; /usr/local(/bin) repaired with sudo chmod 755 ---
-{ cat "$TMP/prelude.sh"; slice 'path_dirs_unsearchable() {' 'pd_bad='; echo 'path_dirs_unsearchable | sed "s/^/BAD=/"'; } > "$TMP/pd.sh"
-mkdir -p "$TMP/locked" "$TMP/open"; chmod 000 "$TMP/locked"
-out="$(HOME="$TMP" PATH="$TMP/locked:$TMP/open:/usr/bin:/bin" bash "$TMP/pd.sh" 2>&1)"
-chmod 755 "$TMP/locked"
-grep -q "BAD=$TMP/locked" <<<"$out" && ! grep -q "BAD=$TMP/open" <<<"$out" && ok "PATH check: a 000 directory in PATH is reported, a normal one is not" || { bad "PATH check"; echo "$out"; }
-grep -q 'sudo chmod 755 "\$d"' <<<"$(slice '# ---------- 5b.' '# ---------- 9.')" \
-  && grep -q 'vline("PATH directories searchable"' "$MACHINE" \
-  && ok "PATH check: /usr/local(/bin) repaired with sudo chmod 755 after the Apps step, and re-checked in Verification" || bad "PATH repair wiring"
+# --- the machine steps live in alta-bootstrap now; Homebrew keeps only what the hand-over needs, then retries the window
+hb="$(slice '# ---------- 1. Homebrew' '# ---------- 2.')"
+grep -q '^for f in git python@3.13; do$' <<<"$hb" && ! grep -qE 'FORMULAE|CASKS_GUI|scutil|pmset|path_dirs_unsearchable' "$SRC" \
+  && [ "$(grep -n '^answers_import' <<<"$hb" | cut -d: -f1)" -gt "$(grep -n 'brew install --quiet' <<<"$hb" | cut -d: -f1)" ] \
+  && grep -q '^welcome_start' <<<"$hb" \
+  && grep -q '^FORMULAE = ' "$MACHINE" && grep -q 'def h5_path_dirs' "$MACHINE" && grep -q 'vline("PATH directories searchable"' "$MACHINE" \
+  && ok "Homebrew installs git and python@3.13 only, then retries the answers and the Alta window; packages, apps, name, power, PATH and folders are alta_machine's" \
+  || bad "Homebrew step or moved machine steps"
 
 # --- hand-over: install.sh ends by exec'ing alta-bootstrap install (same PID) with the install state, no token ---
 H="$TMP/handover"; mkdir -p "$H/bin" "$H/py/bin" "$H/engine/scripts/install" "$H/engine/lib"
@@ -67,7 +66,7 @@ EOF
 chmod +x "$H/bin/brew" "$H/py/bin/python3.13"
 touch "$H/engine/scripts/install/alta-bootstrap" "$H/engine/lib/alta_machine.py"
 { cat "$TMP/prelude.sh"
-  echo 'ENGINE_DIR="$FAKE_ENGINE"; ENGINE_OK=1; ENGINE_SHA=""; ENGINE_URL=u; STEP_N=9; T0=$SECONDS; WARNINGS=""'
+  echo 'ENGINE_DIR="$FAKE_ENGINE"; ENGINE_OK=1; ENGINE_SHA=""; ENGINE_URL=u; STEP_N=3; T0=$SECONDS; WARNINGS=""'
   echo 'WELCOME_TMP=""; WELCOME_PID=""; WELCOME_PY=""; WELCOME_STARTED=0; ANSWERS_IMPORTED=0; ANSWERS_WORKFLOWS=""; WORKFLOW_SELECTION="sunrise"'
   echo 'SUDO_KEEPALIVE=4242; TELEGRAM_BOT_TOKEN=FAKE_TG_TOKEN; export TELEGRAM_BOT_TOKEN; echo "SHELL_PID=$$"'
   slice '# ---------- Hand-over' '}'
@@ -75,7 +74,7 @@ touch "$H/engine/scripts/install/alta-bootstrap" "$H/engine/lib/alta_machine.py"
 grep -q '^exec "\$PY" "\$BOOTSTRAP" install </dev/null$' "$TMP/ho.sh" && ok "hand-over slice found (exec alta-bootstrap install)" || bad "hand-over slice"
 out="$(HOME="$TMP" PATH="$H/bin:/usr/bin:/bin" FAKE_ENGINE="$H/engine" bash "$TMP/ho.sh" 2>&1)"
 spid="$(sed -n 's/^SHELL_PID=//p' <<<"$out")"
-grep -q "^PID=$spid ARGS=$H/engine/scripts/install/alta-bootstrap install TOKEN=unset STEP=9/24 KEEP=4242 LOG=$TMP/test.log DIR=$H/engine WITH=sunrise ENGINE_OK=1$" <<<"$out" \
+grep -q "^PID=$spid ARGS=$H/engine/scripts/install/alta-bootstrap install TOKEN=unset STEP=3/24 KEEP=4242 LOG=$TMP/test.log DIR=$H/engine WITH=sunrise ENGINE_OK=1$" <<<"$out" \
   && ok "hand-over: same PID (exec), install state exported, the Telegram token not inherited" || { bad "hand-over"; echo "$out"; }
 trash_lib() { mv "$H/engine/lib/alta_machine.py" "$H/alta_machine.py.off"; }
 trash_lib
@@ -84,8 +83,8 @@ out="$(HOME="$TMP" PATH="$H/bin:/usr/bin:/bin" FAKE_ENGINE="$H/engine" bash "$TM
   && ok "hand-over: an Engine without lib/alta_machine.py stops with a clear message" || { bad "hand-over old engine"; echo "$out"; }
 mv "$H/alta_machine.py.off" "$H/engine/lib/alta_machine.py"
 [ "$(grep -n '^sudo -v' "$SRC" | head -1 | cut -d: -f1)" -lt "$(grep -n '^exec "\$PY" "\$BOOTSTRAP" install' "$SRC" | cut -d: -f1)" ] \
-  && ! grep -qE '^step "(Claude Code|OpenClaw|Telegram|Verification)' "$SRC" \
-  && ok "install.sh: the password before the hand-over; Claude Code, OpenClaw, Telegram and Verification are alta-bootstrap's" \
+  && [ "$(grep -cE '(^|[;)] *| )step "' "$SRC")" = 3 ] \
+  && ok "install.sh: the password before the hand-over; three steps of its own (Preflight, Homebrew, Alta System OS)" \
   || bad "install.sh order or leftover steps"
 
 echo "flow: $pass passed, $fail failed"

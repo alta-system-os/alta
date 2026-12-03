@@ -18,7 +18,7 @@ const m=src.match(/function b64url\(o\)\{[^\n]*\}/); if(!m) process.exit(9);
 eval(m[0]); process.stdout.write(b64url(JSON.parse(process.argv[2])));' "$ROOT/install/onboarding/journey/index.html" "$1"; }
 
 # 1. Arguments (the real block at the top of install.sh)
-awk '/^# ---------- Arguments: onboarding answers/{p=1} /^COMPUTER_NAME=/{p=0} p' install.sh > "$T/args.sh"
+awk '/^# ---------- Arguments: onboarding answers/{p=1} /^# ---------- Banner/{p=0} p' install.sh > "$T/args.sh"
 printf 'set -u\n%s\nprintf "%%s" "$ANSWERS_B64"\n' "$(cat "$T/args.sh")" > "$T/args-probe.sh"
 [ "$(bash "$T/args-probe.sh" --answers abc_-1)" = abc_-1 ] || fail "--answers value"
 [ "$(bash "$T/args-probe.sh" --answers=xyz)" = xyz ] || fail "--answers=value"

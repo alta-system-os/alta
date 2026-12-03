@@ -3,11 +3,11 @@
 #
 # Usage (as the admin user, NOT with sudo):   curl -fsSL https://os.altasystem.ai/install | bash
 # Re-runnable: every step checks before acting. Log: ~/Library/Logs/alta-system-install-<timestamp>.log
-# A thin bootstrapper: preflight, the Mac password (kept valid for the whole run), Homebrew and its packages (Python 3.13
-# and git included), the Alta window, then Alta System OS (public, no account needed) at the pinned release into
+# A thin bootstrapper: preflight, the Mac password (kept valid for the whole run), the Alta window, Homebrew with
+# Python 3.13 and git, then Alta System OS (public, no account needed) at the pinned release into
 # ~/alta_system/alta-system/engine. It then hands over (exec, same process, same log) to
 # `engine/scripts/install/alta-bootstrap install`, which runs the rest with the same numbered steps (lib/alta_machine.py):
-# Bun and gbrain; the model your Daemon thinks with (ALTA_MODEL, or the journey, or a menu): local (Ollama, nothing
+# the machine name, power settings, CLI packages and apps, PATH directories, folders; Bun and gbrain; the model your Daemon thinks with (ALTA_MODEL, or the journey, or a menu): local (Ollama, nothing
 # leaves the Mac), claude (your Claude subscription through Claude Code; it waits while you run `claude` in a second
 # Terminal window, or detects an earlier sign-in) or codex (your ChatGPT subscription); OpenClaw (app, CLI, your model
 # provider, the Gateway service, a live inference check); Telegram (set up in the Alta window, later by your agent, or
@@ -54,17 +54,6 @@ while [ $# -gt 0 ]; do
     *) echo "install.sh: unknown argument $1 (only --answers is accepted)" >&2; exit 2 ;;
   esac
 done
-
-COMPUTER_NAME="${ALTA_COMPUTER_NAME:-}"
-HOST_NAME="${ALTA_HOST_NAME:-$(printf '%s' "$COMPUTER_NAME" | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-')}"
-
-# ---------- Packages (source: knowledge_base/06-deployment/modules) ----------
-# dev-tooling: gh (Alta System OS and open-source deps live on GitHub; glab comes later with GitLab hosting) uv gitleaks | openclaw-core: node sqlite (M4) | os-core-repo: python@3.13 (tomllib)
-# gbrain-local: ollama | backup: restic | voice/media: ffmpeg whisper.cpp | helpers: git jq ripgrep coreutils
-FORMULAE="git gh uv gitleaks node python@3.13 sqlite jq ripgrep coreutils ollama restic ffmpeg whisper.cpp"
-# tailscale | password-manager-1password | chrome-real-browser (OpenClaw real browser) | obsidian
-# 1Password is optional: asked in the Alta window (or here), installed at step 13 only on a yes
-CASKS_GUI="tailscale-app google-chrome obsidian"
 
 # ---------- Banner (animated on a terminal; static when piped, NO_COLOR or ALTA_NO_ANIM=1) ----------
 ALTA_ART=(
@@ -453,7 +442,7 @@ ok "Disk: ${FREE_GB:-?} GB free"
 answers_import
 welcome_start
 
-echo "  Your Mac password is needed once (sleep settings, Homebrew, Tailscale)."
+echo "  Your Mac password is needed once (Homebrew, sleep settings, Tailscale)."
 sudo -v || die "sudo refused."
 # Keep the sudo timestamp valid until the script ends: refresh it every 50 s without ever asking (-n), stop when this
 # script is gone. The loop reads and writes nothing of ours (safe under curl | bash; never holds the log pipe open).
@@ -466,24 +455,7 @@ SUDO_KEEPALIVE=$!
 export HOMEBREW_SUDO_CHECKED=1
 
 
-# ---------- 1. Machine identity ----------
-step "Machine name"
-if [ -z "$COMPUTER_NAME" ]; then
-  ok "kept: $(scutil --get ComputerName) (set ALTA_COMPUTER_NAME to rename)"
-else
-  sudo scutil --set ComputerName  "$COMPUTER_NAME"
-  sudo scutil --set HostName      "$HOST_NAME"
-  sudo scutil --set LocalHostName "$HOST_NAME"
-  ok "$COMPUTER_NAME ($HOST_NAME.local)"
-fi
-
-# ---------- 2. Server power settings (openclaw-core step 4, critical) ----------
-step "Power: never sleep on AC, restart after power cut"
-sudo pmset -c sleep 0 disksleep 0 autorestart 1 womp 1
-pmset -g custom | awk '/AC Power/{f=1} f&&/ sleep |autorestart/{print "   " $0}'
-ok "display still sleeps; the system does not"
-
-# ---------- 3. Homebrew (also installs Xcode Command Line Tools) ----------
+# ---------- 1. Homebrew (also installs Xcode Command Line Tools), Python 3.13 and git ----------
 step "Homebrew"
 if [ -x /opt/homebrew/bin/brew ]; then
   ok "already installed"
@@ -498,63 +470,17 @@ write_zprofile_block
 ok "PATH block written to ~/.zprofile"
 brew update --quiet || warn "brew update failed"
 
-# ---------- 4. Formulae ----------
-step "CLI packages"
-for f in $FORMULAE; do
+# What the hand-over needs: git (the Engine) and Python 3.13 (alta-bootstrap). The other packages, the apps, the
+# machine name, the power settings, the PATH check and the folders are alta-bootstrap install's (lib/alta_machine.py).
+for f in git python@3.13; do
   if brew list --formula "$f" >/dev/null 2>&1; then ok "$f"; else
     brew install --quiet "$f" && ok "$f (installed)" || warn "brew install $f failed"
   fi
 done
+answers_import   # retry: on a Mac without Command Line Tools there was no Python before Homebrew
+welcome_start    # same: the Alta window opens now if it could not at the preflight
 
-# ---------- 5. GUI apps ----------
-install_cask() {
-  local c="$1"
-  if brew list --cask "$c" >/dev/null 2>&1; then ok "$c"; else
-    # bounded: a cask post-install step can hang with nobody at the screen (1password-cli's `op completion` sat in
-    # dyld for 10+ min on a clean macOS 27.2 VM). brew and all its children are killed after CASK_TIMEOUT seconds.
-    # Same process group as the script (no setpgrp): sudo inside brew must keep reading the password from the terminal.
-    if perl -e '$t=shift; $p=fork; if(!$p){exec @ARGV} sub tree{my @k=($_[0]); for(split /\n/,`pgrep -P $_[0]`){push @k,tree($_)} @k}
-         $SIG{ALRM}=sub{kill "KILL",tree($p); exit 124}; alarm $t; waitpid($p,0); exit($?>>8)' \
-         "${CASK_TIMEOUT:-900}" brew install --cask --quiet "$c"; then ok "$c (installed)"
-    elif brew list --cask "$c" >/dev/null 2>&1; then warn "$c installed, but its setup step did not finish (stopped after ${CASK_TIMEOUT:-900} s)"
-    else warn "brew install --cask $c failed or timed out: install it later with 'brew install --cask $c'"; fi
-  fi
-}
-if [ "${SKIP_GUI_APPS:-0}" != "1" ]; then
-  step "Apps"
-  for c in $CASKS_GUI; do install_cask "$c"; done
-fi
-
-# ---------- 5b. PATH directories searchable (card 06b6a2a6) ----------
-# A root-owned 0700 /usr/local/bin (seen on the M4 Pro after 1Password's MCP link created it) makes every PATH lookup
-# through it fail with EACCES instead of "not found": OpenClaw's onboarding stopped on "Codex detection failed".
-# /usr/local and /usr/local/bin are repaired to the standard 755 (owner unchanged); any other unsearchable PATH
-# directory is reported with the one command that fixes it.
-path_dirs_unsearchable() { local d seen=" "
-  for d in /usr/local /usr/local/bin $(printf '%s' "$PATH" | tr ':' ' '); do
-    case "$seen" in *" $d "*) continue ;; esac; seen="$seen$d "
-    [ -d "$d" ] && [ ! -x "$d" ] && printf '%s\n' "$d"
-  done; return 0; }
-step "PATH directories"
-pd_bad="$(path_dirs_unsearchable)"
-if [ -z "$pd_bad" ]; then ok "every PATH directory is searchable"
-else
-  for d in $pd_bad; do
-    case "$d" in
-      /usr/local|/usr/local/bin)
-        sudo chmod 755 "$d" && [ -x "$d" ] && ok "$d was not searchable: set to 755 (owner unchanged)" \
-          || warn "$d is not searchable: run 'sudo chmod 755 $d'" ;;
-      *) warn "$d (in PATH) is not searchable: run 'sudo chmod 755 $d' or remove it from PATH" ;;
-    esac
-  done
-fi
-
-# ---------- 9. Folders ----------
-step "Folders"
-mkdir -p "$HOME/alta_system" "$HOME/.local/bin"
-ok "~/alta_system, ~/.local/bin"
-
-# ---------- 10. Alta System OS (public repository: no sign-in) ----------
+# ---------- 2. Alta System OS (public repository: no sign-in) ----------
 # Before the public release the repository is private: a GitHub sign-in with access (`gh auth login`) is used if present.
 ENGINE_DIR="$HOME/alta_system/alta-system/engine"
 # The rest of the install runs from it, so it is fetched even with SKIP_BOOTSTRAP=1 (unpinned then, no plan or apply).
@@ -577,10 +503,6 @@ fi
 # EXIT trap does not survive exec: alta-bootstrap install does the same cleanup itself (the Alta window, the keepalive).
 BOOTSTRAP="$ENGINE_DIR/scripts/install/alta-bootstrap"
 PY="$(brew --prefix python@3.13 2>/dev/null)/bin/python3.13"
-if [ ! -x "$PY" ]; then   # gone since the packages step (removed by hand, or a brew cleanup): alta-bootstrap needs 3.11+
-  brew install --quiet python@3.13 >/dev/null 2>&1 && ok "python@3.13 (installed again)"
-  PY="$(brew --prefix python@3.13 2>/dev/null)/bin/python3.13"
-fi
 [ -x "$PY" ] || die "Python 3.13 is missing (brew install python@3.13 failed): run this command again."
 [ "$ENGINE_OK" = 1 ] && [ -f "$BOOTSTRAP" ] || die "Alta System OS is not on this Mac ($ENGINE_DIR): the rest of the install runs from it. Check your network, then run this command again."
 [ -f "$ENGINE_DIR/lib/alta_machine.py" ] || die "This Alta System OS release (${ENGINE_SHA:-unpinned}) predates this installer (no lib/alta_machine.py): use the install command published with that release."
