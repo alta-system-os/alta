@@ -21,9 +21,12 @@
                                        render "How it works" (views/rhythms/universe.html): every rhythm, tech first,
                                        then where it comes from; default ~/.local/share/galaxy/site/universe.html
   pages [--dir DIR] [--no-local]       both pages into DIR (default ~/.local/share/galaxy/site); alta-map build runs it
-  record <ritual> <event-id> [--note PATH] [--summary TEXT]
+  record <ritual> <event-id> [--note PATH] [--summary TEXT] [--seed TEXT ...]
                                        a ritual's run, appended to ~/.local/share/rhythms/records.jsonl (the skill calls
-                                       it at the end; the view and the next ritual read it)
+                                       it at the end; the view and the next ritual read it). A Cleanup closes a minor
+                                       version, a Quarterly review a major one; --seed (repeatable, at most 7) names
+                                       what passes to the next version
+  versions [--json]                    the current version (v1.3), its seeds and the closed versions
   records [--json] [--limit N]         the last ritual runs
   measure [--since T] [--until T] [--days N] [--json]
                                        the Scorecard's numbers from the pulse log (default the last 30 days):
@@ -287,6 +290,11 @@ def main(argv):
 
     if cmd == "record":
         note, summary = opt(a, "--note"), opt(a, "--summary")
+        seeds = []                       # --seed TEXT, repeatable: what passes to the next version (Cleanup, Quarterly)
+        while "--seed" in a:
+            v = opt(a, "--seed")
+            if v and v.strip():
+                seeds.append(v.strip()[:160])
         by_skill = {x["skill"]: k for k, x in R.RITUALS.items()}
         rid = by_skill.get(a[0], a[0]) if a else None
         if len(a) < 2 or rid not in R.RITUALS or not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,60}", a[1]):
@@ -295,10 +303,28 @@ def main(argv):
             return 2
         rec = {"at": R.iso(t, tz), "unix": int(t), "ritual": rid, "event": a[1], "note": note,
                "summary": (summary or "")[:400]}
+        if seeds:
+            if len(seeds) > R.SEEDS_MAX:
+                print(f"at most {R.SEEDS_MAX} seeds (got {len(seeds)}): keep the ones the next version needs most")
+                return 2
+            rec["seeds"] = seeds
         os.makedirs(STATE, exist_ok=True)
         with open(os.path.join(STATE, "records.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         print(f"OK record {rid} {a[1]}")
+        return 0
+
+    if cmd == "versions":
+        v = R.versions(R.read_records(os.path.join(STATE, "records.jsonl")))
+        if js:
+            print(json.dumps(v, ensure_ascii=False))
+        else:
+            print(f"{v['current']}" + (f" since {v['since']}" if v["since"] else " (no Cleanup or Quarterly review yet)")
+                  + (f" · phase {v['phase']['holling']} ({v['phase']['ritual']})" if v["phase"] else ""))
+            for x in v["seeds"]:
+                print(f"  seed: {x}")
+            for h in v["history"]:
+                print(f"  {h['closed']} -> {h['opened']}  {h['at']}  {h['by']}  {h['summary']}")
         return 0
 
     if cmd == "records":
@@ -519,6 +545,20 @@ def selftest():
                                                                     "low load", "weekly review"), R.line(n))
     check("rituals map one skill each", sorted(x["skill"] for x in R.RITUALS.values()) == sorted(
         f"rhythm-{k}" for k in R.RITUALS), str([x["skill"] for x in R.RITUALS.values()]))
+    v = R.versions([])
+    check("versions: none recorded is v1.0 with no seed", v["current"] == "v1.0" and v["seeds"] == [], v["current"])
+    recs = [{"ritual": "planning", "unix": 1, "at": "a"},
+            {"ritual": "cleanup", "unix": 2, "at": "b", "seeds": ["keep x", " ", "keep y"]},
+            {"ritual": "cleanup", "unix": 3, "at": "c", "seeds": ["s%d" % i for i in range(9)]},
+            {"ritual": "quarterly", "unix": 4, "at": "d", "seeds": ["invariant z"]},
+            {"ritual": "cleanup", "unix": 5, "at": "e"}]
+    v = R.versions(recs)
+    check("versions: cleanups bump minor, quarterly bumps major", v["current"] == "v2.1" and v["reloads"] == 4,
+          v["current"])
+    check("versions: history newest first", [h["closed"] for h in v["history"]] == ["v2.0", "v1.2", "v1.1", "v1.0"])
+    check("versions: blank seeds dropped, at most 7 kept",
+          v["history"][3]["seeds"] == ["keep x", "keep y"] and len(v["history"][2]["seeds"]) == R.SEEDS_MAX)
+    check("versions: seeds come from the last close only", v["seeds"] == [] and v["history"][1]["seeds"] == ["invariant z"])
     print(f"END selftest: {len(fails)} failed")
     return 1 if fails else 0
 
