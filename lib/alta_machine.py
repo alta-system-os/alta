@@ -560,12 +560,17 @@ MODELS = ("local", "claude", "codex")
 
 
 def model_label(m):
-    return {"local": "a local model (Ollama, on this Mac)", "claude": "Claude", "codex": "Codex (ChatGPT)"}.get(m, m)
+    return {"local": "a local model (Ollama, on this computer)", "claude": "Claude", "codex": "Codex (ChatGPT)"}.get(m, m)
 
 
 def local_model_for_ram():
     gb = P.memory_bytes() // 1073741824
     return "qwen3:14b" if gb >= 32 else "qwen3:8b" if gb >= 16 else "qwen3:4b"
+
+
+def pull_log():
+    p = os.path.join(P.logs_dir(), "alta-ollama-pull.log")
+    return "~" + p[len(HOME):] if p.startswith(HOME + os.sep) else p
 
 
 def local_model_start(m):
@@ -574,7 +579,7 @@ def local_model_start(m):
         return
     m.local_model = env("ALTA_LOCAL_MODEL") or local_model_for_ram()
     P.pkg_service_start("ollama")
-    log = os.path.join(P.logs_dir(), "alta-ollama-pull.log")
+    log = os.path.join(P.logs_dir(), "alta-ollama-pull.log")   # pull_log(), shown with ~
     os.makedirs(os.path.dirname(log), exist_ok=True)
     script = 'for _ in $(seq 1 30); do ollama list >/dev/null 2>&1 && break; sleep 2; done; ollama pull "$1"'
     try:
@@ -583,7 +588,7 @@ def local_model_start(m):
                                              stdout=f, stderr=subprocess.STDOUT)
     except OSError:
         m.ollama_pull = None
-    m.out.ok(f"downloading {m.local_model} in the background (log: ~/Library/Logs/alta-ollama-pull.log)")
+    m.out.ok(f"downloading {m.local_model} in the background (log: {pull_log()})")
 
 
 def r2_model(m):
@@ -983,7 +988,7 @@ def oc_quick_onboard(m):
     if m.model == "local":
         m.local_model = m.local_model or env("ALTA_LOCAL_MODEL") or local_model_for_ram()
         if m.ollama_pull:
-            o.say(f"waiting for {m.local_model} to finish downloading (log: ~/Library/Logs/alta-ollama-pull.log)")
+            o.say(f"waiting for {m.local_model} to finish downloading (log: {pull_log()})")
             m.ollama_pull.wait()
             m.ollama_pull = None
         if run(["ollama", "show", m.local_model], timeout=60)[0] != 0 and \
