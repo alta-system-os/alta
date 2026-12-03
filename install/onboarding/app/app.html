@@ -232,7 +232,7 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
 
 <div id="autos" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="autosTitle">
   <h3 id="autosTitle">Automations</h3><p class="lead">What your team does by itself, on a schedule or when something happens. Turn one on, or pause it; your agents always ask before anything leaves this Mac.</p>
-  <h5>Running on this Mac</h5><div id="autoRun"><p class="autos-empty">Looking…</p></div>
+  <h5>On this Mac</h5><div id="autoRun"><p class="autos-empty">Looking…</p></div>
   <h5>You can turn on</h5><div id="autoCat"></div>
   <div class="sheet-foot"><button class="ghost" id="autosAsk">Ask for a new one</button><button class="primary" id="autosClose">Done</button></div>
 </div></div>
@@ -1018,7 +1018,7 @@ function renderSys(){ const P = PULSE || {}, box = $("srows"), rows = [];
 let AUTOS = null, autosT = 0;
 async function openAutos(){ $("autos").hidden = false; $("autosClose").focus(); await loadAutos(); }
 async function loadAutos(){ clearTimeout(autosT); if (!APP){ AUTOS = {running: [], catalog: [], gateway: false}; return renderAutos(); }
-  try { AUTOS = await get("/api/automations"); } catch { AUTOS = AUTOS || {running: null, catalog: [], gateway: false}; }
+  try { AUTOS = await get("/api/automations"); if (AUTOS.running) AUTOS.running.sort((x, y) => y.enabled - x.enabled); } catch { AUTOS = AUTOS || {running: null, catalog: [], gateway: false}; }
   renderAutos();
   if (!$("autos").hidden && (AUTOS.catalog || []).some(a => a.state === "running")) autosT = setTimeout(loadAutos, 4000); }
 function renderAutos(){ const D = AUTOS || {}, C = SYS.connected || {}, G = C.google || {};
@@ -1043,9 +1043,11 @@ function renderAutos(){ const D = AUTOS || {}, C = SYS.connected || {}, G = C.go
   const run = $("autoRun"); run.replaceChildren();
   if (!D.gateway || D.running === null) run.append(el("p", "autos-empty", "Your automations appear here once OpenClaw is running."));
   else if (!D.running.length) run.append(el("p", "autos-empty", "Nothing runs on its own yet. Turn one on above, or ask " + dname() + " for one."));
+  const off = (D.running || []).filter(j => !j.enabled).length;
+  if (off) run.append(el("p", "autos-empty", `${off} of ${D.running.length} are installed but off. Turn on the ones you want; each says what it does.`));
   for (const j of D.running || []){ const r = el("div", "auto" + (j.enabled ? "" : " off")), d = el("div"), act = el("div", "act"), t = byId(j.agent) || TEAM[0]; tint(r, t);
     d.append(el("b", "", j.name), el("small", "", [j.when, j.what].filter(Boolean).join(" · ")));
-    const b = el("button", "ghost", j.enabled ? "On" : "Paused"); b.setAttribute("aria-pressed", String(j.enabled)); b.title = j.enabled ? "Pause it" : "Turn it back on";
+    const b = el("button", "ghost", j.enabled ? "On" : "Turn on"); b.setAttribute("aria-pressed", String(j.enabled)); b.title = j.enabled ? "On: click to pause it" : "Off: click to turn it on";
     b.onclick = async () => { b.disabled = true; let res; try { res = await post("/api/automations", {id: j.id, enabled: !j.enabled}); } catch (e){ res = {error: e.message}; }
       b.disabled = false; if (res.error){ b.textContent = res.error.length < 40 ? res.error : "Try again"; return; } j.enabled = res.enabled; renderAutos(); };
     act.append(b); r.append(el("div", "orb"), d, act); run.appendChild(r); } }
