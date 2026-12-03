@@ -67,7 +67,24 @@ function Invoke-WslInteractive {
     }
     $i = [Array]::IndexOf($Arguments, "--exec")
     $a = @($Arguments[0..$i]) + @("bash", "/tmp/alta-ci-run.sh")
-    return (& $script:RealWslInteractive -Arguments $a)
+    # Same child process as install.ps1's Invoke-WslInteractive, but watched: progress every minute, and a deadline
+    # under the job's timeout so a hang still prints where it hung.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = "wsl.exe"; $psi.UseShellExecute = $false
+    $psi.Arguments = (@($a | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join " ")
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $deadline = (Get-Date).AddMinutes(60)
+    while (-not $p.WaitForExit(60000)) {
+        $last = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' < /tmp/alta-install.typescript | sed -E 's/(y ?){3,}//g; /^[[:space:]]*$/d' | tail -n 2")).Out
+        Write-Info "install.sh at $([int]((Get-Date) - $t0).TotalMinutes) min: $($last -replace "`n", ' | ')"
+        if ((Get-Date) -gt $deadline) {
+            $ps = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "ps -eo pid,ppid,etime,stat,rss,args --forest | cut -c1-200 | tail -n 40")).Out
+            Write-Info "install.sh still running after 60 min, processes:`n$ps"
+            $p.Kill(); [void]$p.WaitForExit(10000)
+            return 124
+        }
+    }
+    return $p.ExitCode
 }
 
 Write-Info "Windows build $(Get-AltaWinBuild), $(Get-AltaArch); wsl --status code $((Invoke-Wsl -Arguments @('--status')).Code)"
@@ -82,6 +99,8 @@ if ($rc -ne 0) {
     # Why it stopped: the kernel's last words (OOM killer, segfaults).
     $d = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "dmesg | grep -iE 'killed process|out of memory|oom' | tail -5; free -m")
     Write-Info "kernel: $($d.Out -replace "`n", ' | ')"
+    $l = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tail -n 60 `$(ls -t /home/*/.local/state/alta/logs/*.log | head -1)")
+    Write-Host "---- end of the install log ----"; Write-Host $l.Out; Write-Host "----"
 }
 $log = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' < /tmp/alta-install.typescript | sed -E 's/(y ?){3,}//g; /^[[:space:]]*$/d' | tail -n 120")).Out
 Write-Host "---- end of install.sh output ----"; Write-Host $log; Write-Host "----"
