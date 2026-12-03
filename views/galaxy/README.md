@@ -181,7 +181,7 @@ the controlled side stalls; one signal alone is a strict but useful control. A m
 
 | Pair | Holds (pressure) | Stalls (stagnation) |
 |------|------------------|---------------------|
-| Metal → Wood (Reviewer over Architect) | build/* branches waiting > 3 days (git) | no merge in 7 days (git) |
+| Metal → Wood (Reviewer over Architect) | build/* branches waiting > 3 days (git) | no merge in 7 days on any ref while build branches wait (git) |
 | Water → Fire (Guardian over Operator) | share of pulses with the Operator over budget (`lifecycle/pulse.jsonl`), Guardian holds (`lifecycle/guardian/actions.jsonl`: budget lowered, card deferred, delete refused) | Operator automations failing or overdue |
 | Fire → Metal (Operator over Reviewer) | share of pulses with an open anomaly | daily reviews missed (`~/.local/share/reviewer/<date>/`) |
 | Wood → Earth (builds over the Daemon) | pulses with a heavy job while RAM is low | the Daemon's own automations failing or overdue |

@@ -55,7 +55,8 @@ def activity(repo, mods):
     if not repo or git(repo, "rev-parse", "--is-inside-work-tree") != "true":
         return {}
     out = {"head": git(repo, "rev-parse", "--short", "HEAD"), "branches": [], "modules": {}}
-    n = git(repo, "rev-list", "--count", "--merges", "--since=7.days.ago", "HEAD")
+    # every ref, remote-tracking included: an engine install is a detached checkout that never merges locally
+    n = git(repo, "rev-list", "--count", "--merges", "--since=7.days.ago", "--all")
     out["merges_7d"] = int(n) if n and n.isdigit() else None
     refs = git(repo, "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)\t%(committerdate:iso-strict)\t%(subject)",
                "refs/heads/build/") or ""
@@ -147,9 +148,13 @@ def control_signals(life, reviewer_dir, act, autos, now_s=None, cfg=None):
                         pass
                 pr = sig(old, lim["gate_waiting"], "build branches waiting at the merge gate for more than %d days"
                          % lim["gate_wait_days"], "git: refs/heads/build/*")
-            st = sig(None if merges is None else (1 if merges == 0 else 0), 1, "no merge into the main line in 7 days"
-                     if merges == 0 else "%d merges in 7 days" % merges if merges is not None
-                     else "merges not readable (no git checkout)", "git: rev-list --merges")
+            # stalls only when work is waiting and none passes: no build branch = nothing held, not a stall
+            waiting = bool(br)
+            st = sig(None if merges is None else (1 if merges == 0 and waiting else 0), 1,
+                     "merges not readable (no git checkout)" if merges is None
+                     else "no merge in 7 days while build branches wait" if merges == 0 and waiting
+                     else "no build branch waiting" if not waiting else "%d merges in 7 days" % merges,
+                     "git: rev-list --merges --all")
         elif (ctl, ctd) == ("Water", "Fire"):
             g = read_jsonl(os.path.join(life, "guardian", "actions.jsonl"), since)
             over = sum(1 for r in pulses or [] if ((r.get("escalation") or {}).get("budget") or {}).get("over"))

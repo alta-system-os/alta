@@ -506,6 +506,10 @@ class AltaMapTest(unittest.TestCase):
         c = lens_data.control_signals(life, rev, act, autos, now_s=now, cfg={"busy_share": 0.9})
         P = {(p["controller"], p["controlled"]): p for p in c["pairs"]}
         self.assertEqual((P[("Fire", "Metal")]["state"], P[("Fire", "Metal")]["stagnation"]["value"]), ("ok", 2))
+        # a detached engine checkout: no build branch, no merge -> nothing held, not a stall
+        c = lens_data.control_signals(life, rev, {"branches": [], "merges_7d": 0}, autos, now_s=now)
+        mw = [p for p in c["pairs"] if p["controller"] == "Metal"][0]
+        self.assertEqual((mw["state"], mw["stagnation"]["value"], mw["stagnation"]["over"]), ("ok", 0, False))
         c = lens_data.control_signals(os.path.join(self.tmp, "none"), rev, {}, [], now_s=now)
         self.assertEqual({p["state"] for p in c["pairs"]}, {"unmeasured"})
 
