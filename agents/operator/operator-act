@@ -200,7 +200,7 @@ def load_status():
 
 
 def automations_list():
-    code, out, _ = run(["openclaw", "automations", "list", "--json"], 30)
+    code, out, _ = run(["openclaw", "automations", "list", "--all", "--json"], 30)   # --all: disabled jobs too
     d = js(out) if code == 0 else None
     return None if d is None else (d.get("jobs") or [])
 
@@ -433,6 +433,9 @@ def audit_state(kind, c, now_s, jobs, date_s=None):
     job = next((j for j in jobs or [] if j.get("name") == r["automation"]), None)
     st = (job or {}).get("state") or {}
     res["job_id"] = (job or {}).get("id")
+    if job is not None and job.get("enabled") is False:
+        res["reason"] = "disabled"   # a review the owner has not turned on (a fresh install) or paused: nothing missed
+        return res
     if job is not None and (job.get("createdAtMs") or 0) / 1000 > due:
         res["reason"] = "created-after-due"
         return res
@@ -1298,6 +1301,9 @@ def selftest():
             expect("audit grace", (s["missed"], s["reason"]), (False, "within-grace"))
             s = audit_state("daily", ca, due + 2 * 3600, jobs, "2026-11-24")
             expect("audit missed", (s["missed"], s["reason"], s["class"]), (True, "run-failed", "quota"))
+            off = [dict(jobs[0], enabled=False)]
+            s = audit_state("daily", ca, due + 2 * 3600, off, "2026-11-24")
+            expect("audit disabled review (fresh install) not missed", (s["missed"], s["reason"]), (False, "disabled"))
             open(os.path.join(rd, "reviewer-report-2026-11-24.md"), "w").close()
             s = audit_state("daily", ca, due + 2 * 3600, jobs, "2026-11-24")
             expect("audit report present", (s["missed"], s["reason"]), (False, "report-present"))

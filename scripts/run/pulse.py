@@ -582,7 +582,7 @@ def take_pulse(c, now_s=None):
     procs = {
         "idle": start(["alta-protocol", "idle", "--json"]),
         "gateway": start(GATEWAY_CMD),
-        "autos": start(["openclaw", "automations", "list", "--json"]),
+        "autos": start(["openclaw", "automations", "list", "--all", "--json"]),   # --all: a disabled job is not a missing one
         "tail": start(["tailscale", "status", "--json"]) if shutil.which("tailscale", path=ENV["PATH"]) else None,
         "launchctl": start(["/bin/launchctl", "list"]),
         "disabled": start(["/bin/launchctl", "print-disabled", f"gui/{os.getuid()}"]),
@@ -594,7 +594,9 @@ def take_pulse(c, now_s=None):
     anomalies, warnings = [], []
 
     idle = js(res["idle"][0]) or {}
-    if not idle:
+    if not idle and res["idle"][1] == "not-found":
+        warnings.append("idle-not-installed")   # alta-protocol is an owner tool, not shipped by the Engine: no alarm
+    elif not idle:
         anomalies.append(f"idle-unreadable({res['idle'][1]})")
     mem = idle.get("mem_free_pct")
     swap = swap_used_mb()

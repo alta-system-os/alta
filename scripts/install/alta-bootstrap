@@ -196,6 +196,7 @@ WORKSHOP_SKILLS = os.path.join(HOME, ".openclaw", "agents", "main", "agent", "wo
 LA_DIR = os.path.join(HOME, "Library", "LaunchAgents")
 GBRAIN_MCP = "ai.altasystem.gbrain-mcp"                    # G1: the one shared `gbrain serve --http`
 GALAXY_JOB = "ai.altasystem.galaxy-status"                 # S5: `alta-map build` every 15 min (module galaxy)
+PULSE_JOB = "ai.altasystem.pulse"                          # S5: pulse.py --once at minute 05 of every hour (module lifecycle, no LLM)
 GBRAIN_MCP_URL = "http://127.0.0.1:3131/mcp"
 OLLAMA_JOB = "ai.altasystem.ollama"                         # S3 embeddings (gbrain-local): ollama serve on loopback
 OLLAMA_EMBED, OLLAMA_CHAT = "qwen3-embedding:0.6b", "qwen3:8b"   # gbrain-local module page (1024d, same width as voyage-4)
@@ -3930,6 +3931,58 @@ def s4_engine_links(opts, ctx):
     return "ok"
 
 
+# ------------------------------------------------------------------ S5: the hourly pulse (module lifecycle)
+def s5_pulse(opts, ctx):
+    """The vital signs on a clean Mac: render the engine LaunchAgent ai.altasystem.pulse (pulse.py --once at minute 05,
+    no LLM, < 5 s) with the owner's home, create ~/.local/share/lifecycle (its log and records; launchd creates no
+    dir), install it missing-only and load it. The Operator's "pulse anomaly" job and the task-board dispatcher read
+    what it writes; before, no install ever loaded it (fresh Mac mini, 2026-12-03). Plan and check only read; a job
+    already loaded is skipped; an existing plist is never replaced."""
+    w = "S5 pulse"
+    apply = opts["mode"] == "apply"
+    tpl = os.path.join(ENGINE, "launchagents", PULSE_JOB + ".plist")
+    if not os.path.exists(tpl):
+        R.line("FAIL", w, f"template launchagents/{PULSE_JOB}.plist missing in the engine")
+        return "fail"
+    text, problems = render_plist(tpl)
+    if problems:
+        R.line("FAIL", w, f"{PULSE_JOB}.plist: " + "; ".join(problems))
+        return "fail"
+    dst = os.path.join(LA_DIR, PULSE_JOB + ".plist")
+    logdir = os.path.join(HOME, ".local", "share", "lifecycle")
+    script = os.path.join(LINK_DIR, "pulse.py")
+    target = f"gui/{os.getuid()}/{PULSE_JOB}"
+    if run([launchctl_bin(), "print", target])[0] == 0:
+        if os.path.exists(dst) and open(dst, encoding="utf-8").read() != text:
+            R.line("WARN", w, f"{short(dst)} differs from the rendered template: kept as it is")
+        R.line("OK", w, f"{PULSE_JOB} already loaded (vital signs every hour at :05): skipped")
+        return "ok"
+    if not os.path.exists(script) and apply:   # S4 ran earlier in this apply and links every Engine command
+        R.line("FAIL", w, f"{short(script)} missing after S4: the pulse cannot run")
+        return "fail"
+    todo = []
+    if os.path.exists(dst):
+        if open(dst, encoding="utf-8").read() != text:
+            R.line("WARN", w, f"{short(dst)} differs from the rendered template: kept as it is")
+    else:
+        todo.append(f"install {short(dst)} (absolute paths, plutil -lint OK)")
+    todo.append(f"load {PULSE_JOB} (pulse.py --once every hour at :05, log {short(logdir)}/pulse.log)")
+    R.line("DIFF", w, "; ".join(todo))
+    if not apply:
+        return "diff"
+    os.makedirs(logdir, exist_ok=True)
+    if not os.path.exists(dst):
+        os.makedirs(LA_DIR, exist_ok=True)
+        with open(dst, "x", encoding="utf-8") as f:   # 'x': never overwrites
+            f.write(text)
+    rc, out, err = run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
+    if run([launchctl_bin(), "print", target])[0] != 0:
+        R.line("FAIL", w, f"{PULSE_JOB} not loaded after bootstrap (exit {rc}: {(err or out).strip()[:120]})")
+        return "fail"
+    R.line("OK", w, f"{PULSE_JOB} installed and loaded: first pulse at the next :05, records in {short(logdir)}")
+    return "ok"
+
+
 # ------------------------------------------------------------------ S5: galaxy page build + refresh job (card 6c896b76)
 def galaxy_paths():
     return (os.path.join(LINK_DIR, "alta-map"), os.path.join(HOME, ".local", "share", "galaxy", "site", "index.html"),
@@ -4603,6 +4656,7 @@ def run_main(opts):
     if ok:   # S5 needs the owner OS repo (O3/O4) and the alta-map link (S4)
         print("== system (S5, after the owner phase)")
         ok = s5_galaxy(opts, ctx) != "fail" or opts["mode"] != "apply"
+        ok = (s5_pulse(opts, ctx) != "fail" or opts["mode"] != "apply") and ok
     if ok and (ctx.get("group") or ctx.get("existing")):
         if opts["mode"] != "apply":   # plan/check: render the agent steps with the values apply would record
             base = dict(ctx.get("cfg") or {})
@@ -6771,9 +6825,16 @@ def selftest():
       and "{{" not in pl and (template_home() in (None, h) or template_home() + "/" not in pl.replace(h, ""))
       and x["loaded"] and len(x["boots"]) == 1
       and re.search(r"^  OK    S5 galaxy +galaxy page built and " + re.escape(GALAXY_JOB) + " loaded", out, re.M), out[-1200:] + pl)
+    ppl = os.path.join(h, "Library", "LaunchAgents", PULSE_JOB + ".plist")
+    ptxt = open(ppl).read() if os.path.exists(ppl) else ""
+    t("S5 fresh install: the hourly pulse plist rendered with the owner home, lifecycle dir created, job loaded",
+      f"<string>{h}/.local/bin/pulse.py</string>" in ptxt and "{{" not in ptxt
+      and os.path.isdir(os.path.join(h, ".local", "share", "lifecycle")) and PULSE_JOB in launchd(s)["loaded"]
+      and re.search(r"^  OK    S5 pulse +" + re.escape(PULSE_JOB) + " installed and loaded", out, re.M), out[-1200:] + ptxt)
     mt = os.path.getmtime(x["plist"]) if os.path.exists(x["plist"]) else None
     rc, out = s5_run("apply", h, s, g)
     x = s5_state(h, s)
+    t("S5 rerun: the loaded pulse is skipped", re.search(r"^  OK    S5 pulse +" + re.escape(PULSE_JOB) + " already loaded", out, re.M), out[-800:])
     t("S5 rerun: a loaded job is skipped (no second build, no second bootstrap, plist untouched)",
       rc == 0 and x["builds"] == ["build"] and len(x["boots"]) == 1 and mt == os.path.getmtime(x["plist"])
       and re.search(r"^  OK    S5 galaxy +" + re.escape(GALAXY_JOB) + " already loaded .*skipped", out, re.M), out[-800:])
