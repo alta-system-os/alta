@@ -6,7 +6,7 @@
 
 - [ ] `python3.13 scripts/install/alta-bootstrap selftest`
 - [ ] `python3.13 -m unittest discover -s views/galaxy/tests`
-- [ ] `bash install/tests/flow.sh && bash install/tests/engine-pin.sh && bash install/tests/pipe-safe.sh`
+- [ ] `bash install/tests/flow.sh && bash install/tests/engine-pin.sh && bash install/tests/pipe-safe.sh && python3 tests/test_bootstrap_machine.py`
 - [ ] Other:
 
 ## Checklist

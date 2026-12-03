@@ -173,7 +173,7 @@ Owner configuration remains under `~/.config/local-tts/config.json`, managed by 
 python3.13 scripts/install/alta-bootstrap selftest
 python3.13 -m unittest discover -s views/galaxy/tests
 python3.13 -m unittest discover -s tests -p 'test_alta_rhythm.py'
-bash install/tests/flow.sh && bash install/tests/engine-pin.sh && bash install/tests/pipe-safe.sh
+bash install/tests/flow.sh && bash install/tests/engine-pin.sh && bash install/tests/pipe-safe.sh && python3 tests/test_bootstrap_machine.py
 bash install/tests/onboarding.sh && bash install/tests/answers.sh
 node install/tests/journey-browser.cjs   # the onboarding film, headless Chrome
 ```

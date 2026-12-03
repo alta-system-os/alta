@@ -1,6 +1,6 @@
 #!/bin/bash
 # install.sh --answers / ALTA_ANSWERS: decode, validate known keys only, 0600 file, merge, workflow mapping,
-# Telegram skip lookup. Runs the real installer blocks against a temp HOME; installs nothing.
+# (the Telegram lookup and the workflow selection are in tests/test_bootstrap_machine.py). Runs the real installer blocks against a temp HOME; installs nothing.
 set -eu
 cd "$(dirname "$0")/../.." || exit 1
 ROOT=$PWD
@@ -74,18 +74,5 @@ out="$(run "$(enc "{\"first_priority\":\"$(printf 'y%.0s' $(seq 140))\"}")")"
 case "$out" in *"IMPORTED=1"*) ;; *) fail "140 chars rejected: $out" ;; esac
 echo "PASS 140-character priority accepted"
 
-# 3. Consumers: Telegram lookup and workflow selection without the app
-{
-  printf '%s\n' 'set -u' 'ok() { :; }' 'warn() { echo "WARN $*"; }'
-  awk '/^# ---------- Onboarding answers \(--answers/{p=1} /^# ---------- 0. Preflight/{p=0} p' "$ROOT/install.sh"
-  awk '/^welcome_selection\(\) \{/{p=1} p{print} p&&/^\}/{exit}' "$ROOT/install.sh"
-  printf '%s\n' '[ "$(answers_get telegram)" = later ] || { echo "telegram lookup"; exit 1; }'
-  printf '%s\n' '[ -z "$(answers_get nothing)" ] || exit 1'
-  printf '%s\n' 'WELCOME_STARTED=0; WORKFLOW_SELECTION=sunrise; PILOT_ARGS=(); ANSWERS_IMPORTED=1; ANSWERS_WORKFLOWS=briefing,ipad'
-  printf '%s\n' 'welcome_selection; [ "$WORKFLOW_SELECTION" = sunrise,google,rhythms,briefing,ipad ] && [ "${PILOT_ARGS[1]}" = sunrise,google,rhythms,briefing,ipad ] || exit 1'
-  printf '%s\n' 'WORKFLOW_SELECTION=""; PILOT_ARGS=(); ANSWERS_IMPORTED=0; welcome_selection; [ -z "$WORKFLOW_SELECTION" ] || exit 1'
-} > "$T/consumers.sh"
-bash "$T/consumers.sh" || fail "consumers"
-grep -q 'answers_get telegram)" = later' install.sh || fail "Telegram step must read the journey answer"
-echo "PASS Telegram 'later' read back; website answers select workflows without the app; nothing selected otherwise"
+# 3. Consumers (Telegram lookup, workflow selection): lib/alta_machine.py, tested by tests/test_bootstrap_machine.py
 
