@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""lib/alta_platform.py, Linux implementation (ALTA_PLATFORM_OS=linux), against fakes on PATH in a temp HOME: systemd
+--user units generated from the LaunchAgent plists (services and timers), linger, load/status/unload/restart, apt and
+dnf packages through sudo -n (one apt-get update), packages without a distribution package, secret-tool (never the
+secret), the Claude credentials file, hostnamectl, masked sleep targets, nothing opened on a headless host, and no
+macOS command ever called. Runs on macOS and Linux; installs nothing, writes only in a temp dir."""
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP = tempfile.mkdtemp(prefix="alta-platform-linux.")
+FAKES = os.path.join(TMP, "bin")
+CALLS = os.path.join(TMP, "calls")
+os.makedirs(FAKES)
+os.environ.update({"ALTA_PLATFORM_OS": "linux", "HOME": os.path.join(TMP, "home"), "USER": "maria", "CALLS": CALLS,
+                   "PATH": FAKES + os.pathsep + "/usr/bin:/bin"})
+for k in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR", "DISPLAY", "WAYLAND_DISPLAY", "ALTA_OPEN_CMD",
+          "ALTA_BOOTSTRAP_OPEN", "ALTA_BOOTSTRAP_BREW", "ALTA_PLATFORM_PKG", "ALTA_PLATFORM_SECURITY", "ALTA_PLATFORM_SUDO"):
+    os.environ.pop(k, None)
+os.makedirs(os.environ["HOME"])
+os.environ["ALTA_PLATFORM_SUDO"] = os.path.join(FAKES, "sudo")   # never the real sudo
+sys.path.insert(0, os.path.join(ROOT, "lib"))
+import alta_platform as P  # noqa: E402
+
+LOG = 'echo "$(basename "$0") $*" >> "$CALLS"'
+FAKE = {
+    "sudo": LOG + '\nshift; exec "$@"',
+    "systemctl": LOG + '\ncase "$*" in *is-active*) exit "${FAKE_ACTIVE:-0}";; *is-enabled*) echo "${FAKE_ENABLED:-enabled}";; esac',
+    "loginctl": LOG + '\n[ "$1" = show-user ] && echo "Linger=${FAKE_LINGER:-no}"; exit 0',
+    "hostnamectl": LOG + '\n[ "$1 $2" = "hostname --pretty" ] && echo "Maria box"; exit 0',
+    "hostname": 'echo maria-box',
+    "apt-get": LOG,
+    "dnf": LOG,
+    "dpkg-query": LOG + '\ncase " ${FAKE_INSTALLED:-} " in *" ${!#} "*) printf "install ok installed";; *) exit 1;; esac',
+    "rpm": LOG + '\ncase " ${FAKE_INSTALLED:-} " in *" ${!#} "*) exit 0;; *) exit 1;; esac',
+    "secret-tool": LOG + '\ncase "$1" in lookup) echo SECRET-VALUE;; search) printf "secret = SECRET-VALUE\\nmodified = 2026-12-03 01:00:00\\n";; esac',
+}
+for name, body in FAKE.items():
+    with open(os.path.join(FAKES, name), "w") as f:
+        f.write("#!/bin/bash\n" + body + "\n")
+    os.chmod(os.path.join(FAKES, name), 0o755)
+MACOS = ("launchctl", "pmset", "scutil", "security", "plutil", "brew", "open", "codesign", "spctl", "hdiutil", "sw_vers")
+for name in MACOS:   # a macOS command reached through PATH leaves a trace
+    with open(os.path.join(FAKES, name), "w") as f:
+        f.write('#!/bin/bash\necho "$(basename "$0") $*" >> "$CALLS.macos"\nexit 1\n')
+    os.chmod(os.path.join(FAKES, name), 0o755)
+
+passed = failed = 0
+
+
+def t(name, cond, detail=""):
+    global passed, failed
+    if cond:
+        passed += 1
+        print("PASS", name)
+    else:
+        failed += 1
+        print("FAIL", name, "|", str(detail)[:600])
+
+
+def calls():
+    try:
+        return open(CALLS).read().splitlines()
+    except OSError:
+        return []
+
+
+def reset(**env):
+    open(CALLS, "w").close()
+    for k in ("FAKE_ACTIVE", "FAKE_ENABLED", "FAKE_LINGER", "FAKE_INSTALLED", "ALTA_PLATFORM_PKG", "DISPLAY"):
+        os.environ.pop(k, None)
+    os.environ.update(env)
+    P._apt_updated.clear()
+
+
+HOME = os.environ["HOME"]
+t("platform: ALTA_PLATFORM_OS=linux picks the Linux implementation, no desktop apps",
+  P.NAME == "linux" and P.DESKTOP_APPS is False and P.supported() is None, (P.NAME, P.DESKTOP_APPS))
+t("folders: logs in ~/.local/state/alta/logs, plists kept in ~/.config/alta/launchagents",
+  P.logs_dir() == os.path.join(HOME, ".local/state/alta/logs")
+  and P.user_services_dir() == os.path.join(HOME, ".config/alta/launchagents"), (P.logs_dir(), P.user_services_dir()))
+
+# --- systemd units from LaunchAgent plists
+daemon = {"Label": "ai.alta.gbrain-mcp", "ProgramArguments": ["/opt/x/bin/gbrain", "serve", "--name", "My brain"],
+          "EnvironmentVariables": {"PATH": "/usr/bin:/bin", "NOTE": "a b"}, "WorkingDirectory": "/srv/x",
+          "StandardOutPath": os.path.join(HOME, "Library/Logs/gbrain-mcp/out.log"), "KeepAlive": True, "RunAtLoad": True}
+u = P.systemd_units(daemon)
+svc = u.get("ai.alta.gbrain-mcp.service", "")
+t("units: KeepAlive daemon -> one service, quoted argv, environment, working dir, log appended, Restart=always",
+  list(u) == ["ai.alta.gbrain-mcp.service"] and 'ExecStart=/opt/x/bin/gbrain serve --name "My brain"' in svc
+  and 'Environment="NOTE=a b"' in svc and "Environment=PATH=/usr/bin:/bin" in svc and "WorkingDirectory=/srv/x" in svc
+  and f"StandardOutput=append:{HOME}/Library/Logs/gbrain-mcp/out.log" in svc and "Restart=always" in svc
+  and "WantedBy=default.target" in svc and "Type=simple" in svc
+  and os.path.isdir(os.path.join(HOME, "Library/Logs/gbrain-mcp")), svc)
+cal = {"Label": "ai.alta.sunrise", "ProgramArguments": ["/bin/sh", "-c", "echo 100%"],
+       "StartCalendarInterval": [{"Hour": 7, "Minute": 30}, {"Weekday": 1, "Hour": 9, "Minute": 0}]}
+u = P.systemd_units(cal)
+timer, svc = u.get("ai.alta.sunrise.timer", ""), u.get("ai.alta.sunrise.service", "")
+t("units: StartCalendarInterval -> oneshot service + timer (OnCalendar per entry, Persistent), % escaped",
+  "OnCalendar=*-*-* 07:30:00" in timer and "OnCalendar=Mon *-*-* 09:00:00" in timer and "Persistent=true" in timer
+  and "WantedBy=timers.target" in timer and "Type=oneshot" in svc and '"echo 100%%"' in svc
+  and "[Install]" not in svc, (timer, svc))
+u = P.systemd_units({"Label": "ai.alta.poll", "Program": "/usr/local/bin/poll", "StartInterval": 300})
+t("units: StartInterval -> OnUnitActiveSec timer", "OnUnitActiveSec=300s" in u.get("ai.alta.poll.timer", ""), u)
+
+# --- load, status, restart, unload
+reset()
+la = P.user_services_dir()
+os.makedirs(la, exist_ok=True)
+pl = os.path.join(la, "ai.alta.sunrise.plist")
+with open(pl, "wb") as f:
+    plistlib.dump(cal, f)
+rc, out, err = P.service_bootstrap(pl)
+units = os.path.join(HOME, ".config/systemd/user")
+c = calls()
+t("load: units written to ~/.config/systemd/user, linger enabled, daemon-reload, enable --now the timer",
+  rc == 0 and os.path.isfile(os.path.join(units, "ai.alta.sunrise.timer"))
+  and os.path.isfile(os.path.join(units, "ai.alta.sunrise.service"))
+  and "loginctl enable-linger maria" in c and "systemctl --user daemon-reload" in c
+  and c[-1] == "systemctl --user enable --now ai.alta.sunrise.timer", (rc, err, c))
+reset(FAKE_LINGER="yes")
+P.service_bootstrap(pl)
+t("load: linger already on -> not enabled again", "loginctl enable-linger maria" not in calls(), calls())
+reset()
+ok_active = P.service_status("ai.alta.sunrise")
+os.environ["FAKE_ACTIVE"] = "3"
+t("status: is-active on the timer when there is one; inactive -> False",
+  ok_active and not P.service_status("ai.alta.sunrise")
+  and calls()[0] == "systemctl --user is-active --quiet ai.alta.sunrise.timer", calls())
+reset()
+t("restart and unload: restart the service, disable --now the timer",
+  P.service_restart("ai.alta.sunrise") and P.service_unload("ai.alta.sunrise")
+  and calls() == ["systemctl --user restart ai.alta.sunrise.service",
+                  "systemctl --user disable --now ai.alta.sunrise.timer"], calls())
+bad = os.path.join(TMP, "broken.plist")
+open(bad, "w").write("not a plist")
+rc, _, err = P.service_bootstrap(bad)
+t("load: a broken plist is an error, nothing run", rc == 1 and "broken.plist" in err, (rc, err))
+
+# --- packages
+reset(ALTA_PLATFORM_PKG="apt", FAKE_INSTALLED="git")
+inst = (P.pkg_installed("git"), P.pkg_installed("node"))
+r1, r2 = P.pkg_install("node"), P.pkg_install("sqlite")
+c = calls()
+t("apt: installed check by dpkg-query; installs through sudo -n apt-get -y with the distro names, one update",
+  inst == (True, False) and r1 == (True, 0) and r2 == (True, 0)
+  and sum("apt-get update" in x for x in c if x.startswith("sudo")) == 1
+  and "sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q nodejs" in " | ".join(c).replace(FAKES + "/", "")
+  and any(x.endswith("install -y -q sqlite3") and x.startswith("sudo") for x in c), (inst, r1, r2, c))
+reset(ALTA_PLATFORM_PKG="apt")
+t("apt: no distribution package (uv, ollama) or a desktop app -> rc 2 and a hand install hint, nothing run",
+  P.pkg_install("uv") == (False, 2) and P.pkg_install("obsidian", cask=True) == (False, 2) and calls() == []
+  and "astral.sh/uv" in P.pkg_hint("uv") and P.pkg_hint("jq") == "sudo apt-get install jq"
+  and "obsidian.md" in P.pkg_hint("obsidian", cask=True), calls())
+reset(ALTA_PLATFORM_PKG="dnf", FAKE_INSTALLED="sqlite")
+t("dnf: rpm -q, sudo -n dnf install -y with the Fedora name",
+  P.pkg_installed("sqlite") and P.pkg_install("node") == (True, 0)
+  and any(x.startswith("sudo -n") and x.endswith("dnf install -y -q nodejs") for x in calls())
+  and P.pkg_hint("sqlite") == "sudo dnf install sqlite", calls())
+
+# --- secrets, Claude
+reset()
+mark = P.secret_mark("openclaw-telegram")
+t("secret-tool: exists by lookup, mark keeps only the modified line, never the secret",
+  P.secret_exists("openclaw-telegram") and mark == "modified = 2026-12-03 01:00:00" and "SECRET" not in mark, mark)
+cd = os.path.join(TMP, "claude")
+os.makedirs(cd)
+os.environ["CLAUDE_CONFIG_DIR"] = cd
+before = P.claude_credentials_mark()
+open(os.path.join(cd, ".credentials.json"), "w").write("{}")
+t("Claude credentials: the file's mtime in $CLAUDE_CONFIG_DIR, empty before sign-in",
+  before == "" and P.claude_credentials_mark().isdigit())
+os.environ.pop("CLAUDE_CONFIG_DIR")
+
+# --- name, power, opening
+reset()
+t("name: hostnamectl pretty name; set through sudo -n hostnamectl (host and pretty)",
+  P.computer_name() == "Maria box" and P.set_computer_name("Maria box", "maria-box")
+  and any(x.startswith("sudo -n") and x.endswith("hostnamectl set-hostname maria-box") for x in calls())
+  and any(x.endswith("set-hostname --pretty Maria box") for x in calls()), calls())
+reset()
+off = P.power_server_ok()
+P.power_set_server()
+os.environ["FAKE_ENABLED"] = "masked"
+t("power: server-ready when the sleep targets are masked; set masks them through sudo -n systemctl",
+  not off and P.power_server_ok()
+  and any(x.startswith("sudo -n") and x.endswith("mask sleep.target suspend.target hibernate.target hybrid-sleep.target")
+          for x in calls()), calls())
+reset()
+t("headless: no browser and no terminal window opened, no app bundle",
+  P.open_url("https://example.com") is False and P.open_in_terminal("/tmp/x.sh") is False
+  and P.open_app("OpenClaw") is False and P.install_app_image("/tmp/x.dmg")[0] is False and calls() == [], calls())
+
+# --- everything above: never a macOS command
+mac = open(CALLS + ".macos").read() if os.path.exists(CALLS + ".macos") else ""
+t("no macOS command called (launchctl, pmset, scutil, security, plutil, brew, open, codesign, hdiutil)", mac == "", mac)
+
+shutil.rmtree(TMP, ignore_errors=True)
+print(f"platform linux: {passed} passed, {failed} failed")
+sys.exit(1 if failed else 0)

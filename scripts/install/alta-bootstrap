@@ -2516,6 +2516,8 @@ def render_plist(path):
                 yield from strings(x)
     problems += [f"value starts with ~ ({s[:40]!r})" for s in strings(d) if s.startswith("~")]
     problems += [f"placeholder not rendered ({s[:40]!r})" for s in strings(d) if PLACEHOLDER_RE.search(s)]
+    if not os.path.exists("/usr/bin/plutil"):   # Linux: plistlib parsed it above; the systemd units come from that
+        return text, problems
     with tempfile.NamedTemporaryFile("w", suffix=".plist", delete=False, encoding="utf-8") as f:
         f.write(text)
     rc, out, err = run(["/usr/bin/plutil", "-lint", f.name])
@@ -6965,6 +6967,19 @@ def selftest():
         summ = [l for l in mout.splitlines() if l.startswith("machine: ")]
         if summ:
             print("  " + summ[-1])
+    # 11. the Linux implementation of lib/alta_platform.py (ALTA_PLATFORM_OS=linux) against fakes: tests/test_platform_linux.py
+    lin_test = os.path.join(ENGINE, "tests", "test_platform_linux.py")
+    if os.path.isfile(lin_test):
+        lenv = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "ALTA_", "TELEGRAM_"))}
+        try:
+            lr = subprocess.run([sys.executable, lin_test], env=lenv, cwd=tmp if os.path.isdir(tmp) else None,
+                                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300, start_new_session=True)
+            lout, lrc = lr.stdout + lr.stderr, lr.returncode
+        except subprocess.TimeoutExpired as e:
+            lout, lrc = f"timeout: {e}", -1
+        t("platform: the Linux implementation (systemd --user units, apt/dnf, secret-tool) against fakes",
+          lrc == 0 and "platform linux:" in lout and ", 0 failed" in lout,
+          "\n".join(l for l in lout.splitlines() if not l.startswith("PASS"))[-1500:])
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"{'OK' if not failed else 'FAIL'} alta-bootstrap selftest: {passed[0]} passed, {len(failed)} failed")
     return 0 if not failed else 1
