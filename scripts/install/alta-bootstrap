@@ -3957,6 +3957,12 @@ def s5_pulse(opts, ctx):
             R.line("WARN", w, f"{short(dst)} differs from the rendered template: kept as it is")
         R.line("OK", w, f"{PULSE_JOB} already loaded (vital signs every hour at :05): skipped")
         return "ok"
+    dis = run([launchctl_bin(), "print-disabled", f"gui/{os.getuid()}"])[1]
+    if re.search(r'"' + re.escape(PULSE_JOB) + r'" => (disabled|true)', dis or ""):
+        # `launchctl disable` is how an owner pauses a module (pulse.py reports it as paused): never undone here
+        R.line("WARN", w, f"{PULSE_JOB} is paused (launchctl disable): turn it on with "
+               f"`launchctl enable {target}`, then re-run alta-bootstrap")
+        return "ok"
     if not os.path.exists(script) and apply:   # S4 ran earlier in this apply and links every Engine command
         R.line("FAIL", w, f"{short(script)} missing after S4: the pulse cannot run")
         return "fail"
