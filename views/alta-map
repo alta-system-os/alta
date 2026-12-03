@@ -580,6 +580,17 @@ def human_period(sec):
     return "every %d s" % sec
 
 
+def lifecycle_cfg(key):
+    """One key of ~/.config/alta/lifecycle.json (ALTA_CONFIG_DIR overrides the folder), {} when absent or not a dict."""
+    try:
+        with open(os.path.join(os.environ.get("ALTA_CONFIG_DIR") or os.path.join(HOME, ".config", "alta"),
+                               "lifecycle.json"), encoding="utf-8") as f:
+            c = json.load(f).get(key)
+            return c if isinstance(c, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 def control_now(m):
     """Cheng signals (lens_data.control_signals) from the local journals, read only. Overrides for tests:
     ALTA_LIFE_DIR (lifecycle state), ALTA_REVIEWER_STATE; limits from the "cheng" key of lifecycle.json."""
@@ -806,9 +817,60 @@ def collect_automations(si, mods):
         label = str(pl.get("Label") or os.path.basename(p)[:-6])
         rows.append({"id": label, "kind": "launchagent", "name": label.replace("ai.altasystem.", ""), "agent": None,
                      "enabled": not pl.get("Disabled", False), "schedule": {"kind": "launchd"}, "period_s": period,
-                     "times": times, "module": None, "state": state(not pl.get("Disabled", False), label),
+                     "times": times, "module": by_id.get(label) or by_name.get(label.replace("ai.altasystem.", "")),
+                     "state": state(not pl.get("Disabled", False), label),
                      "prov": "declared", "measured_at": None, "src": {"file": tilde(p), "key": "Label"}})
     return rows, warns
+
+
+ORPHAN_HOLD = ("archived",)                 # a module in one of these states no longer holds its automations
+
+
+def openclaw_agent_ids():
+    """Agent ids the OpenClaw config declares (~/.openclaw/openclaw.json, agents.entries or agents.list), ids only."""
+    p = os.environ.get("ALTA_OPENCLAW_CONFIG") or os.path.join(HOME, ".openclaw", "openclaw.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            a = (json.load(f) or {}).get("agents") or {}
+    except (OSError, ValueError, AttributeError):
+        return set()
+    ids = set()
+    if isinstance(a.get("entries"), dict):
+        ids |= {str(k) for k in a["entries"]}
+    for x in a.get("list") or []:
+        if isinstance(x, dict) and x.get("id"):
+            ids.add(str(x["id"]))
+    return ids
+
+
+def mark_orphans(m):
+    """Orphans: automations that run with nothing holding them. Each row gets `orphan` (None, or one line saying why):
+    - its MANIFEST module is not installed here, or is archived;
+    - no module names it and its OpenClaw agent does not exist (an absent agent id means the default agent: held);
+    - no module names it and it is a LaunchAgent that Alta does not ship (launchagents/ of this checkout).
+    Read only: an orphan is shown, never removed (the owner decides, through the Cleanup)."""
+    owner = (m.get("generated_on") or {}).get("owner")
+    inst = {r["module"]: r for r in m.get("installs") or [] if r.get("owner") == owner}
+    agents = {"main"} | {a.get("id") for a in m.get("agents") or [] if a.get("id")} \
+        | {a.get("id") for a in m.get("core_agents") or [] if a.get("id")} | openclaw_agent_ids()
+    shipped = {os.path.basename(p)[:-6] for p in glob.glob(os.path.join(SELF_REPO, "launchagents", "ai.altasystem.*.plist"))}
+    n = 0
+    for a in m.get("automations") or []:
+        why, mid = None, a.get("module")
+        if mid:
+            r = inst.get(mid)
+            if not r or r.get("state") in ("available", "unknown"):
+                why = "module %s is not installed here" % mid
+            elif r.get("state") in ORPHAN_HOLD or r.get("phase") in ORPHAN_HOLD:
+                why = "module %s is archived" % mid
+        elif a.get("kind") == "launchagent":
+            if a["id"] not in shipped:
+                why = "no module claims this LaunchAgent and Alta does not ship it"
+        elif a.get("agent") and a["agent"] not in agents:
+            why = "no module claims it and its agent %s does not exist" % a["agent"]
+        a["orphan"] = why
+        n += 1 if why and a.get("enabled") else 0
+    return n
 
 
 def collect(args, sysinfo=None):
@@ -988,6 +1050,7 @@ def collect(args, sysinfo=None):
     # the installed ai.altasystem LaunchAgents, and the pulse's failing / overdue lists (status.json, read only)
     m["automations"], aw = collect_automations(si, mods)
     warns += aw
+    mark_orphans(m)
     m["activity"] = lens_mod().activity(si["os_repo"], mods)
     m["control"] = control_now(m)
 
@@ -1283,7 +1346,10 @@ def rhythm_now():
     try:
         sys.path.insert(0, os.path.join(SELF_REPO, "lib"))
         import alta_rhythm
-        return alta_rhythm.now()
+        n = alta_rhythm.now()
+        if hasattr(alta_rhythm, "versions"):     # the numbered versions and their seeds (ritual records)
+            n["versions"] = alta_rhythm.versions(alta_rhythm.read_records())
+        return n
     except Exception:            # the clock is optional for the map
         return None
 
@@ -1291,7 +1357,7 @@ def rhythm_now():
 def lens_pages(m, data):
     """{lens: (html, data)} for the Body and Cycles lenses (views/galaxy/site/<lens>.html, data inlined)."""
     import galaxy_data
-    lenses = lens_mod().build(m, data, rhythm_now(), main_agent_name())
+    lenses = lens_mod().build(m, data, rhythm_now(), main_agent_name(), lifecycle_cfg("imbalance"))
     owner = plain(galaxy_data.owner_name(m, data))
     out = {}
     for k, path in LENS_TEMPLATES.items():
@@ -1476,6 +1542,7 @@ def cmd_live(args):
         m, si, mods = collect(args, si)
     else:
         m["automations"], _ = collect_automations(si, mods)
+        mark_orphans(m)
         m["activity"] = lens_mod().activity(si["os_repo"], mods)
         m["control"] = control_now(m)
     sys.path.insert(0, VIEWS_DIR)
