@@ -167,8 +167,11 @@ t("apt: not packaged and no publisher script (whisper.cpp) or a desktop app -> r
 reset(ALTA_PLATFORM_PKG="apt")
 r_uv, r_ol = P.pkg_install("uv"), P.pkg_install("ollama")
 t("apt: uv and Ollama from their publisher's install script (curl | sh), never through apt",
-  r_uv == (True, 0) and r_ol == (True, 0) and calls() == ["curl -fsSL https://astral.sh/uv/install.sh", "sh ",
-                                                          "curl -fsSL https://ollama.com/install.sh", "sh "], calls())
+  r_uv == (True, 0) and r_ol == (True, 0)   # curl and sh run side by side in the pipe: their order is not fixed
+  and sorted(calls()) == ["curl -fsSL https://astral.sh/uv/install.sh", "curl -fsSL https://ollama.com/install.sh",
+                          "sh ", "sh "]
+  and calls().index("curl -fsSL https://astral.sh/uv/install.sh") < calls().index("curl -fsSL https://ollama.com/install.sh"),
+  calls())
 reset(ALTA_PLATFORM_PKG="dnf", FAKE_INSTALLED="sqlite")
 t("dnf: rpm -q, sudo -n dnf install -y with the Fedora name",
   P.pkg_installed("sqlite") and P.pkg_install("node") == (True, 0)
