@@ -191,6 +191,25 @@ Limits: `CHENG_DEFAULTS` in `lens_data.py`, overridden by the `"cheng"` key of `
 Body lens paints a cheng ke line orange and lists every pair under "Control strength". Test overrides: `ALTA_LIFE_DIR`,
 `ALTA_REVIEWER_STATE`.
 
+### Orphans, the imbalance gauge, the versions (2026-12-03)
+
+- **Orphans (Galaxy).** `alta-map` marks an automation `orphan` (with one line of why) when it runs with nothing
+  holding it: its MANIFEST module is not installed or is archived; or no module names it and its OpenClaw agent does
+  not exist (no agent id = the default agent, held); or no module names it and it is an `ai.altasystem` LaunchAgent this
+  checkout does not ship. "No module" alone is not an orphan (most jobs have none yet). Orphans are grey pulsars with a
+  dashed ring, drifting outside the outer orbit; their panel offers "Attach to a module" and "Propose retiring it"
+  (archive or disable, never delete), both as a question to the Daemon: nothing changes without a yes.
+  `meta.counts.orphans` counts the enabled ones.
+- **Imbalance gauge (Body).** One ring around the Daemon, its width the sum of every open gap, one arc per phase that
+  carries it. Weights (`IMBALANCE_WEIGHTS`): cheng and reversed control 3, a module not healthy, weak control and an
+  orphan 2, a failing automation, a watcher off the cycles and a role nobody watches 1, an element without a source
+  0.5. Zones: calm up to 6, tense up to 15, then out of balance. The aim is the calm zone, not zero. Override with the
+  `"imbalance"` key of `~/.config/alta/lifecycle.json` (`calm`, `tense`, `weights`).
+- **Versions (Cycles).** Numbered from the ritual records (`~/.local/share/rhythms/records.jsonl`): v1.0 to start, a
+  Cleanup closes a minor version, a Quarterly review a major one. Each close passes on at most 7 seeds
+  (`alta-rhythm record cleanup <id> --seed "..." --seed "..."`); `alta-rhythm versions [--json]` prints them. The dial
+  shows the version under the time and its seeds as gold points; the centre opens the history.
+
 Tech first: organs, the organ clock, the moon and the seasons show only with **Inspirations** on, always with the line
 "A metaphor for system tasks, not health advice." The moon sets the review cadence; the adaptive-cycle phase comes
 from real events. The pages link to each other (tabs keep `?focus=`), and over http (the app) each item has

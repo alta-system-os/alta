@@ -587,6 +587,49 @@ class AltaMapTest(unittest.TestCase):
         self.assertTrue(L2.get("written"))
         self.assertEqual(json.load(open(os.path.join(site, "galaxy-data.json")))["meta"]["structVersion"], L2["version"])
 
+    def test_orphans_gauge_and_versions(self):
+        # Galaxy: an automation of an archived module and one whose agent does not exist are orphans, a held one is
+        # not; Body: the gauge counts them; Cycles: the version comes from the ritual records with its seeds.
+        open(os.path.join(self.os_repo, "MANIFEST.yaml"), "a").write(
+            "  old-mod:     {layer: catalogue, phase: archived, automations: [{id: a1}]}\n"
+            "  held-mod:    {layer: catalogue, phase: run, automations: [{id: a3}]}\n")
+        auto = os.path.join(self.os_repo, "automations")
+        os.makedirs(auto)
+        for j in ({"id": "a1", "name": "Old digest", "agentId": "operator"},
+                  {"id": "a2", "name": "Ghost sync", "agentId": "ghost-agent"},
+                  {"id": "a3", "name": "Held job", "agentId": "operator"},
+                  {"id": "a4", "name": "Default agent job"}):
+            open(os.path.join(auto, j["id"] + ".json"), "w").write(json.dumps(
+                dict(j, enabled=True, schedule={"kind": "cron", "expr": "0 4 * * *"})))
+        rdir = os.path.join(self.tmp, "rhythms")
+        os.makedirs(rdir)
+        with open(os.path.join(rdir, "records.jsonl"), "w") as f:
+            f.write(json.dumps({"ritual": "cleanup", "unix": 1, "at": "2026-11-23", "summary": "1 ending",
+                                "seeds": ["retire the old digest"]}) + "\n")
+            f.write(json.dumps({"ritual": "planning", "unix": 2, "at": "2026-12-01"}) + "\n")
+        self.env["ALTA_RHYTHM_DIR"] = rdir
+        page, d, site = self.galaxy_build()
+        orph = {p["id"]: p.get("orphan") for p in d["live"]["pulsars"]}
+        self.assertIn("archived", orph["auto:a1"])
+        self.assertIn("ghost-agent", orph["auto:a2"])
+        self.assertIsNone(orph["auto:a3"])
+        self.assertIsNone(orph["auto:a4"])          # no agent id: the default agent holds it
+        self.assertEqual(d["meta"]["counts"]["orphans"], 2)
+        rc, out, err = run("live", "--json", "--alta-root", self.root, env=self.env)
+        self.assertEqual(rc, 0, err)
+        L = json.loads(out)
+        g = L["body"]["imbalance"]
+        self.assertEqual(sum(1 for i in g["items"] if i["kind"] == "orphan"), 2)
+        self.assertEqual(g["total"], round(sum(i["weight"] for i in g["items"]), 1))
+        self.assertIn(g["zone"], ("calm", "tense", "out of balance"))
+        v = L["cycles"]["rhythm"]["versions"]
+        self.assertEqual((v["current"], v["seeds"], v["phase"]["holling"]), ("v1.1", ["retire the old digest"], "alpha"))
+        for name in ("index.html", "body.html", "cycles.html"):
+            text = open(os.path.join(site, name), encoding="utf-8").read().lower().replace("watch matrix", "") \
+                .replace("watch-matrix", "")                         # the older name of the holders table
+            for w in ("matrix", "neo", "morpheus", "zion", "oracle", "red pill", "blue pill", "agent smith"):
+                self.assertNotRegex(text, r"\b%s\b" % w, "%s names the film" % name)
+
     def test_cron_periods(self):
         import importlib.machinery, importlib.util
         ld = importlib.machinery.SourceFileLoader("alta_map_tool", TOOL)
