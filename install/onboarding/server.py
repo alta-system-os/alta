@@ -611,23 +611,32 @@ def probe_system(info, demo):
 
 
 def model_signed_in(demo):
-    """Read-only and cheap, for the onboarding's wait on the chosen mind: Claude Code signed in (its Keychain item exists;
-    the secret is never read), Codex signed in, and whether the claude command is on this Mac yet."""
+    """Read-only and cheap, for the onboarding's wait on the chosen mind: Claude Code signed in (its credentials file or
+    Keychain item exists; the secret is never read), Codex signed in, and whether the claude command is on this Mac yet."""
     if demo:
         return {'claude': False, 'codex': False, 'cli': False}
     home = Path.home()
+    return {'claude': claude_signed_in(), 'codex': (home / '.codex' / 'auth.json').is_file(), 'cli': bool(claude_cli())}
+
+
+def claude_signed_in():
+    """Claude Code signed in, the secret never read: its file ($CLAUDE_CONFIG_DIR or ~/.claude/.credentials.json, the
+    only place on Linux), or on macOS its Keychain item."""
+    conf = os.environ.get('CLAUDE_CONFIG_DIR') or str(Path.home() / '.claude')
+    if (Path(conf) / '.credentials.json').is_file():
+        return True
+    if sys.platform != 'darwin' or not os.path.exists('/usr/bin/security'):
+        return False
     try:
-        claude = subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', 'Claude Code-credentials'],
-                                capture_output=True, timeout=10).returncode == 0
+        return subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', 'Claude Code-credentials'],
+                              capture_output=True, timeout=10).returncode == 0
     except (OSError, subprocess.SubprocessError):
-        claude = False
-    return {'claude': claude or (home / '.claude' / '.credentials.json').is_file(),
-            'codex': (home / '.codex' / 'auth.json').is_file(), 'cli': bool(claude_cli())}
+        return False
 
 
 def probe_connected(info, demo):
     """Read-only: which next steps are already done on this Mac, so the dashboard checks them off by itself.
-    Claude signed in (its Keychain item exists; the secret is never read), Codex signed in, and Gmail / Google Calendar
+    Claude signed in (its credentials file or Keychain item exists; the secret is never read), Codex signed in, and Gmail / Google Calendar
     connected natively (alta-google status) or to Claude (claude.ai connectors, as `claude mcp list` reports them).
     Nothing printed, nothing kept."""
     if demo:
@@ -635,12 +644,7 @@ def probe_connected(info, demo):
         return
     home = Path.home()
     c = dict(info.get('connected') or {})
-    try:
-        c['claude'] = subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', 'Claude Code-credentials'],
-                                     capture_output=True, timeout=10).returncode == 0 \
-            or (home / '.claude' / '.credentials.json').is_file()
-    except (OSError, subprocess.SubprocessError):
-        c['claude'] = (home / '.claude' / '.credentials.json').is_file()
+    c['claude'] = claude_signed_in()
     c['codex'] = (home / '.codex' / 'auth.json').is_file()
     claude = shutil.which('claude') or next((str(p) for p in (home / '.local/bin/claude', Path('/opt/homebrew/bin/claude'))
                                              if p.is_file()), None)

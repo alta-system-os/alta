@@ -65,6 +65,17 @@ with tempfile.TemporaryDirectory() as tmp:
   print('PASS idle timeout')
  finally:
   if proc.poll() is None:proc.terminate();proc.wait(timeout=5)
+ # Claude signed in: the credentials file ($CLAUDE_CONFIG_DIR first) counts everywhere; the Keychain only on macOS.
+ cd=pathlib.Path(tmp)/'claude-conf';cd.mkdir();old=dict(os.environ);calls=[];real=m.subprocess.run;plat=m.sys.platform
+ try:
+  os.environ['CLAUDE_CONFIG_DIR']=str(cd);m.subprocess.run=lambda *a,**k:(calls.append(a[0]),real(['false']))[1]
+  m.sys.platform='linux';assert m.claude_signed_in() is False and not calls, 'Linux: no file, never the Keychain'
+  (cd/'.credentials.json').write_text('{}');assert m.claude_signed_in() is True and not calls
+  (cd/'.credentials.json').unlink();m.sys.platform='darwin';m.claude_signed_in()
+  assert not os.path.exists('/usr/bin/security') or calls and calls[-1][0]=='/usr/bin/security', calls
+ finally:
+  os.environ.clear();os.environ.update(old);m.subprocess.run=real;m.sys.platform=plat
+ print('PASS Claude credentials: file in $CLAUDE_CONFIG_DIR on Linux and macOS, Keychain item on macOS only')
  # Read actual shell functions without running installation.
  src=(root/'install.sh').read_text();block=src[src.index('# ---------- Early welcome:'):src.index('# ---------- 0. Preflight')]
  # Put code after the generated payload on stdout? No: tokens and source stay private in temp files.
