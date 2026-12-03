@@ -1,0 +1,29 @@
+# install.ps1 / uninstall.ps1 on real Windows runners (no WSL 2 there: no nested virtualization).
+# tests/ci-windows.ps1 changes the runner's power plan, tasks and registry: CI runners only.
+name: windows
+on:
+  push:
+    branches: [ci-windows]
+    paths: [install.ps1, uninstall.ps1, tests/ci-windows.ps1, tests/*-ps1.Tests.ps1, .github/workflows/windows.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install-ps1:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: install.ps1 and uninstall.ps1, real side effects (Windows PowerShell 5.1)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\ci-windows.ps1
+      - name: Pester unit tests
+        shell: pwsh
+        run: |
+          Install-Module Pester -MinimumVersion 5.5 -Force -Scope CurrentUser -SkipPublisherCheck
+          $r = Invoke-Pester -Path tests\install-ps1.Tests.ps1, tests\uninstall-ps1.Tests.ps1 -PassThru -Output Detailed
+          if ($r.FailedCount -gt 0) { exit 1 }
