@@ -9,7 +9,7 @@ and stays here until the Alta onboarding is complete: as long as it exists, ever
    one question at a time.
 3. First message to the owner, if the onboarding has not started yet (no `~/.config/alta/onboarding-answers.json`):
    "Bonjour ! Je vais installer ton système Alta sur ce Mac. Ça prend environ 20 minutes : je te pose quelques
-   questions, tu te connectes à GitLab dans ton navigateur, et je fais le reste. On y va ?"
+   questions, et je fais le reste. On y va ?"
    Otherwise, resume (skill section "Resume after a stop").
 4. Identity: your name is the one the owner gives you (default "Alta"); keep OpenClaw's identity steps short and do
    them after the system is installed, not before.

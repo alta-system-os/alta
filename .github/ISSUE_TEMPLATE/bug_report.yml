@@ -22,7 +22,7 @@ body:
     id: version
     attributes:
       label: Alta System OS version or commit
-      description: "git -C ~/alta_system/alta-system/engine rev-parse --short HEAD"
+      description: "git -C ~/alta_system/alta-system/os rev-parse --short HEAD"
   - type: input
     id: mac
     attributes:

@@ -3,7 +3,7 @@
 Engine code (alta-os-check, alta-backup, alta-lock, agent-viewer, depmap, ...) reads two kinds of files:
   - its own assets (backup/connectors, scripts it calls): relative to the code itself, `code_root(__file__)`;
   - the owner's content (MANIFEST.yaml, skills/, automations/, alta.lock, views, git history): `os_repo(...)`.
-Before the Engine flip both are the same checkout. After it, the code lives in ~/alta_system/alta-system/engine
+Before the Engine flip both are the same checkout. After it, the code lives in ~/alta_system/alta-system/os
 and the owner content stays in the owner's OS repo.
 
 Resolution order, first hit wins:

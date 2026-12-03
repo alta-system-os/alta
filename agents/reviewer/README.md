@@ -11,7 +11,7 @@ Install order: these files, then the owner repo on top (`agent.toml [link] overr
 | `{{model_primary}}` | model for merge reviews and the daily review, an owner decision (decision-cache id `reviewer-model`) | none |
 | `{{model_long_review}}` | payload model of the weekly and monthly review automations | none |
 | `{{os_repo}}` | absolute path of the owner OS repo's runtime checkout | none |
-| `{{engine}}` | absolute path of the engine runtime checkout (`~/alta_system/alta-system/engine` on {{OWNER_NAME}}'s Mac); the second merge-gate entry fixes `-C` to it | the engine the bootstrap runs from |
+| `{{engine}}` | absolute path of the engine runtime checkout (`~/alta_system/alta-system/os` on {{OWNER_NAME}}'s Mac); the second merge-gate entry fixes `-C` to it | the engine the bootstrap runs from |
 | `{{workflows}}` | absolute path of the shared `alta-system/workflows` checkout; the third merge-gate entry fixes `-C` to it, and its `tests/run.sh` and `agent-precommit.sh --scan-tree` entries are bound to it | `~/alta_system/alta-system/workflows` (`~/.config/alta/system.toml` `workflows` overrides) |
 | `{{language}}` | language the agent uses with the owner | owner's language |
 | `{{timezone}}` | time zone of the review schedules (`automation/*.json`) | owner's time zone |

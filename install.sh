@@ -7,7 +7,7 @@
 # Homebrew if it is already there), services run as systemd --user units, no desktop apps. Windows: inside WSL2.
 # A thin bootstrapper: preflight, the Mac password (kept valid for the whole run), the Alta window, Homebrew with
 # Python 3.13 and git, then Alta System OS (public, no account needed) at the pinned release into
-# ~/alta_system/alta-system/engine. It then hands over (exec, same process, same log) to
+# ~/alta_system/alta-system/os. It then hands over (exec, same process, same log) to
 # `engine/scripts/install/alta-bootstrap install`, which runs the rest with the same numbered steps (lib/alta_machine.py):
 # the machine name, power settings, CLI packages and apps, PATH directories, folders; Bun and gbrain; the model your Daemon thinks with (ALTA_MODEL, or the journey, or a menu): local (Ollama, nothing
 # leaves the Mac), claude (your Claude subscription through Claude Code; it waits while you run `claude` in a second
@@ -20,7 +20,7 @@
 #   ALTA_COMPUTER_NAME="My Mac"   ALTA_HOST_NAME="my-mac"   (machine is renamed only if ALTA_COMPUTER_NAME is set)
 #   SKIP_OPENCLAW_APP=1   SKIP_GUI_APPS=1   SKIP_BOOTSTRAP=1 (stop after the machine steps: no plan or apply)
 #   SKIP_OPENCLAW_SETUP=1 (no OpenClaw CLI/provider/Gateway/Telegram steps)
-#   ALTA_OWNER=marie    ALTA_GROUP=marie-os    (owner slug and GitLab group: alta-bootstrap then does not ask them)
+#   ALTA_OWNER=marie    ALTA_GROUP=marie-os    (owner slug and system group name, used only if you turn on private hosting later)
 #   ALTA_BOOTSTRAP_COMPANY=1 (Alta System's own install: allows the reserved slug alta, group alta-system-os)
 #   ALTA_MODEL=local|claude|codex (the model your Daemon uses; asked if not set)   ALTA_LOCAL_MODEL=qwen3:8b (Ollama model)
 #   ALTA_ANSWERS=<base64url JSON> (same as --answers: onboarding answers from the website journey, see below)
@@ -252,28 +252,28 @@ engine_pin_head_published() {
   return 1
 }
 engine_pin_upgrade() {
-  # An earlier install left the Engine at another approved commit: move it to this one, the way a fresh install checks it
+  # An earlier install left Alta System OS at another approved commit: move it to this one, the way a fresh install checks it
   # out (detached at the pin). Every refusal happens before the checkout, so a refused run changes nothing.
   local repo="$1" changes old
-  engine_pin_ours "$repo" || die "Existing Engine must be clean, from Alta System OS ($ENGINE_URL) and at $ENGINE_SHA. Use a fresh Mac or resolve that checkout yourself."
+  engine_pin_ours "$repo" || die "Existing Alta System OS checkout must be clean, from Alta System OS ($ENGINE_URL) and at $ENGINE_SHA. Use a fresh Mac or resolve that checkout yourself."
   changes="$(engine_pin_local_changes "$repo")"
-  [ -z "$changes" ] || die "Existing Engine at $repo has local changes: $changes. Nothing was changed. Commit or stash them (git -C $repo stash -u), or move $repo aside, then run the same command again."
+  [ -z "$changes" ] || die "Existing Alta System OS checkout at $repo has local changes: $changes. Nothing was changed. Commit or stash them (git -C $repo stash -u), or move $repo aside, then run the same command again."
   old="$(git -C "$repo" rev-parse --verify HEAD)"
   engine_pin_fetch "$repo" origin "$ENGINE_SHA" || die "$ENGINE_FETCH_FAIL"
-  engine_pin_head_published "$repo" || die "Existing Engine at $repo is at $old, which is not on Alta System OS ($ENGINE_URL): local commits would be lost. Nothing was changed. Push them or put them on a branch elsewhere, or move $repo aside, then run the same command again."
-  git -C "$repo" checkout --quiet --detach "$ENGINE_SHA" || die "Cannot move the Engine at $repo from $old to $ENGINE_SHA."
-  ok "Engine moved from ${old:0:7} to ${ENGINE_SHA:0:7}"
+  engine_pin_head_published "$repo" || die "Existing Alta System OS checkout at $repo is at $old, which is not on Alta System OS ($ENGINE_URL): local commits would be lost. Nothing was changed. Push them or put them on a branch elsewhere, or move $repo aside, then run the same command again."
+  git -C "$repo" checkout --quiet --detach "$ENGINE_SHA" || die "Cannot move Alta System OS at $repo from $old to $ENGINE_SHA."
+  ok "Alta System OS moved from ${old:0:7} to ${ENGINE_SHA:0:7}"
 }
 engine_pin_install() (
   engine_pin_git_env
   # Install into a fresh destination, reuse an exact clean checkout, or move a clean Alta checkout to the new pin.
   if [ -e "$ENGINE_DIR" ] || [ -L "$ENGINE_DIR" ]; then
     engine_pin_verify "$ENGINE_DIR" || engine_pin_upgrade "$ENGINE_DIR"
-    engine_pin_verify "$ENGINE_DIR" || die "Pinned Engine at $ENGINE_DIR did not match after the move."
+    engine_pin_verify "$ENGINE_DIR" || die "Pinned Alta System OS at $ENGINE_DIR did not match after the move."
   else
     local parent="${ENGINE_DIR%/*}" staged
-    mkdir -p "$parent" || die "Cannot create Engine parent $parent."
-    staged="$(mktemp -d "$parent/.engine-pinned.XXXXXXXX")" || die "Cannot stage pinned Engine in $parent."
+    mkdir -p "$parent" || die "Cannot create install parent $parent."
+    staged="$(mktemp -d "$parent/.engine-pinned.XXXXXXXX")" || die "Cannot stage pinned Alta System OS in $parent."
     trap 'if [ -n "$staged" ]; then rm -rf "$staged"; fi' EXIT
     git -C "$staged" init --quiet &&
       git -C "$staged" remote add origin "$ENGINE_URL" &&
@@ -281,11 +281,11 @@ engine_pin_install() (
       git -C "$staged" checkout --quiet --detach "$ENGINE_SHA" &&
       engine_pin_verify "$staged" || die "$ENGINE_FETCH_FAIL"
     [ ! -e "$ENGINE_DIR" ] && [ ! -L "$ENGINE_DIR" ] && mv -n "$staged" "$ENGINE_DIR" ||
-      die "Cannot install pinned Engine at $ENGINE_DIR (already present or inaccessible)."
-    engine_pin_verify "$ENGINE_DIR" || die "Pinned Engine at $ENGINE_DIR did not match after installation."
+      die "Cannot install pinned Alta System OS at $ENGINE_DIR (already present or inaccessible)."
+    engine_pin_verify "$ENGINE_DIR" || die "Pinned Alta System OS at $ENGINE_DIR did not match after installation."
     staged=""
   fi
-  ok "Engine verified at $ENGINE_SHA"
+  ok "Alta System OS verified at $ENGINE_SHA"
 )
 pilot_validate
 
@@ -607,10 +607,19 @@ fi
 
 # ---------- 2. Alta System OS (public repository: no sign-in) ----------
 # Before the public release the repository is private: a GitHub sign-in with access (`gh auth login`) is used if present.
-ENGINE_DIR="$HOME/alta_system/alta-system/engine"
+ENGINE_DIR="$HOME/alta_system/alta-system/os"
 # The rest of the install runs from it, so it is fetched even with SKIP_BOOTSTRAP=1 (unpinned then, no plan or apply).
 ENGINE_OK=0
 step "Alta System OS"
+# Until 2026-12 the checkout lived at .../engine. An earlier install's own checkout moves to the new path and the old
+# path stays as a symlink to it, so LaunchAgents, cron jobs and allowlists written with the old path keep working until
+# apply rewrites them. Anything else at the old path (a symlink, another repository) is left alone.
+LEGACY_ENGINE_DIR="$HOME/alta_system/alta-system/engine"
+if [ ! -e "$ENGINE_DIR" ] && [ ! -L "$ENGINE_DIR" ] && engine_pin_ours "$LEGACY_ENGINE_DIR"; then
+  if mv -n "$LEGACY_ENGINE_DIR" "$ENGINE_DIR" && ln -s os "$LEGACY_ENGINE_DIR"; then
+    ok "moved ~/alta_system/alta-system/engine to ~/alta_system/alta-system/os (the old path points to it)"
+  else warn "could not move $LEGACY_ENGINE_DIR to $ENGINE_DIR"; fi
+fi
 if [ -n "$ENGINE_SHA" ]; then
   engine_pin_install || exit 1
   ENGINE_OK=1
@@ -638,7 +647,7 @@ else
 fi
 [ "$ENGINE_OK" = 1 ] && [ -f "$BOOTSTRAP" ] || die "Alta System OS is not on this Mac ($ENGINE_DIR): the rest of the install runs from it. Check your network, then run this command again."
 [ -f "$ENGINE_DIR/lib/alta_machine.py" ] || die "This Alta System OS release (${ENGINE_SHA:-unpinned}) predates this installer (no lib/alta_machine.py): use the install command published with that release."
-if [ -n "$ENGINE_SHA" ]; then engine_pin_verify "$ENGINE_DIR" || die "Pinned Engine changed since checkout; expected clean $ENGINE_SHA."; fi
+if [ -n "$ENGINE_SHA" ]; then engine_pin_verify "$ENGINE_DIR" || die "Pinned Alta System OS changed since checkout; expected clean $ENGINE_SHA."; fi
 unset TELEGRAM_BOT_TOKEN
 export ALTA_INSTALL_LOG="$LOG" ALTA_INSTALL_STEP="$STEP_N" ALTA_INSTALL_STEP_TOTAL="$STEP_TOTAL" \
   ALTA_INSTALL_T0="$(( $(date +%s) - (SECONDS - T0) ))" ALTA_INSTALL_WARNINGS="$WARNINGS" ALTA_INSTALL_ENGINE_OK="$ENGINE_OK" \
