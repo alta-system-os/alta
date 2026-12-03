@@ -231,7 +231,7 @@ def core_modules(galaxy):
 # ~/.config/alta/lifecycle.json.
 IMBALANCE_WEIGHTS = {"cheng": 3, "wu": 3, "weak": 2, "mismatch": 1, "unwatched": 1, "module": 2, "automation": 1,
                      "orphan": 2, "mock": 0.5}
-IMBALANCE_DEFAULTS = {"calm": 6, "tense": 15}
+IMBALANCE_DEFAULTS = {"calm": 6, "tense": 15, "mock_cap": 3}   # elements without a source weigh at most mock_cap
 IMBALANCE_KINDS = {"cheng": "control overacts", "wu": "control runs backwards", "weak": "control not running",
                    "mismatch": "watched against the cycles", "unwatched": "nobody watches it",
                    "module": "module not healthy", "automation": "automation failing", "orphan": "runs with no module",
@@ -274,6 +274,7 @@ def imbalance(forces, daemon, modules, checks, control, orphans, mocks, cfg=None
         add("orphan", o.get("phase"), "%s: %s" % (o["name"], o["orphan"]))
     if mocks:
         add("mock", None, "%d element(s) on the map have no source (MAQUETTE)" % mocks, mocks)
+        items[-1]["weight"] = min(items[-1]["weight"], lim["mock_cap"])
     total = round(sum(i["weight"] for i in items), 1)
     share = {}
     for i in items:

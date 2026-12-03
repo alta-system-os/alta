@@ -203,7 +203,7 @@ Body lens paints a cheng ke line orange and lists every pair under "Control stre
 - **Imbalance gauge (Body).** One ring around the Daemon, its width the sum of every open gap, one arc per phase that
   carries it. Weights (`IMBALANCE_WEIGHTS`): cheng and reversed control 3, a module not healthy, weak control and an
   orphan 2, a failing automation, a watcher off the cycles and a role nobody watches 1, an element without a source
-  0.5. Zones: calm up to 6, tense up to 15, then out of balance. The aim is the calm zone, not zero. Override with the
+  0.5 (at most 3 in all, `mock_cap`). Zones: calm up to 6, tense up to 15, then out of balance. The aim is the calm zone, not zero. Override with the
   `"imbalance"` key of `~/.config/alta/lifecycle.json` (`calm`, `tense`, `weights`).
 - **Versions (Cycles).** Numbered from the ritual records (`~/.local/share/rhythms/records.jsonl`): v1.0 to start, a
   Cleanup closes a minor version, a Quarterly review a major one. Each close passes on at most 7 seeds
