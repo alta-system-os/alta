@@ -398,6 +398,8 @@ if NAME == "linux":
                    "tailscale-app": "curl -fsSL https://tailscale.com/install.sh | sh",
                    "google-chrome": "https://www.google.com/chrome/", "obsidian": "https://obsidian.md/download",
                    "1password": "https://1password.com/downloads/linux", "1password-cli": "https://developer.1password.com/docs/cli/get-started/"}
+    # not packaged by the distributions, installed with their publisher's own script (the documented Linux install)
+    LINUX_SCRIPTS = {"uv": "https://astral.sh/uv/install.sh", "ollama": "https://ollama.com/install.sh"}
     SLEEP_TARGETS = ("sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target")
     _apt_updated = []
 
@@ -481,6 +483,11 @@ if NAME == "linux":
             rc = run(argv, timeout=timeout or 3600)[0]
             return rc == 0, rc
         dn = _distro_name(name, pm)
+        if dn is None and name in LINUX_SCRIPTS:
+            # curl | sh, as their docs say; uv goes to ~/.local/bin, Ollama uses sudo (still valid from install.sh)
+            env = dict(os.environ, UV_NO_MODIFY_PATH="1")
+            rc = run(["/bin/sh", "-c", 'curl -fsSL "$1" | sh', "_", LINUX_SCRIPTS[name]], timeout=timeout or 1800, env=env)[0]
+            return rc == 0, rc
         if dn is None or pm not in ("apt", "dnf"):
             return False, 2
         if pm == "apt":

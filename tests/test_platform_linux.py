@@ -37,6 +37,8 @@ FAKE = {
     "dnf": LOG,
     "dpkg-query": LOG + '\ncase " ${FAKE_INSTALLED:-} " in *" ${!#} "*) printf "install ok installed";; *) exit 1;; esac',
     "rpm": LOG + '\ncase " ${FAKE_INSTALLED:-} " in *" ${!#} "*) exit 0;; *) exit 1;; esac',
+    "curl": LOG,          # never the network: logs the URL, prints nothing
+    "sh": LOG + "\ncat >/dev/null",
     "secret-tool": LOG + '\ncase "$1" in lookup) echo SECRET-VALUE;; search) printf "secret = SECRET-VALUE\\nmodified = 2026-12-03 01:00:00\\n";; esac',
 }
 for name, body in FAKE.items():
@@ -152,10 +154,15 @@ t("apt: installed check by dpkg-query; installs through sudo -n apt-get -y with 
   and "sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q nodejs" in " | ".join(c).replace(FAKES + "/", "")
   and any(x.endswith("install -y -q sqlite3") and x.startswith("sudo") for x in c), (inst, r1, r2, c))
 reset(ALTA_PLATFORM_PKG="apt")
-t("apt: no distribution package (uv, ollama) or a desktop app -> rc 2 and a hand install hint, nothing run",
-  P.pkg_install("uv") == (False, 2) and P.pkg_install("obsidian", cask=True) == (False, 2) and calls() == []
+t("apt: not packaged and no publisher script (whisper.cpp) or a desktop app -> rc 2 and a hand install hint, nothing run",
+  P.pkg_install("whisper.cpp") == (False, 2) and P.pkg_install("obsidian", cask=True) == (False, 2) and calls() == []
   and "astral.sh/uv" in P.pkg_hint("uv") and P.pkg_hint("jq") == "sudo apt-get install jq"
   and "obsidian.md" in P.pkg_hint("obsidian", cask=True), calls())
+reset(ALTA_PLATFORM_PKG="apt")
+r_uv, r_ol = P.pkg_install("uv"), P.pkg_install("ollama")
+t("apt: uv and Ollama from their publisher's install script (curl | sh), never through apt",
+  r_uv == (True, 0) and r_ol == (True, 0) and calls() == ["curl -fsSL https://astral.sh/uv/install.sh", "sh ",
+                                                          "curl -fsSL https://ollama.com/install.sh", "sh "], calls())
 reset(ALTA_PLATFORM_PKG="dnf", FAKE_INSTALLED="sqlite")
 t("dnf: rpm -q, sudo -n dnf install -y with the Fedora name",
   P.pkg_installed("sqlite") and P.pkg_install("node") == (True, 0)
