@@ -41,14 +41,15 @@ function Read-AltaSecret { param([string]$Prompt) return $script:Password }
 function Read-AltaYesNo { param([string]$Prompt) Write-Info "prompt answered no: $Prompt"; return $false }
 function Restart-AltaComputer { throw "install.ps1 asked for a restart: this runner should already have WSL" }
 
-# install.sh needs a terminal: run the same command (same user, same WSLENV) under `script` (a pty) with "y" answers.
+# install.sh needs a terminal: run the same command (same user, same WSLENV) under `script` (a pty) with "y" answers,
+# one every 2 s (with `yes`, script was SIGKILLed mid-install: it can buffer all the input the program does not read).
 # A wslview shim records the URL install.sh opens instead of opening a browser, and Windows fetches it while it is live.
 function Invoke-WslInteractive {
     param([string[]]$Arguments)
     $user = $Arguments[[Array]::IndexOf($Arguments, "-u") + 1]
     $shim = "#!/bin/sh`necho `"`$1`" > /tmp/alta-opened-url`n"
     [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "$AltaStdinClean > /usr/local/bin/wslview && chmod 755 /usr/local/bin/wslview && rm -f /tmp/alta-opened-url") -InputText $shim)
-    $run = "#!/bin/bash`ncd ~`nyes y | script -qfec 'curl -fsSL `"`$ALTA_INSTALL_URL`" | bash' /tmp/alta-install.typescript >/dev/null 2>&1`n"
+    $run = "#!/bin/bash`ncd ~`nwhile sleep 2; do echo y; done | script -qfec 'curl -fsSL `"`$ALTA_INSTALL_URL`" | bash' /tmp/alta-install.typescript >/dev/null 2>&1`n"
     [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "$AltaStdinClean > /tmp/alta-ci-run.sh && chmod 755 /tmp/alta-ci-run.sh") -InputText $run)
     $script:Watcher = Start-Job -ArgumentList $distro -ScriptBlock {
         param($d)
@@ -78,11 +79,9 @@ $rc = Invoke-AltaInstall -ArgList @()
 Write-Info "install.ps1 took $([int]((Get-Date) - $t0).TotalMinutes) min"
 Test-Check "install.ps1 (and install.sh inside WSL) exit 0" ($rc -eq 0) "rc=$rc"
 if ($rc -ne 0) {
-    # What reaches Linux on stdin from Windows PowerShell 5.1, and what chpasswd says (a throwaway user and password).
-    foreach ($cmd in @("od -c | head -3", "tr -d '\r' | od -c | head -3", "id ci-probe || /usr/sbin/useradd ci-probe; tr -d '\r' | /usr/sbin/chpasswd; echo rc=`$?")) {
-        $d = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", $cmd) -InputText "ci-probe:Probe-Only-123"
-        Write-Info "stdin probe [$cmd] code $($d.Code): $($d.Out -replace "`n", ' | ')"
-    }
+    # Why it stopped: the kernel's last words (OOM killer, segfaults).
+    $d = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "dmesg | grep -iE 'killed process|out of memory|oom' | tail -5; free -m")
+    Write-Info "kernel: $($d.Out -replace "`n", ' | ')"
 }
 $log = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' < /tmp/alta-install.typescript | sed -E 's/(y ?){3,}//g; /^[[:space:]]*$/d' | tail -n 120")).Out
 Write-Host "---- end of install.sh output ----"; Write-Host $log; Write-Host "----"
