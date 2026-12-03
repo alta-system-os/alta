@@ -84,6 +84,17 @@ function open(url, receipt){
       // Never mutate a signed bundle: the launch receipt lives next to the installer's temporary ready file.
       if (receipt) try { fs.writeFileSync(receipt, 'ready\n', {mode: 0o600}); } catch {}
     });
+    // The system pages (Galaxy, Body, Cycles, Rhythms) are plain pages of the same origin: Back works as in a browser
+    // (Cmd+[, Cmd+Left, the mouse's back button, a swipe), and never leaves the app's origin.
+    const back = () => { const h = win && win.webContents.navigationHistory; if (h && h.canGoBack()) h.goBack(); };
+    const forward = () => { const h = win && win.webContents.navigationHistory; if (h && h.canGoForward()) h.goForward(); };
+    win.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || !input.meta || input.alt || input.control) return;
+      if (input.key === '[' || input.key === 'ArrowLeft') { back(); event.preventDefault(); }
+      else if (input.key === ']' || input.key === 'ArrowRight') { forward(); event.preventDefault(); }
+    });
+    win.on('app-command', (_e, cmd) => { if (cmd === 'browser-backward') back(); else if (cmd === 'browser-forward') forward(); });
+    win.on('swipe', (_e, dir) => { if (dir === 'right') back(); else if (dir === 'left') forward(); });
     win.on('closed', () => { win = null; });
   }
   win.loadURL(url.href);

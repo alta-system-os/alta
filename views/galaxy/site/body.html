@@ -23,6 +23,8 @@ a{color:inherit}
 .tabs a[aria-current=page]{color:var(--bg);background:var(--sun);border-color:var(--sun)}
 .tbtn[aria-pressed=true]{color:var(--sun);border-color:rgba(243,215,166,.5)}
 .sp{flex:1}
+[hidden]{display:none!important}
+body.in-app .top{padding-left:84px}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:calc(100% - 52px)}
 .stage{position:relative;overflow:hidden}
 .stage svg{position:absolute;inset:0;width:100%;height:100%}
@@ -52,11 +54,11 @@ body:not(.insp-on) .i-only{display:none}
 </head>
 <body>
 <header class="top">
+  <a class="tbtn" id="back" href="/app.html" hidden title="Back to the dashboard (⌘[)">‹ Dashboard</a>
   <span class="brand">Alta System<small>__OWNER__</small></span>
   <nav class="tabs"><a data-lens="galaxy" data-file="index.html">Galaxy</a><a data-lens="body" data-file="body.html" aria-current="page">Body</a><a data-lens="cycles" data-file="cycles.html">Cycles</a></nav>
   <span class="sp"></span>
   <button class="tbtn" id="insp" aria-pressed="false" title="Show the correspondences: organs, the Earth season, why each module sits in its phase">Inspirations</button>
-  <a class="tbtn" id="back" href="/app.html" hidden>‹ Dashboard</a>
 </header>
 <div class="wrap">
   <div class="stage" id="stage"><svg id="map" role="img" aria-label="Body lens: the Daemon at the centre, the four forces on one orbit, modules in their phase"></svg>
@@ -86,6 +88,7 @@ function navLinks() {
     a.href = href;
   }
   const back = $('back'); if (back) back.hidden = !HTTP;
+  document.body.classList.toggle('in-app', HTTP);
 }
 function inspirations() {
   let on = false; try { on = localStorage.getItem('alta-insp') === 'on'; } catch (e) {}

@@ -31,7 +31,7 @@
   /* top bar */
   #top{position:fixed;left:0;right:0;top:0;height:52px;z-index:5;display:flex;align-items:center;justify-content:space-between;padding:0 12px 0 16px;
     background:linear-gradient(rgba(8,9,10,.86),rgba(8,9,10,.62));backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%);border-bottom:1px solid var(--line)}
-  #top .l,#top .r{display:flex;align-items:center;gap:10px;min-width:0}
+  #top .l,#top .r{display:flex;align-items:center;gap:10px;min-width:0} #top [hidden]{display:none!important}
   .logo{display:flex;align-items:center;gap:9px;font-weight:600;letter-spacing:-.01em;color:var(--ink);white-space:nowrap}
   .logo svg{display:block}
   .vsep{width:1px;height:16px;background:var(--line2);margin:0 2px}
@@ -392,6 +392,7 @@
 <div id="grain"></div>
 <header id="top">
   <div class="l">
+    <a id="bBack" class="tbtn" href="/app.html" title="Back to the dashboard (⌘[)" style="text-decoration:none" hidden>‹ Dashboard</a>
     <div class="logo"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="3.2" fill="#F3D7A6"/><ellipse cx="9" cy="9" rx="8" ry="3.6" fill="none" stroke="rgba(230,231,234,.55)" stroke-width="1" transform="rotate(-20 9 9)"/><circle cx="15.6" cy="6.6" r="1.3" fill="#8B93F0"/></svg><span class="nm">Alta System</span></div>
     <span class="vsep"></span>
     <nav id="crumbs" aria-label="Breadcrumb"></nav>
@@ -401,7 +402,7 @@
     <a id="bRhythm" class="tbtn" href="rhythms.html" title="Rhythms: where the system stands in its cycle, and the next checkpoint (alta-rhythm)" style="text-decoration:none">◐ Rhythms</a>
     <a id="bBody" class="tbtn" href="body.html" title="Body: who does what, the five phases (wuxing) around the Daemon" style="text-decoration:none">◇ Body</a>
     <a id="bCycles" class="tbtn" href="cycles.html" title="Cycles: the 24 h clock, every automation at its hour" style="text-decoration:none">◷ Cycles</a>
-    <a id="bBack" class="tbtn" href="/app.html" title="Back to the dashboard" style="text-decoration:none" hidden>‹ Dashboard</a>
+
     <button id="bSearch" class="tbtn" title="Search and jump (Ctrl/Cmd+K)"><span><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="lbl">Search objects…</span></span><kbd id="kMod">⌘K</kbd></button>
     <div class="seg" id="mode" role="radiogroup" aria-label="Detail level (A)">
       <button role="radio" data-m="quick" aria-checked="true" title="Quick (A)">Quick</button>
@@ -2603,6 +2604,7 @@ setTimeout(() => document.body.classList.remove('boot'), 400);
    place, a new structure (module, pulsar or layout change) reloads the page, which the server has just rewritten */
 if (location.protocol === 'http:') {
   const back = document.getElementById('bBack'); if (back) back.hidden = false;
+  document.getElementById('top').style.paddingLeft = '84px';   /* the window buttons of the app sit top left */
   const sver = D.meta.structVersion;
   const poll = async () => {
     if (document.hidden) return;

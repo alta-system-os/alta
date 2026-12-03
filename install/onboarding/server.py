@@ -203,6 +203,12 @@ DEMO_PULSE = {
              'says': 'build fast, breaking changes allowed with every caller updated'}}
 
 
+NOT_BUILT = (b'<!doctype html><meta charset="utf-8"><title>Not ready yet</title><body style="margin:0;background:#08090A;'
+             b'color:#E6E7EA;font:16px -apple-system,system-ui,sans-serif;display:grid;place-items:center;height:100vh">'
+             b'<div style="text-align:center"><p>This page is built after the install, every 15 minutes.</p>'
+             b'<p><a href="/app.html" style="color:#F3D7A6">\xe2\x80\xb9 Back to the dashboard</a></p></div></body>')
+
+
 def galaxy_site():
     return Path(os.environ.get('ALTA_GALAXY_SITE') or Path.home() / '.local' / 'share' / 'galaxy' / 'site')
 
@@ -881,8 +887,8 @@ def serve(args):
                 if page:
                     last_activity = time.monotonic()
                     self.reply(200, page[0], 'text/html; charset=utf-8', digest=page[1])
-                else:
-                    self.reply(404)
+                else:   # not built yet: no blank window in the app, a way back (no script needed)
+                    self.reply(404, NOT_BUILT, 'text/html; charset=utf-8')
             elif url.path == '/api/pulse':
                 with pulse_lock:   # the tools run at most once a minute, whatever the number of windows
                     if not pulse_cache[1] or time.monotonic() - pulse_cache[0] > 60:
