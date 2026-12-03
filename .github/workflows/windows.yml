@@ -4,7 +4,7 @@ name: windows
 on:
   push:
     branches: [ci-windows]
-    paths: [install.ps1, uninstall.ps1, tests/ci-windows.ps1, tests/*-ps1.Tests.ps1, .github/workflows/windows.yml]
+    paths: [install.ps1, uninstall.ps1, tests/ci-windows*.ps1, tests/*-ps1.Tests.ps1, .github/workflows/windows.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,24 +27,12 @@ jobs:
           Install-Module Pester -MinimumVersion 5.5 -Force -Scope CurrentUser -SkipPublisherCheck
           $r = Invoke-Pester -Path tests\install-ps1.Tests.ps1, tests\uninstall-ps1.Tests.ps1 -PassThru -Output Detailed
           if ($r.FailedCount -gt 0) { exit 1 }
-  wsl2-probe:
-    # Does this runner run a real WSL 2 distribution (nested virtualization)? If yes: Windows reaches WSL's 127.0.0.1.
+  install-real:
+    # windows-latest runs WSL 2 (nested virtualization): the whole install for real, local model, no real accounts.
     runs-on: windows-latest
-    timeout-minutes: 20
-    continue-on-error: true
+    timeout-minutes: 90
     steps:
-      - name: Ubuntu on WSL 2, then Windows -> WSL 127.0.0.1
+      - uses: actions/checkout@v4
+      - name: install.ps1 end to end in WSL 2, keepalive, Alta window from Windows, uninstall.ps1
         shell: powershell
-        run: |
-          $ErrorActionPreference = "Continue"; $env:WSL_UTF8 = "1"
-          wsl.exe --version
-          wsl.exe --set-default-version 2
-          wsl.exe --install -d Ubuntu-24.04 --no-launch
-          wsl.exe -l -v
-          wsl.exe -d Ubuntu-24.04 -u root --exec uname -a
-          if ($LASTEXITCODE -ne 0) { Write-Host "RESULT no WSL 2 distribution on this runner"; exit 1 }
-          Start-Process -FilePath wsl.exe -WindowStyle Hidden -ArgumentList @("-d", "Ubuntu-24.04", "-u", "root", "--exec", "python3", "-m", "http.server", "8799", "--bind", "127.0.0.1")
-          $ok = $false
-          for ($i = 0; $i -lt 30; $i++) { try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8799/; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch { Start-Sleep 2 } }
-          Write-Host "RESULT Windows reached WSL 2's 127.0.0.1:8799: $ok"
-          if (-not $ok) { exit 1 }
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\ci-windows-wsl.ps1
