@@ -5,7 +5,9 @@ module: package manager, user services, opening apps and files, the login keycha
 hardware facts. Two implementations with the same function names: macOS (Homebrew, launchd, the login keychain,
 scutil, pmset, open) and, at the end of this file, Linux (apt/dnf or Homebrew on Linux, systemd --user units generated
 from the same LaunchAgent plists, secret-tool, hostnamectl, xdg-open, masked sleep targets). No OS-specific call may
-appear outside this file in that code. ALTA_PLATFORM_OS=macos|linux forces one (tests).
+appear outside this file in that code. ALTA_PLATFORM_OS=macos|linux forces one (tests). Windows runs the Linux
+implementation inside WSL2 (install.ps1 sets it up): is_wsl() then opens links in the Windows browser and leaves the
+computer name and sleep to Windows.
 
 Every function is synchronous, bounded, never raises for an ordinary failure (it returns False / None / an error
 string instead) and never prints. Paths and binaries can be redirected for tests through the ALTA_PLATFORM_* variables
@@ -32,6 +34,36 @@ def _detect():
 
 NAME = _detect()
 DESKTOP_APPS = NAME == "macos"   # .app bundles (the OpenClaw app, casks): none on Linux
+
+
+def is_wsl():
+    """Linux inside WSL2 on Windows: WSL_DISTRO_NAME, else "microsoft" in the kernel release. ALTA_PLATFORM_WSL=1|0
+    forces it (tests)."""
+    forced = os.environ.get("ALTA_PLATFORM_WSL")
+    if forced in ("0", "1"):
+        return forced == "1"
+    if NAME != "linux":
+        return False
+    if os.environ.get("WSL_DISTRO_NAME"):
+        return True
+    for f in ("/proc/sys/kernel/osrelease", "/proc/version"):
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                if "microsoft" in fh.read().lower():
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def systemd_running():
+    """systemd is PID 1 (/run/systemd/system exists; ALTA_PLATFORM_SYSTEMD_DIR redirects it for tests)."""
+    return os.path.isdir(os.environ.get("ALTA_PLATFORM_SYSTEMD_DIR", "/run/systemd/system"))
+
+
+WSL_NO_SYSTEMD = ("systemd is not running in this WSL distribution: Alta System runs its services as systemd --user "
+                  "units. Run install.ps1 from Windows PowerShell (it turns systemd on), or add [boot] systemd=true to "
+                  "/etc/wsl.conf, run `wsl --shutdown` in PowerShell and open the distribution again.")
 HERE = "this Mac" if NAME == "macos" else "this computer"   # on-screen copy: "on this Mac" / "on this computer"
 # packages H3 adds to its list on this OS: what macOS ships and the Engine expects there (none on macOS)
 EXTRA_FORMULAE = ()
@@ -87,7 +119,9 @@ def kill_tree(pid):
 def supported():
     """None when this host can run the machine phase, else the reason."""
     if NAME not in ("macos", "linux"):
-        return f"{sys.platform}: only macOS and Linux are supported"
+        return f"{sys.platform}: only macOS and Linux are supported (Windows: WSL2, set up by install.ps1)"
+    if is_wsl() and not systemd_running():
+        return WSL_NO_SYSTEMD
     return None
 
 
@@ -844,9 +878,44 @@ if NAME == "linux":
     def _graphical():
         return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
+    def _windows_open_argvs(target):
+        """WSL: the commands that open TARGET in Windows (its default browser for a URL), first available first.
+        wslview (wslu) when installed, else explorer.exe, else PowerShell's Start-Process (no cmd.exe: & in a URL)."""
+        out = []
+        if shutil.which("wslview"):
+            out.append(["wslview", target])
+        if shutil.which("explorer.exe"):
+            out.append(["explorer.exe", target])
+        ps = shutil.which("powershell.exe")
+        if ps:
+            out.append([ps, "-NoProfile", "-NonInteractive", "-Command",
+                        "Start-Process -FilePath $env:ALTA_OPEN_TARGET"])
+        return out
+
+    def _windows_open(target):
+        for argv in _windows_open_argvs(target):
+            env = None
+            if argv[0].endswith("powershell.exe"):   # the target travels in the environment, not in a command string
+                env = dict(os.environ, ALTA_OPEN_TARGET=target)
+                env["WSLENV"] = ":".join(x for x in (env.get("WSLENV", ""), "ALTA_OPEN_TARGET") if x)
+            rc = run(argv, timeout=60, env=env)[0]
+            # explorer.exe exits 1 even when it opened the page: any start counts, only "not found" falls through
+            if rc == 0 or (argv[0] == "explorer.exe" and rc == 1):
+                return True
+        return False
+
     def open_in_terminal(command_file):
         """A new terminal window running the script, when there is a desktop; False on a headless host (the caller
-        then tells the owner to open a second terminal or SSH session)."""
+        then tells the owner to open a second terminal or SSH session). WSL: a new Windows console running it in
+        this distribution."""
+        if is_wsl() and os.environ.get("WSL_DISTRO_NAME"):
+            ps = shutil.which("powershell.exe")
+            if ps:
+                env = dict(os.environ, ALTA_OPEN_TARGET=command_file)
+                env["WSLENV"] = ":".join(x for x in (env.get("WSLENV", ""), "ALTA_OPEN_TARGET", "WSL_DISTRO_NAME") if x)
+                return run([ps, "-NoProfile", "-NonInteractive", "-Command",
+                            "Start-Process wsl.exe -ArgumentList @('-d', $env:WSL_DISTRO_NAME, '--', $env:ALTA_OPEN_TARGET)"],
+                           timeout=60, env=env)[0] == 0
         if not _graphical():
             return False
         for argv in (["x-terminal-emulator", "-e", command_file], ["gnome-terminal", "--", command_file],
@@ -864,7 +933,11 @@ if NAME == "linux":
         return False
 
     def open_url(url):
-        if not _graphical() and not os.environ.get("ALTA_OPEN_CMD"):
+        if os.environ.get("ALTA_OPEN_CMD") or os.environ.get("ALTA_BOOTSTRAP_OPEN"):
+            return run([open_bin(), url], timeout=60)[0] == 0
+        if is_wsl():   # the Windows browser: a 127.0.0.1 URL served in WSL is reachable from Windows
+            return _windows_open(url)
+        if not _graphical():
             return False
         return run([open_bin(), url], timeout=60)[0] == 0
 
@@ -906,10 +979,14 @@ if NAME == "linux":
         return out.strip() if rc == 0 else ""
 
     def set_computer_name(name, host):
+        if is_wsl():   # WSL takes its host name from Windows (and hostnamectl has nothing to set there)
+            return False
         h = _hostnamectl()
         return all([as_admin([h, "set-hostname", host]), as_admin([h, "set-hostname", "--pretty", name])])
 
     def power_settings():
+        if is_wsl():   # sleep is Windows' setting: install.ps1 sets powercfg (no standby on AC power)
+            return {}
         got = {}
         for t in SLEEP_TARGETS:
             rc, out, _ = run([_systemctl(), "is-enabled", t], timeout=20)
@@ -917,12 +994,14 @@ if NAME == "linux":
         return got
 
     def power_server_ok():
-        return all(v == "masked" for v in power_settings().values())
+        return is_wsl() or all(v == "masked" for v in power_settings().values())
 
     def power_set_server():
-        return as_admin([_systemctl(), "mask"] + list(SLEEP_TARGETS))
+        return is_wsl() or as_admin([_systemctl(), "mask"] + list(SLEEP_TARGETS))
 
     def power_describe():
+        if is_wsl():
+            return "set on the Windows side by install.ps1: no standby on AC power, WSL kept running"
         s = power_settings()
         state = "sleep masked" if all(v == "masked" for v in s.values()) else \
             ", ".join(f"{k.split('.')[0]} {v}" for k, v in s.items())

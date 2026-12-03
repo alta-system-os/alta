@@ -996,7 +996,8 @@ c.fake("dpkg-query", L_LOG + 'f="${!#}"; [ "$f" = jq ] && [ ! -f "$HOME/jq.done"
 c.fake("apt-get", L_LOG + '[ "$1" = install ] && [ "${!#}" = jq ] && touch "$HOME/jq.done"; exit 0\n')
 for cmd in ("uv", "ollama", "whisper-cli"):
     c.fake(cmd, "exit 0\n")
-LX = {"ALTA_PLATFORM_OS": "linux", "ALTA_PLATFORM_PKG": "apt", "LOCKED": "/nonexistent", "ALTA_COMPUTER_NAME": "Marie Box"}
+LX = {"ALTA_PLATFORM_OS": "linux", "ALTA_PLATFORM_PKG": "apt", "LOCKED": "/nonexistent", "ALTA_COMPUTER_NAME": "Marie Box",
+      "ALTA_PLATFORM_WSL": "0"}
 c.run(H_RUN, env=dict(LX, MODE="plan"))
 plan_out = c.out
 c.run(H_RUN, env=dict(LX, MODE="apply"))
@@ -1022,6 +1023,17 @@ c.run('print("BREW=" + " ".join(M.verify_tools("claude")))', env={**LX, "ALTA_PL
 t("Linux verification: python3 (not python3.13), brew only when Homebrew is the package manager",
   "APT=git gh uv node python3 jq" in apt_tools and "brew" not in apt_tools
   and "BREW=brew git gh uv node python3 jq" in c.out and c.out.strip().endswith("claude"), apt_tools + c.out)
+
+# WSL2 on Windows: the name and sleep are Windows' (install.ps1 sets powercfg), never hostnamectl or systemctl mask
+for f in ("pretty", "host", "masked", "linux.calls", "sudo.calls"):
+    if os.path.exists(os.path.join(c.home, f)):
+        os.remove(os.path.join(c.home, f))
+c.run(H_RUN, env=dict(LX, MODE="apply", ALTA_PLATFORM_WSL="1"))
+lc, sc = read(os.path.join(c.home, "linux.calls")), read(os.path.join(c.home, "sudo.calls"))
+t("WSL H1/H2: the Windows computer's name kept, sleep left to Windows, no set-hostname, no mask, no warning",
+  "the Windows computer's name" in c.out and "set on the Windows side by install.ps1" in c.out and "WARNS=0" in c.out
+  and "set-hostname" not in lc + sc and "mask" not in lc + sc and not os.path.exists(os.path.join(c.home, "masked")),
+  c.show() + sc + lc)
 
 # ====================================================================== the step titles install.sh counts (STEP_TOTAL)
 src = read(os.path.join(LIB, "alta_machine.py"))
