@@ -22,6 +22,16 @@ and the core agents. A local Alta window opens at the start: tour your galaxy an
 downloads and sign-ins run. Your Daemon takes over in chat, without asking again. See [onboarding](install/onboarding/README.md)
 for the browser fallback and privacy details.
 
+**Windows 10 22H2 or 11:** run this in PowerShell, as your normal user. It turns on WSL2 (one administrator prompt,
+and a restart if Windows asks; the install resumes by itself), sets up Ubuntu with systemd, keeps it running, then runs
+the command above inside it. The Alta window opens in your Windows browser.
+
+```powershell
+irm https://os.altasystem.ai/install.ps1 | iex
+```
+
+`uninstall.ps1` removes what it adds on the Windows side; it deletes the Ubuntu distribution only if you confirm.
+
 > Alpha. It works on our Macs; expect rough edges on yours, and tell us (see Support).
 
 ## What you get
