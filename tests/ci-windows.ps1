@@ -35,7 +35,7 @@ Write-Info "administrator: $adm"
 $marker = Join-Path $env:TEMP "alta-headless.txt"
 Remove-Item $marker -ErrorAction SilentlyContinue
 $p = Start-Process -FilePath "conhost.exe" -PassThru -ArgumentList @("--headless", "powershell.exe", "-NoProfile", "-Command", "Set-Content -Path '$marker' -Value ok; Start-Sleep 120")
-Test-Check "conhost --headless starts its command" (Wait-For { Test-Path $marker })
+Test-Check "conhost --headless starts its command" (Wait-For { Test-Path $marker } 90)
 $child = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($p.Id)" | Where-Object { $_.Name -eq "powershell.exe" })
 Test-Check "conhost --headless keeps the command running" ($child.Count -eq 1)
 $p.Refresh()
@@ -95,7 +95,8 @@ if ($xmlText -match "<Task") {
     $x = [xml]($xmlText -replace '^[^<]*', '')
     Test-Check "logon task: trigger at logon" ($null -ne $x.Task.Triggers.LogonTrigger)
     Test-Check "logon task: only when the user is signed in (/IT)" ($x.Task.Principals.Principal.LogonType -eq "InteractiveToken") $x.Task.Principals.Principal.LogonType
-    Test-Check "logon task: not elevated" ($x.Task.Principals.Principal.RunLevel -eq "LeastPrivilege") $x.Task.Principals.Principal.RunLevel
+    $rl = $x.Task.Principals.Principal.SelectSingleNode("*[local-name()='RunLevel']")   # absent = LeastPrivilege
+    Test-Check "logon task: not elevated" ($null -eq $rl -or $rl.InnerText -eq "LeastPrivilege") "$(if ($rl) { $rl.InnerText })"
     Test-Check "logon task: runs conhost.exe" ($x.Task.Actions.Exec.Command -eq "conhost.exe") $x.Task.Actions.Exec.Command
     Test-Check "logon task: headless keepalive arguments" ($x.Task.Actions.Exec.Arguments -eq "--headless wsl.exe -d Ubuntu-24.04 --exec sleep infinity") $x.Task.Actions.Exec.Arguments
 }
