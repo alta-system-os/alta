@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Body · __OWNER__ · Alta</title>
+<style>
+/* VOICE   calm instrument: who does what in this system, read at a glance
+   IDEA    the centre model (Hetu): the Daemon (Earth) at the centre, the four forces on one orbit, every module in its phase
+   PICTURE sheng around the ring, ke across it; a watch-matrix conflict (wu, mismatch, weak control) in red on its ke line
+   RULE    tech first: modules and agents by name; organs, the Earth season and the "why" only with Inspirations on
+   COLOUR  galaxy night, the five phase colours as the only hues, sun for the Daemon
+   LAYOUT  laptop: the map left, the panel right; phone: map, then panel */
+:root{color-scheme:dark;--bg:#08090A;--bg2:#0E0F12;--card:rgba(17,18,21,.9);--ink:#E6E7EA;--ink2:#B4B8C0;--muted:#8A8F98;--faint:#5B5F67;--line:rgba(255,255,255,.09);--sun:#F3D7A6;--wood:#7CC58A;--fire:#E0705A;--earth:#D2A35C;--metal:#E6E8EE;--water:#6FA8DC;--err:#FF6B5A;--warn:#E8B04A;--ok:#9FD8FF;--font:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.5 var(--font);overflow:hidden}
+a{color:inherit}
+.top{height:52px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);background:rgba(8,9,10,.92)}
+.brand{font-weight:650;white-space:nowrap}.brand small{color:var(--muted);font-weight:400;margin-left:6px}
+.tabs{display:flex;gap:4px;margin-left:12px}
+.tabs a,.tbtn{height:30px;display:inline-flex;align-items:center;padding:0 11px;border:1px solid var(--line);border-radius:8px;color:var(--ink2);text-decoration:none;background:rgba(255,255,255,.02);font:inherit;cursor:pointer}
+.tabs a:hover,.tbtn:hover{color:var(--ink);border-color:rgba(255,255,255,.2)}
+.tabs a[aria-current=page]{color:var(--bg);background:var(--sun);border-color:var(--sun)}
+.tbtn[aria-pressed=true]{color:var(--sun);border-color:rgba(243,215,166,.5)}
+.sp{flex:1}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:calc(100% - 52px)}
+.stage{position:relative;overflow:hidden}
+.stage svg{position:absolute;inset:0;width:100%;height:100%}
+.side{border-left:1px solid var(--line);background:var(--bg2);overflow:auto;padding:16px}
+.side h2{font-size:18px;margin:0 0 4px;font-weight:650}
+.side h3{font-size:13px;color:var(--muted);font-weight:500;margin:18px 0 6px}
+.side p{margin:0 0 8px;color:var(--ink2)}
+.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover{color:var(--sun)}.row .v{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;max-width:42%;overflow:hidden;text-overflow:ellipsis}
+.kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 10px;font-size:13px}.kv span:nth-child(odd){color:var(--muted)}
+.chip{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;border:1px solid var(--line);margin:0 4px 4px 0}
+.chip.error{color:var(--err);border-color:rgba(255,107,90,.5)}.chip.warn{color:var(--warn);border-color:rgba(232,176,74,.5)}.chip.ok{color:var(--ok)}
+.insp{color:var(--sun);font-size:13px}
+.ask{display:inline-flex;margin-top:10px;height:34px;align-items:center;padding:0 12px;border-radius:8px;background:var(--sun);color:#1a1408;text-decoration:none;font-weight:600}
+.foot{position:absolute;left:12px;bottom:10px;right:12px;color:var(--faint);font-size:12px;pointer-events:none}
+code{font-size:12px;color:var(--sun);overflow-wrap:anywhere}
+svg text{paint-order:stroke;stroke:#08090A;stroke-width:3px;font-family:var(--font)}
+.hit{cursor:pointer}
+body:not(.insp-on) .i-only{display:none}
+.tabs a,.tbtn{white-space:nowrap}
+@media(max-width:600px){.brand{display:none}.top{gap:6px;padding:0 8px;overflow-x:auto}.tabs a,.tbtn{padding:0 8px}}
+@media(max-width:860px){html,body{overflow:auto}.wrap{grid-template-columns:minmax(0,1fr);height:auto}.stage{height:70vh;min-height:420px}.side{border-left:0;border-top:1px solid var(--line)}.brand small{display:none}.tabs{margin-left:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}.blink{animation:blink 1.6s ease-in-out infinite}
+
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand">Alta System<small>__OWNER__</small></span>
+  <nav class="tabs"><a data-lens="galaxy" data-file="index.html">Galaxy</a><a data-lens="body" data-file="body.html" aria-current="page">Body</a><a data-lens="cycles" data-file="cycles.html">Cycles</a></nav>
+  <span class="sp"></span>
+  <button class="tbtn" id="insp" aria-pressed="false" title="Show the correspondences: organs, the Earth season, why each module sits in its phase">Inspirations</button>
+  <a class="tbtn" id="back" href="/app.html" hidden>‹ Dashboard</a>
+</header>
+<div class="wrap">
+  <div class="stage" id="stage"><svg id="map" role="img" aria-label="Body lens: the Daemon at the centre, the four forces on one orbit, modules in their phase"></svg>
+    <div class="foot" id="foot"></div></div>
+  <aside class="side" id="side"></aside>
+</div>
+<script>/*DATA-START*/const LENS = __DATA__;/*DATA-END*/</script>
+<script>
+{
+const E = { Wood: '#7CC58A', Fire: '#E0705A', Earth: '#D2A35C', Metal: '#E6E8EE', Water: '#6FA8DC' };
+const ST = { error: '#FF6B5A', warn: '#E8B04A', ok: '#9FD8FF', idle: '#5B5F67' };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+const HTTP = location.protocol === 'http:';
+const qs = new URLSearchParams(location.search);
+let FOCUS = qs.get('focus') || null;
+const MOD_BAD = { degraded: 1, incomplete: 1, unknown: 1 };
+function ago(iso) { if (!iso) return ''; const m = (Date.now() - Date.parse(iso)) / 60000; if (!(m >= 0)) return ''; if (m < 60) return Math.round(m) + ' min ago'; if (m < 1440) return Math.round(m / 60) + ' h ago'; return Math.round(m / 1440) + ' d ago'; }
+function per(sec) { if (!sec) return ''; const u = [['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]]; for (const [n, v] of u) if (sec >= v * 0.95) { const k = Math.round(sec / v); return k === 1 ? 'every ' + n : 'every ' + k + ' ' + n + 's'; } return 'every ' + sec + ' s'; }
+function srcLine(src) { if (!src) return ''; return '<span>source</span><span><code>' + esc(src.file || src.probe || '') + (src.key ? ' · ' + esc(src.key) : '') + '</code></span>'; }
+function askLink(q) { return HTTP ? '<a class="ask" href="/app.html?ask=' + encodeURIComponent(q) + '">Ask ' + esc(DAEMON()) + '</a>' : ''; }
+function setFocus(id) { FOCUS = id; try { const u = new URL(location.href); id ? u.searchParams.set('focus', id) : u.searchParams.delete('focus'); history.replaceState(null, '', u); } catch (e) {} navLinks(); }
+function navLinks() {
+  for (const a of document.querySelectorAll('.tabs a')) {
+    let href = a.dataset.file; if (a.dataset.lens === 'galaxy' && HTTP) href = '/galaxy.html';
+    if (FOCUS && a.dataset.lens !== 'galaxy') href += '?focus=' + encodeURIComponent(FOCUS);
+    a.href = href;
+  }
+  const back = $('back'); if (back) back.hidden = !HTTP;
+}
+function inspirations() {
+  let on = false; try { on = localStorage.getItem('alta-insp') === 'on'; } catch (e) {}
+  const b = $('insp'); const set = v => { on = v; document.body.classList.toggle('insp-on', on); b.setAttribute('aria-pressed', String(on)); try { localStorage.setItem('alta-insp', on ? 'on' : 'off'); } catch (e) {} if (typeof render === 'function') render(); };
+  b.onclick = () => set(!on); set(on);
+  return () => on;
+}
+function live(key, apply) {
+  if (!HTTP) return;
+  const poll = async () => { if (document.hidden) return; try { const r = await fetch('/api/map', { cache: 'no-store' }); if (!r.ok) return; const L = await r.json(); if (L && L[key]) apply(L[key]); } catch (e) {} };
+  setInterval(poll, 10000); setTimeout(poll, 1200);
+}
+
+let D = LENS;
+const DAEMON = () => (D.daemon && D.daemon.name) || D.daemon_name || 'your Daemon';
+const POS = { Fire: [0, -1], Metal: [1, 0], Water: [0, 1], Wood: [-1, 0] };
+const insp = inspirations;
+let INSP = () => false;
+const svg = $('map');
+
+function force(ph) { return D.forces.find(f => f.phase === ph) || null; }
+function modsOf(ph) { return D.modules.filter(m => m.phase === ph); }
+function issueFor(a, b) { for (const c of D.checks) for (const i of c.issues) if ((c.controller === a && c.phase === b) || (i.kind === 'wu' && c.controller === b && c.phase === a)) return i; return null; }
+function modColor(m) { return m.failing || MOD_BAD[m.state] ? ST.error : (m.state === 'building' ? ST.warn : E[m.phase] || '#8A8F98'); }
+
+function render() {
+  const W = svg.clientWidth || 800, H = svg.clientHeight || 600, cx = W / 2, cy = H / 2 + 6, R = Math.max(110, Math.min(W, H) * 0.33);
+  const small = W < 560, at = ph => ph === 'Earth' ? [cx, cy] : [cx + POS[ph][0] * R, cy + POS[ph][1] * R];
+  let h = `<defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#F3D7A6" fill-opacity=".7"/></marker>
+    <marker id="ak" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#8A8F98"/></marker>
+    <marker id="ae" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#FF6B5A"/></marker>
+    <radialGradient id="sun"><stop offset="0" stop-color="#FFF4DD"/><stop offset=".35" stop-color="#F3D7A6"/><stop offset="1" stop-color="#D2A35C" stop-opacity="0"/></radialGradient></defs>`;
+  h += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(255,255,255,.1)" stroke-dasharray="2 6"/>`;
+  // sheng: Water->Wood->Fire around the ring, Fire->Earth->Metal through the centre, Metal->Water around
+  const arc = (a, b, ccw) => { const [x1, y1] = at(a), [x2, y2] = at(b), r = R + 18; const a1 = Math.atan2(y1 - cy, x1 - cx) + (ccw ? -0.22 : 0.22), a2 = Math.atan2(y2 - cy, x2 - cx) - (ccw ? -0.22 : 0.22);
+    return `<path d="M${cx + r * Math.cos(a1)},${cy + r * Math.sin(a1)} A${r},${r} 0 0 ${ccw ? 0 : 1} ${cx + r * Math.cos(a2)},${cy + r * Math.sin(a2)}" fill="none" stroke="#F3D7A6" stroke-opacity=".4" stroke-width="1.3" marker-end="url(#ar)"/>`; };
+  h += arc('Water', 'Wood', false) + arc('Wood', 'Fire', false) + arc('Metal', 'Water', false);
+  const toward = (a, b, cut1, cut2, curve) => { const [x1, y1] = at(a), [x2, y2] = at(b), dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
+    const sx = x1 + dx / L * cut1, sy = y1 + dy / L * cut1, ex = x2 - dx / L * cut2, ey = y2 - dy / L * cut2, mx = (sx + ex) / 2 - dy / L * curve, my = (sy + ey) / 2 + dx / L * curve; return [sx, sy, mx, my, ex, ey]; };
+  for (const [a, b] of [['Fire', 'Earth'], ['Earth', 'Metal']]) { const [sx, sy, mx, my, ex, ey] = toward(a, b, 26, 52, 26); h += `<path d="M${sx},${sy} Q${mx},${my} ${ex},${ey}" fill="none" stroke="#F3D7A6" stroke-opacity=".4" stroke-width="1.3" marker-end="url(#ar)"/>`; }
+  // ke: straight dashed lines; a watch-matrix issue paints its line red with its kind
+  for (const [a, b] of D.ke) { const iss = issueFor(a, b), [sx, sy, mx, my, ex, ey] = toward(a, b, a === 'Earth' ? 50 : 26, b === 'Earth' ? 52 : 26, 0);
+    h += `<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${iss ? '#FF6B5A' : '#8A8F98'}" stroke-opacity="${iss ? .9 : .35}" stroke-dasharray="5 6" marker-end="url(#${iss ? 'ae' : 'ak'})"/>`;
+    if (iss) h += `<text x="${(sx + ex) / 2 + 6}" y="${(sy + ey) / 2 - 6}" font-size="12" fill="#FF6B5A">${esc(iss.kind)}</text>`; }
+  // the Daemon
+  const dm = D.daemon || {}, em = modsOf('Earth');
+  h += `<g class="hit" data-k="daemon"><circle cx="${cx}" cy="${cy}" r="46" fill="url(#sun)"/><circle cx="${cx}" cy="${cy}" r="12" fill="#FFF4DD"/></g>`;
+  h += `<text x="${cx}" y="${cy - 58}" font-size="15" font-weight="650" fill="#F3D7A6" text-anchor="middle">${esc(DAEMON())}</text>`;
+  h += `<text x="${cx}" y="${cy + 64}" font-size="12" fill="#D2A35C" text-anchor="middle">Earth · ${esc(dm.function || 'memory')}${dm.failing ? ' · ' + dm.failing + ' failing' : ''}</text>`;
+  em.forEach((m, i) => { const a = -Math.PI / 2 + (i + .5) * 2 * Math.PI / Math.max(em.length, 1), r = 30, x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
+    h += `<circle class="hit" data-k="m:${esc(m.id)}" cx="${x}" cy="${y}" r="${FOCUS === m.id ? 6 : 4}" fill="${modColor(m)}" stroke="${FOCUS === m.id ? '#fff' : 'none'}"/>`; });
+  // the four forces and their modules
+  for (const ph of ['Fire', 'Metal', 'Water', 'Wood']) {
+    const f = force(ph), [x, y] = at(ph), c = E[ph], out = POS[ph], ms = modsOf(ph);
+    const hex = [0, 1, 2, 3, 4, 5].map(k => { const t = k * Math.PI / 3 + Math.PI / 6; return `${x + 17 * Math.cos(t)},${y + 17 * Math.sin(t)}`; }).join(' ');
+    const miss = !f || f.state === 'missing';
+    h += `<polygon class="hit" data-k="f:${ph}" points="${hex}" fill="${miss ? 'none' : c}" fill-opacity=".92" stroke="${c}" ${miss ? 'stroke-dasharray="3 3"' : ''}/>`;
+    if (f && f.failing) h += `<circle cx="${x}" cy="${y}" r="24" fill="none" stroke="#FF6B5A" class="blink"/>`;
+    // the force's label sits on the inner side (toward the Daemon); its modules fan outward
+    const anc = out[0] > 0 ? 'end' : out[0] < 0 ? 'start' : 'middle', lx = x - out[0] * 26, ly = y - out[1] * 30 + (out[1] === 0 ? -4 : out[1] > 0 ? -16 : 10);
+    h += `<text x="${lx}" y="${ly}" font-size="15" font-weight="650" fill="${c}" text-anchor="${anc}">${esc(f ? f.name : '—')}</text>`;
+    h += `<text x="${lx}" y="${ly + 16}" font-size="12" fill="#8A8F98" text-anchor="${anc}">${esc(ph)} · ${esc(f ? f.function : '')}</text>`;
+    // modules: a fan pointing away from the centre
+    const n = ms.length, base = Math.atan2(out[1], out[0]), spread = Math.min(2.6, 0.42 * Math.max(n - 1, 0)), rr = small ? 46 : 56;
+    ms.forEach((m, i) => { const vert = out[1] !== 0, a = vert ? Math.atan2(out[1], 0) : base + (n > 1 ? -spread / 2 + spread * i / (n - 1) : 0),
+        mx = vert ? x : x + rr * Math.cos(a), my = vert ? y + out[1] * (36 + i * 17) : y + rr * Math.sin(a);
+      if (!vert || i === 0) h += `<line x1="${x + 18 * Math.cos(a)}" y1="${y + 18 * Math.sin(a)}" x2="${mx}" y2="${my}" stroke="${c}" stroke-opacity=".22"/>`;
+      else h += `<line x1="${mx}" y1="${my - out[1] * 17}" x2="${mx}" y2="${my}" stroke="${c}" stroke-opacity=".22"/>`;
+      h += `<circle class="hit" data-k="m:${esc(m.id)}" cx="${mx}" cy="${my}" r="${FOCUS === m.id ? 7 : 5}" fill="${modColor(m)}" stroke="${FOCUS === m.id ? '#fff' : 'none'}" stroke-width="1.5"/>`;
+      if (!small && n <= 9) { const la = vert || Math.cos(a) >= 0 ? 'start' : 'end', tx = vert ? mx + 11 : mx + Math.cos(a) * 9, ty = vert ? my + 4 : my + Math.sin(a) * 9 + 4;
+        h += `<text class="hit" data-k="m:${esc(m.id)}" x="${tx}" y="${ty}" font-size="12" fill="${FOCUS === m.id ? '#fff' : '#B4B8C0'}" text-anchor="${la}">${esc(m.id)}</text>`;
+        if (INSP() && m.organ) h += `<text x="${tx}" y="${ty + 13}" font-size="11" fill="#F3D7A6" fill-opacity=".85" text-anchor="${la}">${esc(m.organ)}</text>`; } });
+    if (n > 9 || (small && n)) h += `<text x="${x - out[1] * 0 + out[0] * 0}" y="${y + (out[1] >= 0 ? 44 : -38)}" font-size="12" fill="#8A8F98" text-anchor="middle">${n} modules</text>`;
+  }
+  svg.innerHTML = h;
+  const un = D.modules.filter(m => !m.phase).length;
+  $('foot').textContent = (un ? un + ' module(s) without a phase in architect/views.yaml · ' : '') + (INSP() ? 'Earth season: ' + D.earth_season + ' · ' : '') + D.disclaimer;
+  side();
+}
+
+function side() {
+  const el = $('side'); const k = FOCUS;
+  if (k && k.startsWith('f:')) { const ph = k.slice(2), f = force(ph), ms = modsOf(ph), cs = D.checks.filter(c => c.phase === ph || c.controller === ph);
+    el.innerHTML = `<h2 style="color:${E[ph]}">${esc(f ? f.name : ph)}</h2><p>${esc(ph)} · ${esc(f ? f.function : '')} · ${esc(f ? f.state : 'not installed')}</p>
+      <div class="kv"><span>automations</span><span>${f ? f.automations : 0} enabled${f && f.failing ? ', <b style="color:#FF6B5A">' + f.failing + ' failing</b>' : ''}</span><span>feeds</span><span>${esc(D.sheng.find(s => s[0] === ph)[1])} (sheng)</span><span>controls</span><span>${esc(D.ke.find(s => s[0] === ph)[1])} (ke)</span></div>
+      ${cs.length ? '<h3>Watch matrix</h3>' + cs.map(chk).join('') : ''}
+      <h3>Modules in ${esc(ph)}</h3>${ms.map(rowM).join('') || '<p>None yet.</p>'}${askLink('How is the ' + (f ? f.name : ph) + ' doing, and what does it need from me?')}`;
+  } else if (k && k.startsWith('m:')) { const m = D.modules.find(x => x.id === k.slice(2)); if (!m) { FOCUS = null; return side(); }
+    el.innerHTML = `<h2>${esc(m.id)}</h2><p>${esc(m.state)}${m.phase ? ' · ' + esc(m.phase) : ' · no phase yet'}${m.holder ? ' · held by ' + esc(m.holder) : ''}</p>
+      <div class="kv"><span>automations</span><span>${m.automations} enabled${m.failing ? ', <b style="color:#FF6B5A">' + m.failing + ' failing</b>' : ''}</span>
+      ${m.slot ? '<span>slot</span><span>' + esc(m.slot) + '</span>' : ''}${m.galaxy ? '<span>galaxy</span><span>' + esc(m.galaxy) + '</span>' : ''}
+      ${m.changed ? '<span>last change</span><span>' + esc(ago(m.changed)) + '</span>' : ''}${srcLine(m.src)}</div>
+      ${m.organ ? '<p class="insp i-only" style="margin-top:10px">Organ: ' + esc(m.organ) + '</p>' : ''}${m.why ? '<p class="insp i-only">' + esc(m.why) + '</p>' : ''}
+      ${askLink('Tell me about ' + m.id + ': is it healthy, and what should I do about it?')}`;
+  } else if (k === 'daemon') { const em = modsOf('Earth');
+    el.innerHTML = `<h2 style="color:#F3D7A6">${esc(DAEMON())}</h2><p>The centre: Earth, ${esc((D.daemon || {}).function || '')}. It runs ${(D.daemon || {}).automations || 0} automations itself.</p><p class="insp i-only">Earth's season is ${esc(D.earth_season)}, not late summer.</p><h3>Modules in Earth</h3>${em.map(rowM).join('') || '<p>None yet.</p>'}${askLink('What did you do today, and is anything stuck?')}`;
+  } else {
+    const bad = D.modules.filter(m => m.failing || MOD_BAD[m.state]), iss = D.checks.filter(c => c.issues.length);
+    el.innerHTML = `<h2>Who does what</h2><p>${esc(DAEMON())} at the centre, the four forces on one orbit. Each module sits in the phase its <code>architect/views.yaml</code> row names.</p>
+      <h3>Needs a look</h3>${bad.map(rowM).join('') || '<p>Nothing failing.</p>'}
+      <h3>Watch matrix (ke and sheng)</h3>${iss.map(chk).join('') || (D.checks.length ? '<p>' + D.checks.length + ' rows, all in line with the cycles.</p>' : '<p>No holders in views.yaml.</p>')}
+      ${D.branches.length ? '<h3>Building now</h3>' + D.branches.slice(0, 6).map(b => `<div class="row"><span>${esc(b.name.replace('build/', ''))}</span><span class="v">${esc(ago(b.at))}</span></div>`).join('') : ''}
+      <h3>Unplaced</h3>${D.modules.filter(m => !m.phase).map(rowM).join('') || '<p>Every module has a phase.</p>'}
+      <p class="insp i-only" style="margin-top:14px">Sheng: the mother feeds the child (Water → Wood → Fire → Earth → Metal → Water). Ke: the controller tempers (Water → Fire, Fire → Metal, Metal → Wood, Wood → Earth, Earth → Water). Wu is a control running backwards; cheng is a control that overacts.</p>`;
+  }
+  for (const r of el.querySelectorAll('[data-k]')) r.onclick = () => { setFocus(r.dataset.k); render(); };
+}
+const rowM = m => `<div class="row" data-k="m:${esc(m.id)}"><span>${esc(m.id)}</span><span class="v">${m.failing ? '<span class="chip error">' + m.failing + ' failing</span>' : esc(m.state)}</span></div>`;
+const chk = c => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(c.function)}</b> · ${esc(c.holder || '')} (${esc(c.phase)})<br><span class="v" style="color:var(--muted)">controller ${esc(c.controller || '—')} ${c.controller_who ? '(' + esc(c.controller_who) + ')' : ''} · mother ${esc(c.mother || '—')}</span>${c.issues.map(i => `<div class="chip error">${esc(i.kind)}</div> <span style="color:#FF6B5A">${esc(i.text)}</span>`).join('<br>')}</div>`;
+
+svg.addEventListener('click', e => { const t = e.target.closest('[data-k]'); setFocus(t ? (t.dataset.k === FOCUS ? null : t.dataset.k) : null); render(); });
+if (FOCUS && !FOCUS.includes(':') && FOCUS !== 'daemon') FOCUS = 'm:' + FOCUS;
+navLinks(); INSP = insp(); render();
+const ro = new ResizeObserver(() => render()); ro.observe($('stage'));
+live('body', d => { if (d.version !== D.version || JSON.stringify(d) !== JSON.stringify(D)) { D = d; render(); } });
+}
+</script>
+</body>
+</html>

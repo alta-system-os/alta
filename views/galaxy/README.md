@@ -161,3 +161,25 @@ Rules (`galaxy_data.py`):
 URL parameters of the original page work as before (`?view=universe|galaxy-<id>|station|<object id>`, `panel=`,
 `paused=1`, `t=`, `mode=advanced`, `dock=legend`). Owner drawing in the OS repo; no owner value in this module
 (`alta-map selftest` checks the template).
+
+## The live Alta Map: Galaxy, Body, Cycles (2026-12-03)
+
+One map, three lenses, the same data (`system-map.json`), plus the rhythm clock:
+
+| Lens | Page | Shows |
+|---|---|---|
+| Galaxy | `site/index.html` (`/galaxy.html` in the app) | what exists and runs; pulsars = the automations |
+| Body | `site/body.html` (template `site/body.html`, data from `lens_data.py`) | the centre model (Hetu): the Daemon (Earth) at the centre, the four core agents on one orbit, each module in the phase of its `architect/views.yaml` `cycle.element`; sheng around the ring, ke across it; the watch matrix checked against both cycles (`wu` = reversed control, `mismatch`, `weak` = the controller's own automations fail, `unwatched`) |
+| Cycles | `site/cycles.html` | the 24 h clock in twelve two-hour slots (job first), every enabled automation at its daily times, faster ones as inner beats, module slots from `views.yaml`, the cycle's next checkpoints |
+
+Tech first: organs, the organ clock, the moon and the seasons show only with **Inspirations** on, always with the line
+"A metaphor for system tasks, not health advice." The moon sets the review cadence; the adaptive-cycle phase comes
+from real events. The pages link to each other (tabs keep `?focus=`), and over http (the app) each item has
+"Ask <Daemon>", which opens `/app.html?ask=...` with the question waiting in the chat box.
+
+Live: `alta-map live --json [--write]` returns `{version, galaxy, body, cycles, automations, activity}`: the last map
+from disk (probes and checks of the 15 min build) with its fast layers refreshed (automations and their state, git
+activity of the OS repo: build/* branches and the last commit of each module's files, the rhythm clock). `--write`
+rewrites index.html and the lens pages when the structure version changed. The app's `server.py` serves it at
+`GET /api/map` (at most one run every 10 s, ETag); the pages poll it every 10 s while visible: state changes are
+patched in place, a structure change (`meta.structVersion`) reloads the galaxy.

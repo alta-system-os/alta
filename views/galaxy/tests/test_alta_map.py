@@ -426,6 +426,52 @@ class AltaMapTest(unittest.TestCase):
         self.assertNotIn("PRIVATE-", json.dumps(m))
         self.assertIn("pulsarHost", page)
 
+    def test_live_map_and_lens_pages(self):
+        # phase 1-3: build writes the Body and Cycles pages next to the galaxy; `live --json` returns the galaxy, body
+        # and cycles data with the same structure version as the pages on disk; a new automation changes the version
+        # and `live --write` rewrites the pages so a reload shows it.
+        auto = os.path.join(self.os_repo, "automations")
+        os.makedirs(auto)
+        job = {"id": "b1", "name": "Night job", "agentId": "operator", "enabled": True,
+               "schedule": {"kind": "cron", "expr": "0 3 * * *"}}
+        open(os.path.join(auto, "b1.json"), "w").write(json.dumps(job))
+        views = os.path.join(self.os_repo, "architect")
+        os.makedirs(views)
+        open(os.path.join(views, "views.yaml"), "w").write(textwrap.dedent("""\
+            modules:
+              ok-mod: {galaxy: Brief, organ: voice, cycle: {element: Metal, slot: "05-07 + 21-23"}, why: "w"}
+            holders:
+              run: {element: Fire, holder: "operator", watched_by: {controller: {element: Metal, who: "x"}, mother: {element: Water, who: "y"}}}
+            """))
+        page, d, site = self.galaxy_build()
+        for name in ("body.html", "cycles.html"):
+            text = open(os.path.join(site, name), encoding="utf-8").read()
+            self.assertNotIn("__DATA__", text)
+            self.assertNotIn("__OWNER__", text)
+        rc, out, err = run("live", "--json", "--alta-root", self.root, env=self.env)
+        self.assertEqual(rc, 0, err)
+        L = json.loads(out)
+        self.assertEqual(L["version"], d["meta"]["structVersion"])
+        self.assertNotIn("written", L)
+        b = L["body"]
+        mods = {m["id"]: m for m in b["modules"]}
+        self.assertEqual((mods["ok-mod"]["phase"], mods["ok-mod"]["organ"]), ("Metal", "voice"))
+        kinds = sorted(i["kind"] for c in b["checks"] for i in c["issues"])
+        self.assertEqual(kinds, ["mismatch", "wu"])        # Fire controls Metal (reversed), Water is not Fire's mother
+        self.assertIn("not health advice", b["disclaimer"])
+        c = L["cycles"]
+        self.assertEqual([t["times"] for t in c["timed"]], [["03:00"]])
+        self.assertEqual({m["id"]: m["slots"] for m in c["modules"]}["ok-mod"], [5, 21])
+        self.assertEqual(len(c["slots"]), 12)
+        job2 = dict(job, id="b2", name="Second job")
+        open(os.path.join(auto, "b2.json"), "w").write(json.dumps(job2))
+        rc, out, err = run("live", "--json", "--write", "--alta-root", self.root, env=self.env)
+        self.assertEqual(rc, 0, err)
+        L2 = json.loads(out)
+        self.assertNotEqual(L2["version"], L["version"])
+        self.assertTrue(L2.get("written"))
+        self.assertEqual(json.load(open(os.path.join(site, "galaxy-data.json")))["meta"]["structVersion"], L2["version"])
+
     def test_cron_periods(self):
         import importlib.machinery, importlib.util
         ld = importlib.machinery.SourceFileLoader("alta_map_tool", TOOL)

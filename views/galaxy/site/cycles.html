@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cycles · __OWNER__ · Alta</title>
+<style>
+/* VOICE   a night clock: when this system beats
+   IDEA    a 24 h dial in twelve two-hour slots, every automation a pulsar at its real hour, the faster ones as an inner beat
+   PICTURE the dial, the hand at now, module slots as a band, the next checkpoints of the cycle beside it
+   RULE    tech first: the job of each slot; the organ clock, moon and seasons only with Inspirations on, with the disclaimer
+   COLOUR  galaxy night, the five phase colours as the only hues, sun for now, red for a failing automation
+   LAYOUT  laptop: dial left, today's list right; phone: dial, then the list */
+:root{color-scheme:dark;--bg:#08090A;--bg2:#0E0F12;--card:rgba(17,18,21,.9);--ink:#E6E7EA;--ink2:#B4B8C0;--muted:#8A8F98;--faint:#5B5F67;--line:rgba(255,255,255,.09);--sun:#F3D7A6;--wood:#7CC58A;--fire:#E0705A;--earth:#D2A35C;--metal:#E6E8EE;--water:#6FA8DC;--err:#FF6B5A;--warn:#E8B04A;--ok:#9FD8FF;--font:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.5 var(--font);overflow:hidden}
+a{color:inherit}
+.top{height:52px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);background:rgba(8,9,10,.92)}
+.brand{font-weight:650;white-space:nowrap}.brand small{color:var(--muted);font-weight:400;margin-left:6px}
+.tabs{display:flex;gap:4px;margin-left:12px}
+.tabs a,.tbtn{height:30px;display:inline-flex;align-items:center;padding:0 11px;border:1px solid var(--line);border-radius:8px;color:var(--ink2);text-decoration:none;background:rgba(255,255,255,.02);font:inherit;cursor:pointer}
+.tabs a:hover,.tbtn:hover{color:var(--ink);border-color:rgba(255,255,255,.2)}
+.tabs a[aria-current=page]{color:var(--bg);background:var(--sun);border-color:var(--sun)}
+.tbtn[aria-pressed=true]{color:var(--sun);border-color:rgba(243,215,166,.5)}
+.sp{flex:1}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:calc(100% - 52px)}
+.stage{position:relative;overflow:hidden}
+.stage svg{position:absolute;inset:0;width:100%;height:100%}
+.side{border-left:1px solid var(--line);background:var(--bg2);overflow:auto;padding:16px}
+.side h2{font-size:18px;margin:0 0 4px;font-weight:650}
+.side h3{font-size:13px;color:var(--muted);font-weight:500;margin:18px 0 6px}
+.side p{margin:0 0 8px;color:var(--ink2)}
+.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover{color:var(--sun)}.row .v{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;max-width:42%;overflow:hidden;text-overflow:ellipsis}
+.kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 10px;font-size:13px}.kv span:nth-child(odd){color:var(--muted)}
+.chip{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;border:1px solid var(--line);margin:0 4px 4px 0}
+.chip.error{color:var(--err);border-color:rgba(255,107,90,.5)}.chip.warn{color:var(--warn);border-color:rgba(232,176,74,.5)}.chip.ok{color:var(--ok)}
+.insp{color:var(--sun);font-size:13px}
+.ask{display:inline-flex;margin-top:10px;height:34px;align-items:center;padding:0 12px;border-radius:8px;background:var(--sun);color:#1a1408;text-decoration:none;font-weight:600}
+.foot{position:absolute;left:12px;bottom:10px;right:12px;color:var(--faint);font-size:12px;pointer-events:none}
+code{font-size:12px;color:var(--sun);overflow-wrap:anywhere}
+svg text{paint-order:stroke;stroke:#08090A;stroke-width:3px;font-family:var(--font)}
+.hit{cursor:pointer}
+body:not(.insp-on) .i-only{display:none}
+.tabs a,.tbtn{white-space:nowrap}
+@media(max-width:600px){.brand{display:none}.top{gap:6px;padding:0 8px;overflow-x:auto}.tabs a,.tbtn{padding:0 8px}}
+@media(max-width:860px){html,body{overflow:auto}.wrap{grid-template-columns:minmax(0,1fr);height:auto}.stage{height:70vh;min-height:420px}.side{border-left:0;border-top:1px solid var(--line)}.brand small{display:none}.tabs{margin-left:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}.blink{animation:blink 1.6s ease-in-out infinite}
+
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand">Alta System<small>__OWNER__</small></span>
+  <nav class="tabs"><a data-lens="galaxy" data-file="index.html">Galaxy</a><a data-lens="body" data-file="body.html">Body</a><a data-lens="cycles" data-file="cycles.html" aria-current="page">Cycles</a></nav>
+  <span class="sp"></span>
+  <button class="tbtn" id="insp" aria-pressed="false" title="Show the correspondences: the organ clock, the moon, the seasons">Inspirations</button>
+  <a class="tbtn" id="rh" href="rhythms.html" title="The full rhythm orrery: day, week, cycle, quarter, year">Rhythms</a>
+  <a class="tbtn" id="back" href="/app.html" hidden>‹ Dashboard</a>
+</header>
+<div class="wrap">
+  <div class="stage" id="stage"><svg id="dial" role="img" aria-label="Cycles lens: the 24 hour clock with every automation at its hour"></svg>
+    <div class="foot" id="foot"></div></div>
+  <aside class="side" id="side"></aside>
+</div>
+<script>/*DATA-START*/const LENS = __DATA__;/*DATA-END*/</script>
+<script>
+{
+const E = { Wood: '#7CC58A', Fire: '#E0705A', Earth: '#D2A35C', Metal: '#E6E8EE', Water: '#6FA8DC' };
+const ST = { error: '#FF6B5A', warn: '#E8B04A', ok: '#9FD8FF', idle: '#5B5F67' };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+const HTTP = location.protocol === 'http:';
+const qs = new URLSearchParams(location.search);
+let FOCUS = qs.get('focus') || null;
+const MOD_BAD = { degraded: 1, incomplete: 1, unknown: 1 };
+function ago(iso) { if (!iso) return ''; const m = (Date.now() - Date.parse(iso)) / 60000; if (!(m >= 0)) return ''; if (m < 60) return Math.round(m) + ' min ago'; if (m < 1440) return Math.round(m / 60) + ' h ago'; return Math.round(m / 1440) + ' d ago'; }
+function per(sec) { if (!sec) return ''; const u = [['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]]; for (const [n, v] of u) if (sec >= v * 0.95) { const k = Math.round(sec / v); return k === 1 ? 'every ' + n : 'every ' + k + ' ' + n + 's'; } return 'every ' + sec + ' s'; }
+function srcLine(src) { if (!src) return ''; return '<span>source</span><span><code>' + esc(src.file || src.probe || '') + (src.key ? ' · ' + esc(src.key) : '') + '</code></span>'; }
+function askLink(q) { return HTTP ? '<a class="ask" href="/app.html?ask=' + encodeURIComponent(q) + '">Ask ' + esc(DAEMON()) + '</a>' : ''; }
+function setFocus(id) { FOCUS = id; try { const u = new URL(location.href); id ? u.searchParams.set('focus', id) : u.searchParams.delete('focus'); history.replaceState(null, '', u); } catch (e) {} navLinks(); }
+function navLinks() {
+  for (const a of document.querySelectorAll('.tabs a')) {
+    let href = a.dataset.file; if (a.dataset.lens === 'galaxy' && HTTP) href = '/galaxy.html';
+    if (FOCUS && a.dataset.lens !== 'galaxy') href += '?focus=' + encodeURIComponent(FOCUS);
+    a.href = href;
+  }
+  const back = $('back'); if (back) back.hidden = !HTTP;
+}
+function inspirations() {
+  let on = false; try { on = localStorage.getItem('alta-insp') === 'on'; } catch (e) {}
+  const b = $('insp'); const set = v => { on = v; document.body.classList.toggle('insp-on', on); b.setAttribute('aria-pressed', String(on)); try { localStorage.setItem('alta-insp', on ? 'on' : 'off'); } catch (e) {} if (typeof render === 'function') render(); };
+  b.onclick = () => set(!on); set(on);
+  return () => on;
+}
+function live(key, apply) {
+  if (!HTTP) return;
+  const poll = async () => { if (document.hidden) return; try { const r = await fetch('/api/map', { cache: 'no-store' }); if (!r.ok) return; const L = await r.json(); if (L && L[key]) apply(L[key]); } catch (e) {} };
+  setInterval(poll, 10000); setTimeout(poll, 1200);
+}
+
+let D = LENS;
+const DAEMON = () => D.daemon_name || 'your Daemon';
+let INSP = () => false;
+const svg = $('dial');
+const ang = h => h / 24 * 2 * Math.PI - Math.PI / 2;
+const hm = t => { const [a, b] = t.split(':').map(Number); return a + b / 60; };
+const now = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+function stateCol(s) { return ST[s] || ST.ok; }
+
+function render() {
+  const W = svg.clientWidth || 800, H = svg.clientHeight || 600, cx = W / 2, cy = H / 2 + 4, R = Math.max(120, Math.min(W, H) / 2 - 64), small = W < 560;
+  const p = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  let h = '';
+  // slots (job first; organ with Inspirations)
+  for (const s of D.slots) { const a0 = ang(s.start) + .015, a1 = ang(s.start + 2) - .015, r0 = R - 26, r1 = R, night = s.start >= 23 || s.start < 7;
+    const [x0, y0] = p(r0, a0), [x1, y1] = p(r1, a0), [x2, y2] = p(r1, a1), [x3, y3] = p(r0, a1), cur = now() >= s.start && now() < s.start + 2 || (s.start === 23 && now() < 1);
+    h += `<path class="hit" data-k="s:${s.start}" d="M${x0},${y0} L${x1},${y1} A${r1},${r1} 0 0 1 ${x2},${y2} L${x3},${y3} A${r0},${r0} 0 0 0 ${x0},${y0}z" fill="${E[s.phase]}" fill-opacity="${cur ? .5 : night ? .12 : .22}"/>`;
+    const am = ang(s.start + 1), [tx, ty] = p(R + 14, am), anc = Math.abs(Math.cos(am)) < .3 ? 'middle' : Math.cos(am) > 0 ? 'start' : 'end';
+    if (!small || s.start % 4 === 3) { h += `<text x="${tx}" y="${ty + 4}" font-size="12" fill="${cur ? '#F3D7A6' : '#B4B8C0'}" text-anchor="${anc}">${esc(s.job)}</text>`;
+      if (INSP()) h += `<text x="${tx}" y="${ty + 18}" font-size="11" fill="#F3D7A6" fill-opacity=".8" text-anchor="${anc}">${esc(s.organ)}</text>`; } }
+  for (const hh of [0, 6, 12, 18]) { const [x, y] = p(R - 40, ang(hh)); h += `<text x="${x}" y="${y + 4}" font-size="12" fill="#5B5F67" text-anchor="middle">${String(hh).padStart(2, '0')}h</text>`; }
+  // module slots: a thin band inside the dial
+  const mr = R - 34; const perSlot = {};
+  for (const m of D.modules) for (const s of m.slots) (perSlot[s] = perSlot[s] || []).push(m);
+  for (const s in perSlot) perSlot[s].forEach((m, i) => { const a = ang(+s + 0.3 + (i % 6) * 0.28), r = mr - 6 - Math.floor(i / 6) * 7, [x, y] = p(r, a);
+    h += `<circle class="hit" data-k="m:${esc(m.id)}" cx="${x}" cy="${y}" r="${FOCUS === 'm:' + m.id ? 4.5 : 2.6}" fill="${E[m.phase] || '#8A8F98'}" fill-opacity=".85" stroke="${FOCUS === 'm:' + m.id ? '#fff' : 'none'}"/>`; });
+  // timed automations: pulsars at their hour
+  const tr = R - 74; h += `<circle cx="${cx}" cy="${cy}" r="${tr}" fill="none" stroke="rgba(255,255,255,.07)"/>`;
+  const placed = [];
+  for (const t of D.timed) for (const time of t.times) { const v = hm(time), a = ang(v); let r = tr; while (placed.some(q => Math.abs(q[0] - v) < 0.35 && q[1] === r)) r -= 12; placed.push([v, r]);
+    const [x, y] = p(r, a), sel = FOCUS === 'a:' + t.id, col = stateCol(t.state);
+    h += `<circle class="hit${t.state === 'error' ? ' blink' : ''}" data-k="a:${esc(t.id)}" cx="${x}" cy="${y}" r="${sel ? 6.5 : 4.5}" fill="${col}" stroke="${sel ? '#fff' : 'none'}" stroke-width="1.5"/>`; }
+  // background beats: an inner dashed ring, one dash per beat per hour, capped
+  const br = tr - 34 - (placed.reduce((m, q) => Math.max(m, tr - q[1]), 0));
+  D.beats.forEach((b, i) => { const r = Math.max(30, br - i * 7), n = Math.min(96, Math.max(1, Math.round(86400 / b.period))), col = stateCol(b.state);
+    const c = 2 * Math.PI * r, dash = Math.max(1.2, Math.min(4, c / n / 3));
+    h += `<circle class="hit${b.state === 'error' ? ' blink' : ''}" data-k="a:${esc(b.id)}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${col}" stroke-opacity="${FOCUS === 'a:' + b.id ? 1 : .55}" stroke-width="${FOCUS === 'a:' + b.id ? 3 : 2}" stroke-dasharray="${dash} ${c / n - dash}"/>`; });
+  // the hand and the centre
+  const na = ang(now()), [hx, hy] = p(R - 24, na), d = new Date();
+  h += `<line x1="${cx}" y1="${cy}" x2="${hx}" y2="${hy}" stroke="#F3D7A6" stroke-width="1.6" stroke-opacity=".85"/>`;
+  h += `<circle cx="${cx}" cy="${cy}" r="30" fill="#141210" stroke="#F3D7A6" stroke-opacity=".5"/><text x="${cx}" y="${cy + 5}" font-size="15" font-weight="650" fill="#F3D7A6" text-anchor="middle">${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</text>`;
+  svg.innerHTML = h;
+  $('foot').textContent = (INSP() ? D.disclaimer + ' ' : '') + 'Times as scheduled in each automation; inner rings are the frequent beats.';
+  side();
+}
+
+function side() {
+  const el = $('side'), k = FOCUS || '', r = D.rhythm;
+  const T = D.timed.flatMap(t => t.times.map(x => ({ t, at: x }))).sort((a, b) => a.at < b.at ? -1 : 1);
+  const n = now(), next = T.find(x => hm(x.at) > n);
+  if (k.startsWith('a:')) { const id = k.slice(2), t = D.timed.find(x => x.id === id) || D.beats.find(x => x.id === id); if (!t) { FOCUS = null; return side(); }
+    el.innerHTML = `<h2>${esc(t.name)}</h2><p><span class="chip ${esc(t.state)}">${esc(t.state)}</span>${t.times ? esc(t.times.join(', ')) + ' daily' : esc(per(t.period))}</p>
+      <div class="kv"><span>agent</span><span>${esc(t.agent || 'the Daemon')}</span>${t.module ? '<span>module</span><span>' + esc(t.module) + '</span>' : ''}<span>period</span><span>${esc(per(t.period))}</span>${srcLine(t.src)}</div>
+      ${askLink(t.state === 'error' ? 'Why is the automation "' + t.name + '" failing, and how do we fix it?' : 'What does the automation "' + t.name + '" do, and when did it last run?')}`;
+  } else if (k.startsWith('s:')) { const s = D.slots.find(x => String(x.start) === k.slice(2)), here = T.filter(x => { const v = hm(x.at); return v >= s.start && v < s.start + 2 || (s.start === 23 && v < 1); });
+    el.innerHTML = `<h2>${esc(s.label)} · ${esc(s.job)}</h2><p class="insp i-only">${esc(s.organ)} (${esc(s.phase)}). ${esc(D.disclaimer)}</p><h3>Automations in this slot</h3>${here.map(rowT).join('') || '<p>None.</p>'}
+      <h3>Modules in this slot</h3>${D.modules.filter(m => m.slots.includes(s.start)).map(m => `<div class="row" data-k="m:${esc(m.id)}"><span>${esc(m.id)}</span><span class="v">${esc(m.phase || '')}</span></div>`).join('') || '<p>None.</p>'}`;
+  } else if (k.startsWith('m:')) { const m = D.modules.find(x => x.id === k.slice(2)); if (!m) { FOCUS = null; return side(); }
+    el.innerHTML = `<h2>${esc(m.id)}</h2><p>${esc(m.state)} · slot ${esc(m.slot || '')}${m.phase ? ' · ' + esc(m.phase) : ''}</p><h3>Its automations</h3>${D.timed.concat(D.beats).filter(t => t.module === m.id).map(t => t.times ? rowT({ t, at: t.times[0] }) : rowB(t)).join('') || '<p>None scheduled.</p>'}${askLink('Tell me about ' + m.id + ' and when it runs.')}`;
+  } else {
+    const errs = D.timed.concat(D.beats).filter(t => t.state === 'error');
+    el.innerHTML = `<h2>Today</h2><p>${T.length} scheduled runs a day, ${D.beats.length} background beats${errs.length ? ', <b style="color:#FF6B5A">' + errs.length + ' failing</b>' : ''}.${next ? ' Next: ' + esc(next.t.name) + ' at ' + esc(next.at) + '.' : ''}</p>
+      ${errs.length ? '<h3>Failing</h3>' + errs.map(t => t.times ? rowT({ t, at: t.times[0] }) : rowB(t)).join('') : ''}
+      ${r ? `<h3>The cycle</h3><div class="kv"><span>now</span><span>${esc((r.hour || {}).job || '')}</span><span>cycle</span><span>day ${esc(Math.round(((r.cycle || {}).day || 0) * 10) / 10)} of ${esc((r.cycle || {}).length || '')}</span><span>quarter</span><span>${esc((r.quarter || {}).mode || '')}${r.mode && r.mode.current ? ' (you: ' + esc(r.mode.current) + ')' : ''}</span></div>
+        <h3>Next checkpoints</h3>${(r.next || []).map(e => `<div class="row"><span>${esc(e.title)}<span class="i-only insp"> · ${esc(e.sky)}</span></span><span class="v">${esc(e.in_days < 1 ? 'today' : Math.round(e.in_days) + ' d')}</span></div>`).join('')}
+        <p class="insp i-only" style="margin-top:8px">${esc(D.holling)}</p><p class="insp i-only">Moon: ${esc((r.moon || {}).label || '')} · season: ${esc((r.season || {}).name || '')} (${esc((r.season || {}).element || '')}). ${esc(D.disclaimer)}</p>` : ''}
+      <h3>Schedule</h3>${T.map(rowT).join('') || '<p>No timed automation.</p>'}
+      <h3>Background beats</h3>${D.beats.map(rowB).join('') || '<p>None.</p>'}`;
+  }
+  for (const x of el.querySelectorAll('[data-k]')) x.onclick = () => { setFocus(x.dataset.k); render(); };
+}
+const rowT = x => `<div class="row" data-k="a:${esc(x.t.id)}"><span><b style="font-variant-numeric:tabular-nums;color:${hm(x.at) <= now() ? '#5B5F67' : '#E6E7EA'}">${esc(x.at)}</b> ${esc(x.t.name)}</span><span class="v">${x.t.state === 'error' ? '<span class="chip error">failing</span>' : esc(x.t.module || '')}</span></div>`;
+const rowB = b => `<div class="row" data-k="a:${esc(b.id)}"><span>${esc(b.name)}</span><span class="v">${b.state === 'error' ? '<span class="chip error">failing</span>' : esc(per(b.period))}</span></div>`;
+
+svg.addEventListener('click', e => { const t = e.target.closest('[data-k]'); setFocus(t ? (t.dataset.k === FOCUS ? null : t.dataset.k) : null); render(); });
+if (FOCUS && !FOCUS.includes(':')) FOCUS = 'm:' + FOCUS;
+navLinks(); INSP = inspirations(); render();
+if (HTTP) $('rh').href = '/rhythms.html';
+const ro = new ResizeObserver(() => render()); ro.observe($('stage'));
+setInterval(render, 60000);
+live('cycles', d => { if (JSON.stringify(d) !== JSON.stringify(D)) { D = d; render(); } });
+}
+</script>
+</body>
+</html>

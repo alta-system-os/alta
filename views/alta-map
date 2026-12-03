@@ -12,8 +12,10 @@ Modules carry their source: `engine` (MANIFEST layer alta-engine, or agents/<id>
 
 usage: alta-map <command> [options]
   collect   [--no-checks] [--examples] [--json]   build the map and write system-map.json (read-only elsewhere)
-  build     [--open] [--no-checks]                collect + site/index.html (Galaxy, Body, Cycles) and site/modules.html,
+  build     [--open] [--no-checks]                collect + site/index.html (Galaxy), body.html, cycles.html, modules.html,
                                                   then the rhythms pages (alta-rhythm pages: rhythms.html, universe.html)
+  live      [--write] [--json]                    the live map for the app (GET /api/map): last map + fresh automations,
+                                                  git activity and rhythm; galaxy, body and cycles data as one JSON
   check     [--quiet]                             read-only: sources parse, views, requires keys, LaunchAgent
                                                   copies, provenance counts; WARN on every mock element
   modules   [--owner X] [--state S] [--fresh]     the Modules list in the terminal
@@ -699,7 +701,7 @@ def collect(args, sysinfo=None):
     m = {"schema": SCHEMA, "generated_at": now_iso(),
          "generated_on": {"owner": owner, "system_id": si["org"], "host_kind": sys.platform},
          "owners": [], "peers": [], "catalogue": [], "installs": [], "agents": [], "core_agents": [],
-         "layout": [], "holders": {}, "views": {}, "status": {}, "panels": {}, "automations": [], "notes": []}
+         "layout": [], "holders": {}, "views": {}, "status": {}, "panels": {}, "automations": [], "activity": {}, "notes": []}
     ctx = {"ram": ram_gb()}
 
     # local owner
@@ -870,6 +872,7 @@ def collect(args, sysinfo=None):
     # the installed ai.altasystem LaunchAgents, and the pulse's failing / overdue lists (status.json, read only)
     m["automations"], aw = collect_automations(si, mods)
     warns += aw
+    m["activity"] = lens_mod().activity(si["os_repo"], mods)
 
     # drawn elements of the owner's layout overlay (companies, devices, interfaces...): MAQUETTE unless linked to a module
     m["layout"], lw = collect_layout(si, cat, m["installs"])
@@ -1148,6 +1151,41 @@ function draw(){bar();let h="";for(const o of M.owners){const rows=M.installs.fi
 
 GALAXY_TEMPLATE = os.path.join(VIEWS_DIR, "site", "galaxy.html")
 WELCOME_TEMPLATE = os.path.join(VIEWS_DIR, "site", "welcome.html")
+LENS_TEMPLATES = {"body": os.path.join(VIEWS_DIR, "site", "body.html"),
+                  "cycles": os.path.join(VIEWS_DIR, "site", "cycles.html")}
+
+
+def lens_mod():
+    sys.path.insert(0, VIEWS_DIR)
+    import lens_data
+    return lens_data
+
+
+def rhythm_now():
+    """The rhythm clock (lib/alta_rhythm.py of this checkout), None when it is missing or fails."""
+    try:
+        sys.path.insert(0, os.path.join(SELF_REPO, "lib"))
+        import alta_rhythm
+        return alta_rhythm.now()
+    except Exception:            # the clock is optional for the map
+        return None
+
+
+def lens_pages(m, data):
+    """{lens: (html, data)} for the Body and Cycles lenses (views/galaxy/site/<lens>.html, data inlined)."""
+    import galaxy_data
+    lenses = lens_mod().build(m, data, rhythm_now(), main_agent_name())
+    owner = plain(galaxy_data.owner_name(m, data))
+    out = {}
+    for k, path in LENS_TEMPLATES.items():
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                tpl = f.read()
+            d = dict(lenses[k], owner=owner, daemon_name=main_agent_name(), generated_at=m.get("generated_at"),
+                     version=data["meta"].get("structVersion"))
+            blob = json.dumps(d, ensure_ascii=False, separators=(",", ":"), default=str).replace("</", "<\\/")
+            out[k] = (tpl.replace("__OWNER__", owner).replace("__DATA__", blob), d)
+    return out
 
 
 def main_agent_name():
@@ -1235,7 +1273,7 @@ def load_legacy(drawing, site):
                 out.update({k: old[k] for k in LEGACY_BLOCKS if k in old})
             except ValueError as e:
                 notes.append("legacy page data unreadable: %s" % e)
-    for sub in LEGACY_DIRS:
+    for sub in LEGACY_DIRS if site else ():
         sp = os.path.join(d, sub)
         if os.path.isdir(sp):
             shutil.copytree(sp, os.path.join(site, sub), dirs_exist_ok=True,
@@ -1272,6 +1310,8 @@ def cmd_build(args):
         if os.path.exists(WELCOME_TEMPLATE):
             with open(WELCOME_TEMPLATE, encoding="utf-8") as f:
                 write_page(os.path.join(site, "welcome.html"), welcome_page(f.read(), m, data))
+        for k, (html_, _) in lens_pages(m, data).items():
+            write_page(os.path.join(site, k + ".html"), html_)
         for n in notes:
             print("WARN  %s" % n)
         out = os.path.join(site, "index.html")
@@ -1291,6 +1331,63 @@ def cmd_build(args):
     if args.open:
         sh(["/usr/bin/open", out], timeout=10)
     return 1 if m["notes"]["fail"] else 0
+
+
+def cmd_live(args):
+    """The live map for the app (server.py GET /api/map): the last full map from disk (probes and checks of the 15 min
+    build), its fast layers refreshed now (automations and their state, git activity, the rhythm clock), the galaxy
+    page data and the Body and Cycles lens data, one JSON on stdout. --write: when the structure changed since the
+    pages on disk were built, rewrite index.html and the lens pages, so a reload shows it (no probe, no check)."""
+    si = resolve(args)
+    p = os.path.join(OUT_DIR, "system-map.json")
+    m = None
+    try:
+        with open(p, encoding="utf-8") as f:
+            m = json.load(f)
+        if m.get("schema") != SCHEMA:
+            m = None
+    except (OSError, ValueError):
+        m = None
+    mods = {}
+    if si["manifest"]:
+        try:
+            mods = yaml_load(si["manifest"]).get("modules") or {}
+        except RuntimeError:
+            mods = {}
+    if m is None:
+        args.no_checks = True
+        m, si, mods = collect(args, si)
+    else:
+        m["automations"], _ = collect_automations(si, mods)
+        m["activity"] = lens_mod().activity(si["os_repo"], mods)
+    sys.path.insert(0, VIEWS_DIR)
+    import galaxy_data
+    drawing, _ = load_drawing(si)
+    legacy, _ = load_legacy(drawing, None)
+    data = galaxy_data.build(m, drawing, legacy)
+    lenses = lens_pages(m, data)
+    out = {"schema": "alta.live/1", "generated_at": now_iso(), "map_generated_at": m.get("generated_at"),
+           "version": data["meta"]["structVersion"], "galaxy": data,
+           "body": lenses.get("body", (None, None))[1], "cycles": lenses.get("cycles", (None, None))[1],
+           "automations": m.get("automations"), "activity": m.get("activity")}
+    if getattr(args, "write", False):
+        site = os.path.join(OUT_DIR, "site")
+        try:
+            with open(os.path.join(site, "galaxy-data.json"), encoding="utf-8") as f:
+                on_disk = json.load(f).get("meta", {}).get("structVersion")
+        except (OSError, ValueError):
+            on_disk = None
+        if on_disk != data["meta"]["structVersion"] and os.path.exists(GALAXY_TEMPLATE):
+            os.makedirs(site, exist_ok=True)
+            with open(GALAXY_TEMPLATE, encoding="utf-8") as f:
+                page, _, _ = galaxy_page(m, si, None, f.read())
+            write_page(os.path.join(site, "index.html"), page)
+            write_json(os.path.join(site, "galaxy-data.json"), data)
+            for k, (html_, _) in lenses.items():
+                write_page(os.path.join(site, k + ".html"), html_)
+            out["written"] = True
+    print(json.dumps(out, ensure_ascii=False, separators=(",", ":"), default=str))
+    return 0
 
 
 def cmd_selftest(args):
@@ -1324,6 +1421,8 @@ def main(argv):
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("build", parents=[common]); p.add_argument("--no-checks", action="store_true")
     p.add_argument("--open", action="store_true")
+    p = sub.add_parser("live", parents=[common]); p.add_argument("--json", action="store_true")
+    p.add_argument("--write", action="store_true")
     p = sub.add_parser("check", parents=[common]); p.add_argument("--quiet", action="store_true")
     p = sub.add_parser("modules", parents=[common]); p.add_argument("--state"); p.add_argument("--fresh", action="store_true")
     p = sub.add_parser("catalogue", parents=[common]); p.add_argument("--out")
@@ -1331,7 +1430,7 @@ def main(argv):
     args = ap.parse_args(argv)
     try:
         return {"collect": cmd_collect, "build": cmd_build, "check": cmd_check, "modules": cmd_modules,
-                "catalogue": cmd_catalogue, "selftest": cmd_selftest}[args.cmd](args)
+                "catalogue": cmd_catalogue, "selftest": cmd_selftest, "live": cmd_live}[args.cmd](args)
     except alta_owner.SystemTomlError:
         return 2
     except (RuntimeError, OSError, tomllib.TOMLDecodeError) as e:

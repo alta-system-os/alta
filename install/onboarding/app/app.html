@@ -203,7 +203,8 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
     <div id="srows"></div>
     <div class="sbtns">
       <button class="ghost" id="goGalaxy" data-page="galaxy" data-to="/galaxy.html">Open the Galaxy<small>the whole system</small></button>
-      <button class="ghost" id="goRhythms" data-page="rhythms" data-to="/rhythms.html">Rhythms<small>the live clock</small></button>
+      <button class="ghost" id="goRhythms" data-page="cycles" data-to="/cycles.html">Rhythms<small>every automation at its hour</small></button>
+      <button class="ghost" id="goBody" data-page="body" data-to="/body.html">Body<small>who does what, the five phases</small></button>
       <button class="ghost" id="goUniverse" data-page="universe" data-to="/universe.html">How it works<small>the rhythms, explained</small></button>
     </div>
   </div>
@@ -748,6 +749,8 @@ const TIPS = [
    text: "Each morning, the Operator can send you a short briefing: what's on today, and what needs you.",
    try: "What will my morning briefing look like?"}];
 let afterPrompt = "";   // a "try asking" the owner picked while waiting: it waits in the chat box once the universe opens
+// A question asked from a map page ("Ask your Daemon" in Galaxy, Body or Cycles): /app.html?ask=... waits in the chat box.
+{ const q = new URLSearchParams(location.search).get("ask"); if (q){ afterPrompt = q.slice(0, 500); try { history.replaceState(null, "", "/app.html"); } catch {} } }
 function waitPanel(n){
   const box = el("div", "wait fade"), bar = el("div", "wbar"), fill = el("i"), meta = el("div", "wmeta"), stepEl = el("span"), cnt = el("span");
   const card = el("div", "wtip"), tag = el("b", "wtag"), txt = el("p"), tryB = el("button", "chip wtry"), nav = el("div", "wnav");

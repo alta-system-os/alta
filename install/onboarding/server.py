@@ -185,7 +185,8 @@ def static_page(path):
 
 # The owner's system pages, built by the engine (alta-map, alta-rhythm) and rebuilt while the app runs: read from disk on
 # every request. Each inline script is pinned by its hash; the pages load nothing remote.
-SITE_PAGES = {'/galaxy.html': 'index.html', '/rhythms.html': 'rhythms.html', '/universe.html': 'universe.html'}
+SITE_PAGES = {'/galaxy.html': 'index.html', '/rhythms.html': 'rhythms.html', '/universe.html': 'universe.html',
+              '/body.html': 'body.html', '/cycles.html': 'cycles.html'}
 DEMO_PULSE = {
     'pulse': {'age_s': 240, 'mem_free_pct': 36, 'disk_free_pct': 39, 'anomalies': [], 'warnings': 0,
               'failing_automations': 0, 'gateway_ok': True},
@@ -227,6 +228,22 @@ def alta_json(name, *argv):
                              stdin=subprocess.DEVNULL).stdout
         d = json.loads(out)
         return d if isinstance(d, dict) else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def alta_map_live():
+    """`alta-map live --write --json` (the live Alta Map), parsed; None when the tool is missing, slow or fails. Run with
+    Homebrew's python3 first: the app starts without the owner's PATH, and alta-map needs python >= 3.11."""
+    exe = Path(os.environ.get('ALTA_BIN') or Path.home() / '.local' / 'bin') / 'alta-map'
+    if not exe.is_file():
+        return None
+    py = next((p for p in ('/opt/homebrew/bin/python3', '/usr/local/bin/python3') if os.access(p, os.X_OK)), 'python3')
+    try:
+        out = subprocess.run([py, str(exe), 'live', '--write', '--json'], capture_output=True, text=True, timeout=30,
+                             stdin=subprocess.DEVNULL).stdout
+        d = json.loads(out)
+        return d if isinstance(d, dict) and d.get('galaxy') else None
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
 
@@ -755,6 +772,7 @@ def serve(args):
     connecting = threading.Lock()
     last_connected = [0.0]
     pulse_lock, pulse_cache = threading.Lock(), [0.0, None]
+    map_lock, map_cache = threading.Lock(), [0.0, None, b'']
 
     def recheck_connected():
         """Next steps (Claude, Codex, Gmail, Calendar): looked at again at most every 30 s, in the background."""
@@ -871,6 +889,21 @@ def serve(args):
                         pulse_cache[:] = [time.monotonic(), system_pulse(chat_mode == 'demo')]
                     body = json.dumps(pulse_cache[1]).encode()
                 self.reply(200, body)
+            elif url.path == '/api/map':
+                # The live Alta Map (galaxy, body and cycles data): `alta-map live --write` at most every 10 s, whatever
+                # the number of windows; it rewrites the pages on disk when the structure changed, so a reload shows it.
+                with map_lock:
+                    if time.monotonic() - map_cache[0] > 10:
+                        d = None if chat_mode == 'demo' else alta_map_live()
+                        map_cache[:] = [time.monotonic(), (d or {}).get('version'),
+                                        json.dumps(d, separators=(',', ':')).encode() if d else b'']
+                    body = map_cache[2]
+                if not body:
+                    self.reply(404, b'{"error":"The map is not built yet."}')
+                elif self.headers.get('If-None-Match') == '"%s"' % hashlib.sha1(body).hexdigest()[:16]:
+                    self.reply(304)
+                else:
+                    self.reply(200, body, headers={'ETag': '"%s"' % hashlib.sha1(body).hexdigest()[:16]})
             elif url.path == '/api/answers':
                 try:
                     self.reply(200, json.dumps(read_answers(answers_path)).encode())

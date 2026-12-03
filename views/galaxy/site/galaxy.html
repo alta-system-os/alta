@@ -399,6 +399,9 @@
   <div class="r">
     <a id="bFleet" class="tbtn" href="fleet/index.html" title="Fleet · Alta Protocol (machines, tasks, credits)" style="text-decoration:none">⛵ Fleet</a>
     <a id="bRhythm" class="tbtn" href="rhythms.html" title="Rhythms: where the system stands in its cycle, and the next checkpoint (alta-rhythm)" style="text-decoration:none">◐ Rhythms</a>
+    <a id="bBody" class="tbtn" href="body.html" title="Body: who does what, the five phases (wuxing) around the Daemon" style="text-decoration:none">◇ Body</a>
+    <a id="bCycles" class="tbtn" href="cycles.html" title="Cycles: the 24 h clock, every automation at its hour" style="text-decoration:none">◷ Cycles</a>
+    <a id="bBack" class="tbtn" href="/app.html" title="Back to the dashboard" style="text-decoration:none" hidden>‹ Dashboard</a>
     <button id="bSearch" class="tbtn" title="Search and jump (Ctrl/Cmd+K)"><span><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="lbl">Search objects…</span></span><kbd id="kMod">⌘K</kbd></button>
     <div class="seg" id="mode" role="radiogroup" aria-label="Detail level (A)">
       <button role="radio" data-m="quick" aria-checked="true" title="Quick (A)">Quick</button>
@@ -2596,6 +2599,23 @@ if (qs.has('bench')) {
   const ms = (performance.now() - t0) / N; document.body.setAttribute('data-bench', ms.toFixed(2)); document.title = 'bench ' + ms.toFixed(2) + ' ms/frame';
 }
 setTimeout(() => document.body.classList.remove('boot'), 400);
+/* live (the app serves this page over http): poll /api/map every 10 s while visible; pulsar states are patched in
+   place, a new structure (module, pulsar or layout change) reloads the page, which the server has just rewritten */
+if (location.protocol === 'http:') {
+  const back = document.getElementById('bBack'); if (back) back.hidden = false;
+  const sver = D.meta.structVersion;
+  const poll = async () => {
+    if (document.hidden) return;
+    try {
+      const r = await fetch('/api/map', { cache: 'no-store' }); if (!r.ok) return;
+      const L = await r.json(), g = L && L.galaxy; if (!g || !g.meta) return;
+      if (sver && g.meta.structVersion && g.meta.structVersion !== sver) { location.reload(); return; }
+      const by = {}; for (const p of ((g.live && g.live.pulsars) || [])) by[p.id] = p;
+      for (const p of PULSARS) { const n = by[p.id]; if (n) { p.state = n.state; p.desc = n.desc; } }
+    } catch (e) { /* offline or not served by the app: the page keeps its inlined data */ }
+  };
+  setInterval(poll, 10000); setTimeout(poll, 1500);
+}
 requestAnimationFrame(frame);
 })();
 </script>

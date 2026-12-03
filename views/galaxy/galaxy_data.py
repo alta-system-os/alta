@@ -549,7 +549,18 @@ def build(m, drawing=None, legacy=None):
         live = d.get("live") if isinstance(d.get("live"), dict) else {}
         d["live"] = dict(live, items=live.get("items") or {}, pulsars=pul)
     meta["counts"]["pulsars"] = len(pul)
+    meta["structVersion"] = struct_version(d)
     return d
+
+
+def struct_version(d):
+    """Hash of what needs a new layout: everything but the pulsar states, the live block's other keys and the
+    build time. The page polls /api/map and reloads only when this changes; state changes are patched in place."""
+    import hashlib
+    x = {k: v for k, v in d.items() if k != "live"}
+    x["meta"] = {k: v for k, v in d["meta"].items() if k not in ("draft", "structVersion")}
+    x["pulsars"] = sorted(p["id"] for p in ((d.get("live") or {}).get("pulsars") or []))
+    return hashlib.sha1(json.dumps(x, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
 def automation_pulsars(m):

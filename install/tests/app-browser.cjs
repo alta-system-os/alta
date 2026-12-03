@@ -47,6 +47,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     fs.mkdirSync(F('site'), {recursive: true});
     fs.writeFileSync(F('site') + '/index.html', '<!doctype html><title>g</title><script>window.D = {n: 2}</script><script>document.title = "galaxy " + D.n</script><a href="/app.html">Back</a>');
     fs.writeFileSync(F('site') + '/rhythms.html', '<!doctype html><title>r</title><script>document.title = "rhythms ok"</script>');
+    fs.writeFileSync(F('site') + '/cycles.html', '<!doctype html><title>c</title><script>window.L = 1</script><script>document.title = "cycles ok"</script>');
     // ---- 1. routing
     fs.writeFileSync(F('onboarding.json'), '{"daemon_name":"Nova"}\n', {mode: 0o600});
     let url = await start(); const base = url.split('/?')[0];
@@ -244,14 +245,15 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
       if (!want.test(sys)) throw Error('system card misses ' + want + ': ' + sys);
     if (/Stability window/.test(sys)) throw Error('a window without a ritual shown as the next ritual');
     if (await p2.ev('localStorage.getItem("alta-chat")') !== 'hidden') throw Error('choice not kept');
-    if (await p2.ev('[document.getElementById("goGalaxy").disabled, document.getElementById("goRhythms").disabled, document.getElementById("goUniverse").disabled].join()') !== 'false,false,true')
+    if (await p2.ev('["goGalaxy", "goRhythms", "goBody", "goUniverse"].map(i => document.getElementById(i).disabled).join()') !== "false,false,true,true")
       throw Error('page buttons do not follow the pages that exist');
     if (!/ready after the install/.test(await p2.ev('document.getElementById("goUniverse").textContent'))) throw Error('missing page not explained');
     if (!/the whole system/.test(await p2.ev('document.getElementById("goGalaxy").textContent'))) throw Error('built page lost its line');
     if (!/^Builds what Alta.* · Wood$/.test(await p2.ev('[...document.querySelectorAll("#team .mate small")][1].textContent'))) throw Error('role should come before the element');
     shots.push(await p2.shot('home-system'));
-    const pg = await p2.ev(`Promise.all(["/galaxy.html", "/rhythms.html", "/universe.html"].map(u => fetch(u).then(r => r.status + " " + (r.headers.get("Content-Security-Policy").match(/script-src ([^;]*)/) || [])[1])))`);
-    if (!/^200 'sha256-[^ ']+' 'sha256-[^ ']+'$/.test(pg[0]) || !/^200 'sha256-[^ ']+'$/.test(pg[1]) || !/^404/.test(pg[2])) throw Error('system pages: ' + pg.join(' | '));
+    const pg = await p2.ev(`Promise.all(["/galaxy.html", "/rhythms.html", "/universe.html", "/cycles.html", "/body.html"].map(u => fetch(u).then(r => r.status + " " + (r.headers.get("Content-Security-Policy").match(/script-src ([^;]*)/) || [])[1])))`);
+    if (!/^200 'sha256-[^ ']+' 'sha256-[^ ']+'$/.test(pg[0]) || !/^200 'sha256-[^ ']+'$/.test(pg[1]) || !/^404/.test(pg[2])
+        || !/^200 'sha256-[^ ']+' 'sha256-[^ ']+'$/.test(pg[3]) || !/^404/.test(pg[4])) throw Error('system pages: ' + pg.join(' | '));
     await p2.ev('location.href = "/galaxy.html"; 0'); await p2.until('document.title === "galaxy 2"', 5000, 'galaxy page scripts run under its CSP');
     await p2.ev('history.back(); 0'); await p2.until('document.getElementById("sys") && !document.getElementById("home").hidden', 8000, 'back to the dashboard');
     await p2.until('!document.getElementById("sys").hidden', 5000, 'card kept after reload');
