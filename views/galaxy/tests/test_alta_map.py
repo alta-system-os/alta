@@ -376,6 +376,70 @@ class AltaMapTest(unittest.TestCase):
         base = open(os.path.join(REPO, "views", "galaxy", "site", "base.json")).read()
         self.assertNotIn("/Users/", base)
 
+    def test_pulsars_from_repo_automations(self):
+        # phase 0 of the live Alta Map: the galaxy's pulsars come from the repo's automations export (schedule,
+        # module named in MANIFEST), the installed ai.altasystem LaunchAgents and the pulse's failing list, with no
+        # legacy collector. Disabled automations and KeepAlive services are not pulsars; no payload text is copied.
+        import plistlib, time
+        auto = os.path.join(self.os_repo, "automations")
+        os.makedirs(auto)
+        jobs = [{"id": "a1", "name": "Morning brief", "agentId": "main", "enabled": True,
+                 "schedule": {"kind": "cron", "expr": "10 6 * * *", "tz": "UTC"},
+                 "payload": {"kind": "agentTurn", "message": "PRIVATE-PAYLOAD"}, "description": "PRIVATE-DESC"},
+                {"id": "a2", "name": "Ops watch", "agentId": "operator", "enabled": True,
+                 "schedule": {"kind": "every", "everyMs": 300000}},
+                {"id": "a3", "name": "Old job", "agentId": "reviewer", "enabled": False,
+                 "schedule": {"kind": "cron", "expr": "0 20 * * 0"}}]
+        for j in jobs:
+            open(os.path.join(auto, j["id"] + ".json"), "w").write(json.dumps(j))
+        open(os.path.join(self.os_repo, "MANIFEST.yaml"), "w").write(MANIFEST.replace(
+            'ok-mod:      {layer: catalogue, phase: run, check: ["true"], requires: {bins: [sh]}}',
+            'ok-mod:      {layer: catalogue, phase: run, check: ["true"], requires: {bins: [sh]}, '
+            'automations: [{id: a1, name: "Morning brief"}]}'))
+        la = os.path.join(self.tmp, "LaunchAgents")
+        os.makedirs(la)
+        with open(os.path.join(la, "ai.altasystem.galaxy-status.plist"), "wb") as f:
+            plistlib.dump({"Label": "ai.altasystem.galaxy-status", "StartInterval": 900}, f)
+        with open(os.path.join(la, "ai.altasystem.daemon.plist"), "wb") as f:
+            plistlib.dump({"Label": "ai.altasystem.daemon", "KeepAlive": True}, f)
+        st = os.path.join(self.tmp, "status.json")
+        open(st, "w").write(json.dumps({"ts_s": time.time() - 60,
+                                        "vitals": {"automations": {"failing": ["Ops watch"], "overdue": []}}}))
+        self.env.update(ALTA_LIFECYCLE_STATUS=st, ALTA_LAUNCHAGENTS_DIR=la)
+        m = self.collect("--os-repo", self.os_repo, "--no-checks")
+        a = {x["id"]: x for x in m["automations"]}
+        self.assertEqual(sorted(a), ["a1", "a2", "a3", "ai.altasystem.galaxy-status"])
+        self.assertEqual((a["a1"]["module"], a["a1"]["period_s"], a["a1"]["times"]), ("ok-mod", 86400, ["06:10"]))
+        self.assertEqual((a["a2"]["state"], a["a2"]["period_s"], a["a2"]["prov"]), ("error", 300, "measured"))
+        self.assertEqual(a["a3"]["state"], "idle")
+        self.assertEqual(a["ai.altasystem.galaxy-status"]["period_s"], 900)
+        page, d, site = self.galaxy_build()
+        pul = {p["id"]: p for p in d["live"]["pulsars"]}
+        self.assertEqual(sorted(pul), ["auto:a1", "auto:a2", "auto:ai.altasystem.galaxy-status"])
+        self.assertEqual((pul["auto:a1"]["module"], pul["auto:a2"]["agent"], pul["auto:a2"]["state"]),
+                         ("ok-mod", "operator", "error"))
+        self.assertIn("06:10 daily", pul["auto:a1"]["desc"])
+        self.assertEqual(d["meta"]["counts"]["pulsars"], 3)
+        for name in ("index.html", "galaxy-data.json"):
+            text = open(os.path.join(site, name), encoding="utf-8").read()
+            self.assertNotIn("PRIVATE-", text)
+        self.assertNotIn("PRIVATE-", json.dumps(m))
+        self.assertIn("pulsarHost", page)
+
+    def test_cron_periods(self):
+        import importlib.machinery, importlib.util
+        ld = importlib.machinery.SourceFileLoader("alta_map_tool", TOOL)
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("alta_map_tool", ld))
+        ld.exec_module(mod)
+        self.assertEqual(mod.cron_period("30 6 * * *"), (86400, ["06:30"]))
+        self.assertEqual(mod.cron_period("0 20 * * 0"), (604800, None))
+        self.assertEqual(mod.cron_period("*/10 6-9 * * *")[0], 3600)
+        self.assertEqual(mod.cron_period("0 18 1 * *")[0], 2630016)
+        self.assertEqual(mod.cron_period("not cron"), (None, None))
+        self.assertEqual(mod.launchagent_schedule({"StartCalendarInterval": {"Hour": 1, "Minute": 0}}), (86400, ["01:00"]))
+        self.assertEqual(mod.launchagent_schedule({"KeepAlive": True}), (None, None))
+        self.assertEqual(mod.human_period(300), "every 5 min")
+
     def test_clean_mac_no_overlays(self):
         # card 6c896b76: a clean Mac installed from the Engine has no overlays/galaxy/ at all (no drawing.json,
         # layout.toml or pending.toml). alta-map build still renders the galaxy page from base.json, at the default

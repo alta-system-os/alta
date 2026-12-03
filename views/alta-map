@@ -40,7 +40,7 @@ if sys.version_info < (3, 11):
                      % sys.version_info[:2])
     sys.exit(2)
 
-import argparse, html, json, os, shutil, subprocess, time, tomllib   # noqa: E402
+import argparse, glob, html, json, os, plistlib, shutil, subprocess, time, tomllib   # noqa: E402
 from concurrent.futures import ThreadPoolExecutor                    # noqa: E402
 from datetime import datetime, timezone                              # noqa: E402
 
@@ -520,13 +520,186 @@ def collect_core(si, views_doc, vp, agents, templates):
     return rows, warns
 
 
+LIFECYCLE_STATUS_TTL = 3 * 3600   # the pulse writes status.json hourly; older than this, its lists are not believed
+
+
+def cron_count(field, lo, hi):
+    """How many values a cron field takes (`*`, `*/n`, `a-b`, `a-b/n`, `a,b`); ValueError when it does not parse."""
+    vals = set()
+    for part in str(field).split(","):
+        step = 1
+        if "/" in part:
+            part, st = part.split("/", 1)
+            step = max(1, int(st))
+        if part in ("*", "?"):
+            a, b = lo, hi
+        elif "-" in part:
+            a, b = (int(x) for x in part.split("-", 1))
+        else:
+            a = int(part)
+            b = a if step == 1 else hi
+        vals.update(range(a, b + 1, step))
+    return max(1, len(vals))
+
+
+def cron_period(expr):
+    """(average seconds between two fires, daily "HH:MM" times or None) of a 5-field cron expression;
+    (None, None) when it does not parse."""
+    try:
+        mi, h, dom, mon, dow = str(expr).split()[:5]
+        per_day = cron_count(mi, 0, 59) * cron_count(h, 0, 23)
+        any_ = ("*", "?")
+        if dom not in any_ or mon not in any_:
+            frac = 1.0 if mon in any_ else cron_count(mon, 1, 12) / 12
+            per_month = (30.44 if dom in any_ else cron_count(dom, 1, 31)) * per_day * frac
+            period = 30.44 * 86400 / per_month
+        elif dow not in any_:
+            period = 7 * 86400 / (min(7, cron_count(dow, 0, 7)) * per_day)
+        else:
+            period = 86400 / per_day
+        times = None
+        if dom in any_ and mon in any_ and dow in any_ and re.fullmatch(r"\d+(,\d+)*", mi) \
+                and re.fullmatch(r"\d+(,\d+)*", h):
+            times = sorted("%02d:%02d" % (int(hh), int(mm)) for hh in h.split(",") for mm in mi.split(","))
+        return round(period), times
+    except (ValueError, ZeroDivisionError):
+        return None, None
+
+
+def human_period(sec):
+    if not sec:
+        return "one-off"
+    for unit, n in (("month", 30 * 86400), ("week", 7 * 86400), ("day", 86400), ("h", 3600), ("min", 60)):
+        if sec >= n * 0.95:
+            k = round(sec / n)
+            if k == 1:
+                return "every " + {"h": "hour", "min": "minute"}.get(unit, unit)
+            return "every %d %s" % (k, unit + ("s" if unit in ("month", "week", "day") else ""))
+    return "every %d s" % sec
+
+
+def lifecycle_lists():
+    """(failing names and ids, overdue names, measured_at) from the pulse's status.json; empty and None when the file
+    is missing, unreadable or older than LIFECYCLE_STATUS_TTL."""
+    f = os.environ.get("ALTA_LIFECYCLE_STATUS") or os.path.join(HOME, ".local", "share", "lifecycle", "status.json")
+    try:
+        with open(f, encoding="utf-8") as fh:
+            d = json.load(fh)
+        ts = d.get("ts_s")
+        if not isinstance(ts, (int, float)) or time.time() - ts > LIFECYCLE_STATUS_TTL:
+            return set(), set(), None
+        a = (d.get("vitals") or {}).get("automations") or {}
+        failing = {str(x) for x in a.get("failing") or []}
+        failing |= {str(x.get("id")) for x in a.get("failing_detail") or [] if isinstance(x, dict) and x.get("id")}
+        overdue = {str(x) for x in a.get("overdue") or []}
+        return failing, overdue, datetime.fromtimestamp(ts, timezone.utc).astimezone().isoformat(timespec="seconds")
+    except (OSError, ValueError, TypeError, AttributeError):
+        return set(), set(), None
+
+
+def launchagent_schedule(pl):
+    """(period seconds, daily times) of a LaunchAgent: StartInterval, or StartCalendarInterval (dict or list)."""
+    if isinstance(pl.get("StartInterval"), int) and pl["StartInterval"] > 0:
+        return pl["StartInterval"], None
+    cal = pl.get("StartCalendarInterval")
+    if isinstance(cal, dict):
+        cal = [cal]
+    if not isinstance(cal, list) or not cal:
+        return None, None
+    per_week, times = 0.0, []
+    for c in cal:
+        if not isinstance(c, dict):
+            continue
+        n = 1 if "Minute" in c else 60                         # no Minute: every minute of the matched hour
+        n *= 1 if "Hour" in c else 24
+        if "Day" in c or "Month" in c:
+            per_week += n * 7 / 30.44 / (12 if "Month" in c else 1)
+        else:
+            per_week += n * (1 if "Weekday" in c else 7)
+        if "Hour" in c and "Minute" in c and "Weekday" not in c and "Day" not in c:
+            times.append("%02d:%02d" % (c["Hour"], c["Minute"]))
+    return (round(7 * 86400 / per_week) if per_week else None), (sorted(times) or None)
+
+
+def collect_automations(si, mods):
+    """The system's scheduled work, one row per automation (OpenClaw export in <os repo>/automations/*.json) and per
+    installed ai.altasystem LaunchAgent with a schedule. Schedules and the module come from the repo (declared); the
+    state is measured from the pulse's failing / overdue lists when its status.json is fresh. Never reads a message,
+    a payload or a description (they can hold private text)."""
+    warns, rows = [], []
+    by_id, by_name = {}, {}
+    for mid, mm in (mods or {}).items():
+        for a in (mm or {}).get("automations") or []:
+            if isinstance(a, dict):
+                if a.get("id"):
+                    by_id[str(a["id"])] = mid
+                if a.get("name"):
+                    by_name[str(a["name"])] = mid
+            elif isinstance(a, str):
+                by_name[a] = mid
+    failing, overdue, measured = lifecycle_lists()
+
+    def state(enabled, *keys):
+        if not enabled:
+            return "idle"
+        if any(k in failing for k in keys if k):
+            return "error"
+        if any(k in overdue for k in keys if k):
+            return "warn"
+        return "ok"
+
+    for p in sorted(glob.glob(os.path.join(si["os_repo"], "automations", "*.json"))):
+        try:
+            with open(p, encoding="utf-8") as f:
+                j = json.load(f)
+        except (OSError, ValueError) as e:
+            warns.append("%s unreadable: %s" % (tilde(p), e))
+            continue
+        if not isinstance(j, dict) or not j.get("id"):
+            continue
+        jid, name, sc = str(j["id"]), str(j.get("name") or j["id"]), j.get("schedule") or {}
+        kind, period, times = sc.get("kind"), None, None
+        sched = {"kind": kind, "tz": sc.get("tz")}
+        if kind == "every" and isinstance(sc.get("everyMs"), (int, float)) and sc["everyMs"] > 0:
+            period = round(sc["everyMs"] / 1000)
+            sched["every_s"] = period
+        elif kind == "cron" and sc.get("expr"):
+            sched["expr"] = sc["expr"]
+            period, times = cron_period(sc["expr"])
+            if period is None:
+                warns.append("automation %s: cron expression %r does not parse" % (name, sc["expr"]))
+        enabled = bool(j.get("enabled"))
+        rows.append({"id": jid, "kind": "automation", "name": name, "agent": j.get("agentId"), "enabled": enabled,
+                     "schedule": sched, "period_s": period, "times": times,
+                     "module": by_id.get(jid) or by_name.get(name), "state": state(enabled, jid, name),
+                     "prov": "measured" if measured and enabled else "declared", "measured_at": measured if enabled else None,
+                     "src": {"file": tilde(p), "key": "schedule"}})
+    la_dir = os.environ.get("ALTA_LAUNCHAGENTS_DIR") or os.path.join(HOME, "Library", "LaunchAgents")
+    for p in sorted(glob.glob(os.path.join(la_dir, "ai.altasystem.*.plist"))):
+        try:
+            with open(p, "rb") as f:
+                pl = plistlib.load(f)
+        except Exception as e:          # plistlib raises several types on a bad file
+            warns.append("%s unreadable: %s" % (tilde(p), e))
+            continue
+        period, times = launchagent_schedule(pl)
+        if not period:
+            continue                     # KeepAlive services are not pulsars
+        label = str(pl.get("Label") or os.path.basename(p)[:-6])
+        rows.append({"id": label, "kind": "launchagent", "name": label.replace("ai.altasystem.", ""), "agent": None,
+                     "enabled": not pl.get("Disabled", False), "schedule": {"kind": "launchd"}, "period_s": period,
+                     "times": times, "module": None, "state": state(not pl.get("Disabled", False), label),
+                     "prov": "declared", "measured_at": None, "src": {"file": tilde(p), "key": "Label"}})
+    return rows, warns
+
+
 def collect(args, sysinfo=None):
     si = sysinfo or resolve(args)
     owner, warns, fails = si["owner"], [], []
     m = {"schema": SCHEMA, "generated_at": now_iso(),
          "generated_on": {"owner": owner, "system_id": si["org"], "host_kind": sys.platform},
          "owners": [], "peers": [], "catalogue": [], "installs": [], "agents": [], "core_agents": [],
-         "layout": [], "holders": {}, "views": {}, "status": {}, "panels": {}, "notes": []}
+         "layout": [], "holders": {}, "views": {}, "status": {}, "panels": {}, "automations": [], "notes": []}
     ctx = {"ram": ram_gb()}
 
     # local owner
@@ -692,6 +865,11 @@ def collect(args, sysinfo=None):
             row["measured_at"] = row["workspace"]["measured_at"]
         else:
             row["src"] = None
+
+    # automations (the galaxy's pulsars): the OS repo's automations/*.json export, the MANIFEST module naming each,
+    # the installed ai.altasystem LaunchAgents, and the pulse's failing / overdue lists (status.json, read only)
+    m["automations"], aw = collect_automations(si, mods)
+    warns += aw
 
     # drawn elements of the owner's layout overlay (companies, devices, interfaces...): MAQUETTE unless linked to a module
     m["layout"], lw = collect_layout(si, cat, m["installs"])

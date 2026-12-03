@@ -245,7 +245,7 @@ def bind_planet(B, p, where, sub_prefix=None):
             mo["map"] = B.mock(where + " › " + mo["name"])
             for st in mo.get("sats") or []:
                 st["map"] = B.mock(where + " › " + st["name"])
-    p["map"] = B.bind(mids) if mids else B.mock(where)
+    p["map"] = (B.bind(mids) if mids else None) or B.mock(where)   # modules all folded elsewhere: mock
     if p["map"].get("mock") is None and p.get("kind") == "proposed" and p["map"]["state"] in ("running", "degraded"):
         p.pop("kind")          # drawn as proposed, the map says it runs: a solid planet
     return not p["map"].get("mock")
@@ -335,7 +335,7 @@ def bind_galaxy(B, g, m):
             mids.append(mm[i])
         short = (cl.get("ids") or [None] * (i + 1))[i] or name
         mids += req_dev.get(norm(short), []) if not mids else []
-        maps.append(B.bind(mids) if mids else B.mock("%s › %s" % (cl["name"], name)))
+        maps.append((B.bind(mids) if mids else None) or B.mock("%s › %s" % (cl["name"], name)))
     if gv:
         for mid, v in sorted(B.vkey.items()):
             if norm(v.split("/")[0]) == norm(gv) and "/" in v and mid not in B.used:
@@ -379,8 +379,8 @@ def bind_galaxy(B, g, m):
             vk1 = L.pop("views", None)
             if vk1:
                 mids += [mid for mid, v in B.vkey.items() if norm(v) == norm(vk1)]
-            L["map"] = B.bind(mids) if mids else B.mock("%s › %s" % (M["name"], L["name"]))
-        M["map"] = B.bind(B.under(key)) if key else B.mock(M["name"])
+            L["map"] = (B.bind(mids) if mids else None) or B.mock("%s › %s" % (M["name"], L["name"]))
+        M["map"] = (B.bind(B.under(key)) if key else None) or B.mock(M["name"])
     if g.get("helio"):
         for c in g["helio"].get("clouds", []):
             c["map"] = B.mock(c["name"])
@@ -498,7 +498,7 @@ def build(m, drawing=None, legacy=None):
     st = d["station"]
     reserve_core(B, m, d.pop("coreArchitectViews", None) or "Architect OS")
     key = st.pop("views", None)
-    st["map"] = B.bind([mid for mid in B.under(key)]) if key else B.mock(st["name"])
+    st["map"] = (B.bind(list(B.under(key))) if key else None) or B.mock(st["name"])
     st["belt"]["map"] = B.mock(st["belt"]["name"])
     gals = d["galaxies"]
     own = gals[0]
@@ -542,7 +542,38 @@ def build(m, drawing=None, legacy=None):
     for k, v in (legacy or {}).items():
         if v is not None:
             d[k] = v
+    # pulsars from the repo's automations (alta-map collect): they replace the legacy collector's list, so a fresh
+    # install has its own pulsars; the page hangs each one on the planet of its module, its core agent or the brain
+    pul = automation_pulsars(m)
+    if pul:
+        live = d.get("live") if isinstance(d.get("live"), dict) else {}
+        d["live"] = dict(live, items=live.get("items") or {}, pulsars=pul)
+    meta["counts"]["pulsars"] = len(pul)
     return d
+
+
+def automation_pulsars(m):
+    """Page pulsars (id, label, period s, state, module, agent, desc) for the enabled automations of the map."""
+    out = []
+    for a in m.get("automations") or []:
+        if not a.get("enabled") or not a.get("period_s"):
+            continue
+        when = a.get("times")
+        sched = (", ".join(when[:3]) + (" …" if len(when) > 3 else "") + " daily") if when else human(a["period_s"])
+        desc = "Scheduled %s · %s%s." % ("automation" if a.get("kind") == "automation" else "LaunchAgent", sched,
+                                        (" · module " + a["module"]) if a.get("module") else "")
+        out.append({"id": "auto:" + a["id"], "label": a["name"], "period": a["period_s"], "state": a.get("state", "ok"),
+                    "module": a.get("module"), "agent": a.get("agent"), "times": when, "desc": desc,
+                    "src": a.get("src")})
+    return out
+
+
+def human(sec):
+    for unit, n in (("month", 30 * 86400), ("week", 7 * 86400), ("day", 86400), ("hour", 3600), ("minute", 60)):
+        if sec >= n * 0.95:
+            k = round(sec / n)
+            return "every " + unit if k == 1 else "every %d %ss" % (k, unit)
+    return "every %d s" % sec
 
 
 def owner_name(m, data):
