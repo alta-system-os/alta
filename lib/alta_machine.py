@@ -1,9 +1,13 @@
-"""alta_machine: alta-bootstrap's machine phase (R-steps) and the `alta-bootstrap install` run.
+"""alta_machine: alta-bootstrap's machine phase (H- and R-steps) and the `alta-bootstrap install` run.
 
-These are the install steps that used to live in install.sh (its steps 6 to 14). install.sh is now a thin bootstrapper:
-preflight, sudo, Homebrew and its packages, Python 3.13, the early welcome window and the pinned Engine; then it execs
-`alta-bootstrap install`, which runs these steps with the same messages, the same step numbers and the same log.
+These are the install steps that used to live in install.sh (its steps 1 to 14, except Homebrew and the Engine).
+install.sh is now a thin bootstrapper: preflight, sudo, Homebrew with Python 3.13 and git, the early welcome window and
+the pinned Engine; then it execs `alta-bootstrap install`, which runs these steps with the same messages, the same step
+numbers and the same log.
 
+  H1  machine name (ALTA_COMPUTER_NAME)    H4  apps (Tailscale, Chrome, Obsidian; SKIP_GUI_APPS=1 skips)
+  H2  power: never sleep on AC              H5  PATH directories searchable (/usr/local(/bin) repaired)
+  H3  CLI packages (Homebrew formulae)      H6  folders (~/alta_system, ~/.local/bin)
   R1  Bun (user) and gbrain               R9   OpenClaw Gateway service
   R2  your Daemon's model (local/claude/codex; Ollama sized to memory)
   R3  Claude Code (only when Claude is the model)
@@ -15,7 +19,7 @@ preflight, sudo, Homebrew and its packages, Python 3.13, the early welcome windo
                                            R15  verification                                                   (install)
 
 Every step has plan / apply / check semantics. plan and check only read and never make a paid call (the inference check
-and Claude's answer check run at apply only). R1-R11 and R13 also run inside `alta-bootstrap plan|apply|check
+and Claude's answer check run at apply only). H1-H6, R1-R11 and R13 also run inside `alta-bootstrap plan|apply|check
 --machine` (report lines, like the system phase); R12, R14 and R15 drive alta-bootstrap itself and belong to `install`.
 A question that cannot be asked (no terminal, --non-interactive, --json) becomes a need. `install` keeps install.sh's
 behaviour there (the same warning and default), and records the need without printing it.
@@ -44,14 +48,17 @@ ANSWERS_FILE = os.path.join(HOME, ".config", "alta", "onboarding.json")
 C_BLUE, C_GREEN, C_YELLOW, C_RED, C_OFF = "\033[1;34m", "\033[1;32m", "\033[1;33m", "\033[1;31m", "\033[0m"
 RERUN = "run the same command again"
 EOF_MSG = f"input closed (Ctrl-D?): {RERUN}"
-STEPS = {"R1": "Bun (user) and gbrain", "R2": "Your Daemon's model", "R3": "Claude Code",
+STEPS = {"H1": "Machine name", "H2": "Power: never sleep on AC, restart after power cut", "H3": "CLI packages",
+         "H4": "Apps", "H5": "PATH directories", "H6": "Folders",
+         "R1": "Bun (user) and gbrain", "R2": "Your Daemon's model", "R3": "Claude Code",
          "R4": "Claude Code sign-in (before the OpenClaw model provider)", "R5": "OpenClaw app", "R6": "OpenClaw CLI",
          "R7": "OpenClaw model provider (you choose it and sign in)", "R8": "OpenClaw main agent id",
          "R9": "OpenClaw Gateway service", "R10": "OpenClaw inference check (one live agent turn)",
          "R11": "Telegram (your agents' chat)", "R12": "Your setup: who you are, and where your memory lives",
          "R13": "1Password (optional: you chose it)", "R14": "Your setup: memory and core agents", "R15": "Verification"}
-# install.sh runs 9 numbered steps before it hands over; these are the other step titles (STEP_TOTAL counts both)
-INSTALL_STEP_TITLES = 15
+# install.sh runs 3 numbered steps before it hands over (Preflight, Homebrew, Alta System OS); these are the other
+# step titles (STEP_TOTAL counts both)
+INSTALL_STEP_TITLES = 21
 
 
 def env(name, default=""):
@@ -401,6 +408,114 @@ class Machine:
     @property
     def writes(self):
         return self.mode == "apply"
+
+
+# ------------------------------------------------------------------ H1-H6 the machine itself (were install.sh's steps 1-9)
+# Packages (source: knowledge_base/06-deployment/modules). dev-tooling: gh (Alta System OS and open-source deps live on
+# GitHub; glab comes later with GitLab hosting) uv gitleaks | openclaw-core: node sqlite (M4) | os-core-repo:
+# python@3.13 (tomllib) | gbrain-local: ollama | backup: restic | voice/media: ffmpeg whisper.cpp | helpers: git jq
+# ripgrep coreutils. install.sh already installed git and python@3.13 (alta-bootstrap runs on it).
+FORMULAE = ("git", "gh", "uv", "gitleaks", "node", "python@3.13", "sqlite", "jq", "ripgrep", "coreutils", "ollama",
+            "restic", "ffmpeg", "whisper.cpp")
+# tailscale | chrome-real-browser (OpenClaw real browser) | obsidian. 1Password is optional: asked in the Alta window
+# (or here), installed at R13 only on a yes.
+CASKS_GUI = ("tailscale-app", "google-chrome", "obsidian")
+# Repaired to the standard 755 when not searchable (owner unchanged); any other PATH directory is only reported.
+PATH_REPAIRABLE = ("/usr/local", "/usr/local/bin")
+
+
+def host_slug(name):
+    return re.sub(r"[^a-z0-9-]", "", name.lower().replace(" ", "-"))
+
+
+def h1_machine_name(m):
+    o = m.out
+    o.step("H1")
+    name = env("ALTA_COMPUTER_NAME")
+    if not name:
+        o.ok(f"kept: {P.computer_name() or '?'} (set ALTA_COMPUTER_NAME to rename)")
+        return
+    host = env("ALTA_HOST_NAME") or host_slug(name)
+    if P.computer_name() == name and P.local_host_name() == host:
+        o.ok(f"{name} ({host}.local)")
+    elif not m.writes:
+        o.diff(f"rename this computer to {name} ({host}.local)")
+    elif P.set_computer_name(name, host):
+        o.ok(f"{name} ({host}.local)")
+    else:
+        o.warn(f"could not rename this computer to {name} (admin rights needed): run the install command again")
+
+
+def h2_power(m):
+    o = m.out
+    o.step("H2")
+    if P.power_server_ok():
+        o.ok(f"display still sleeps; the system does not ({P.power_describe()})")
+    elif not m.writes:
+        o.diff("never sleep on AC power, restart after a power cut (the display still sleeps)")
+    elif P.power_set_server() and P.power_server_ok():
+        o.ok(f"display still sleeps; the system does not ({P.power_describe()})")
+    else:
+        o.warn("could not set the power settings (admin rights needed): this computer may sleep and stop your agents")
+
+
+def h3_packages(m):
+    o = m.out
+    o.step("H3")
+    for f in FORMULAE:
+        if P.pkg_installed(f):
+            o.ok(f)
+        elif not m.writes:
+            o.diff(P.pkg_hint(f))
+        elif P.pkg_install(f)[0]:
+            o.ok(f"{f} (installed)")
+        else:
+            o.warn(f"{P.pkg_hint(f)} failed")
+
+
+def h4_apps(m):
+    if flag("SKIP_GUI_APPS"):
+        return
+    m.out.step("H4")
+    for c in CASKS_GUI:
+        install_cask(m, c)
+
+
+def h5_path_dirs(m):
+    """Card 06b6a2a6: a root-owned 0700 /usr/local/bin (seen on the M4 Pro after 1Password's MCP link created it) makes
+    every PATH lookup through it fail with EACCES instead of "not found": OpenClaw's onboarding stopped on "Codex
+    detection failed". /usr/local(/bin) are repaired; any other unsearchable PATH directory is reported with its fix."""
+    o = m.out
+    o.step("H5")
+    bad = path_dirs_unsearchable()
+    if not bad:
+        o.ok("every PATH directory is searchable")
+    for d in bad:
+        if d not in PATH_REPAIRABLE:
+            o.warn(f"{d} (in PATH) is not searchable: run 'sudo chmod 755 {d}' or remove it from PATH")
+        elif not m.writes:
+            o.diff(f"{d} is not searchable: set it to 755 (owner unchanged)")
+        elif P.as_admin(["/bin/chmod", "755", d]) and os.access(d, os.X_OK):
+            o.ok(f"{d} was not searchable: set to 755 (owner unchanged)")
+        else:
+            o.warn(f"{d} is not searchable: run 'sudo chmod 755 {d}'")
+
+
+def h6_folders(m):
+    o = m.out
+    o.step("H6")
+    dirs = [os.path.join(HOME, "alta_system"), os.path.join(HOME, ".local", "bin")]
+    missing = [d for d in dirs if not os.path.isdir(d)]
+    if missing and not m.writes:
+        o.diff("create " + ", ".join("~" + d[len(HOME):] for d in missing))
+        return
+    for d in missing:
+        os.makedirs(d, exist_ok=True)
+    o.ok("~/alta_system, ~/.local/bin")
+
+
+MACHINE_BASE = (("H1", h1_machine_name), ("H2", h2_power), ("H3", h3_packages), ("H4", h4_apps),
+                ("H5", h5_path_dirs), ("H6", h6_folders))
 
 
 # ------------------------------------------------------------------ R1 Bun (user) and gbrain
@@ -1371,7 +1486,7 @@ def r13_onepassword(m):
 
 # ------------------------------------------------------------------ the machine phase inside plan / apply / check
 def machine_phase(opts, report, need_fn):
-    """alta-bootstrap plan|apply|check --machine: R1-R11 (+ R13 on a saved 1Password yes) as report lines.
+    """alta-bootstrap plan|apply|check --machine: H1-H6, R1-R11 (+ R13 on a saved 1Password yes) as report lines.
     True when apply may go on to the system phase."""
     print("== machine")
     why = P.supported()
@@ -1380,7 +1495,7 @@ def machine_phase(opts, report, need_fn):
         return False
     m = Machine(opts["mode"], Out("report", report=report, need_fn=need_fn), non_interactive=bool(opts.get("non_interactive")))
     only = set(opts.get("machine_steps") or [])
-    steps = [("R1", r1_bun_gbrain), ("R2", r2_model), ("R3", r3_claude_code), ("R4", r4_claude_signin),
+    steps = list(MACHINE_BASE) + [("R1", r1_bun_gbrain), ("R2", r2_model), ("R3", r3_claude_code), ("R4", r4_claude_signin),
              ("R5", r5_openclaw_app), ("R6", r6_openclaw_cli), ("R7", r7_provider), ("R8", r8_main_agent),
              ("R9", r9_gateway), ("R10", r10_inference), ("R11", r11_telegram), ("R13", r13_onepassword)]
     m.onepass = answers_get("onepassword")
@@ -1875,6 +1990,8 @@ class Install:
         # Card 10ddaac5: local-first. The owner's repos stay on this Mac; the Guardian offers the private GitLab hosting
         # later (ALTA_HOSTING=gitlab keeps the old behaviour: group and core created and pushed now).
         os.environ.setdefault("ALTA_HOSTING", "later")
+        for _, fn in MACHINE_BASE:
+            fn(m)
         self.selection = welcome_selection(m, self.selection)
         r1_bun_gbrain(m)
         r2_model(m)
@@ -1896,7 +2013,7 @@ class Install:
 
 def path_dirs_unsearchable():
     seen, bad = set(), []
-    for d in ["/usr/local", "/usr/local/bin"] + os.environ.get("PATH", "").split(":"):
+    for d in list(PATH_REPAIRABLE) + os.environ.get("PATH", "").split(":"):
         if not d or d in seen:
             continue
         seen.add(d)

@@ -69,6 +69,32 @@ import alta_platform as P
 """
 
 
+SUDO_FAKE = r"""
+[ "$1" = -n ] || { echo "sudo without -n: $*" >> "$HOME/sudo.calls"; exit 1; }
+shift
+echo "sudo $*" >> "$HOME/sudo.calls"
+[ "${FAKE_SUDO_DENY:-0}" = 1 ] && { echo "sudo: a password is required" >&2; exit 1; }
+exec "$@"
+"""
+SCUTIL_FAKE = r"""
+case "$1" in
+  --get) cat "$HOME/scutil.$2" 2>/dev/null || echo "Test Mac" ;;
+  --set) printf '%s\n' "$3" > "$HOME/scutil.$2" ;;
+  *) exit 1 ;;
+esac
+"""
+PMSET_FAKE = r"""
+if [ "$1 $2" = "-g custom" ]; then
+  echo "AC Power:"
+  if [ -f "$HOME/pmset.ac" ]; then cat "$HOME/pmset.ac"; else printf ' sleep 0\n disksleep 0\n autorestart 1\n womp 1\n'; fi
+  exit 0
+fi
+if [ "$1" = -c ]; then shift; : > "$HOME/pmset.ac"
+  while [ $# -ge 2 ]; do printf ' %s %s\n' "$1" "$2" >> "$HOME/pmset.ac"; shift 2; done; exit 0; fi
+exit 1
+"""
+
+
 class Case:
     """One temp HOME, its own fake bin dir and scripted terminal; run() a driver snippet in a child process."""
 
@@ -100,6 +126,14 @@ class Case:
              "ALTA_GATEWAY_POLL": "0", "ALTA_OC_RETRY_SLEEP": "0", "ALTA_NO_PREFETCH": "1"}
         if not os.path.exists(e["ALTA_PLATFORM_SECURITY"]):
             fake(self.bin, "security", "exit 44\n")   # never this Mac's Keychain
+        # never this Mac's sudo, name or power settings: sudo -n runs the command itself (logged), scutil and pmset
+        # keep their state in files under the temp HOME (a server-ready AC section unless pmset.ac says otherwise)
+        if not os.path.exists(os.path.join(self.bin, "brew")):   # never this Mac's Homebrew: everything listed, nothing installed
+            fake(self.bin, "brew", '[ "$1" = list ] && exit 0; exit 1\n')
+        for name, body in (("sudo", SUDO_FAKE), ("scutil", SCUTIL_FAKE), ("pmset", PMSET_FAKE)):
+            e["ALTA_PLATFORM_" + name.upper()] = os.path.join(self.bin, name)
+            if not os.path.exists(e["ALTA_PLATFORM_" + name.upper()]):
+                fake(self.bin, name, body)
         os.makedirs(e["ALTA_PLATFORM_APPS"], exist_ok=True)
         e.update(env or {})
         argv = code if isinstance(code, list) else [PY, "-c", PRELUDE + code]
@@ -752,8 +786,9 @@ print("OK=%s NEEDS=%s" % (ok, needs))
 """
 before = sorted(os.listdir(c.home))
 out = c.run(MP)
-t("plan --machine: report lines under == machine for R1..R11, nothing written, no paid call, no install",
-  out.startswith("== machine") and "OK=True" in out and "LINE DIFF  R1 bun " in out
+t("plan --machine: report lines under == machine for H1..H6 and R1..R11, nothing written, no paid call, no install",
+  out.startswith("== machine") and "OK=True" in out and "LINE OK    H1 machine-nam" in out and "LINE OK    H3 cli-package   jq" in out
+  and "LINE DIFF  H6 folders" in out and "LINE DIFF  R1 bun " in out
   and "LINE DIFF  R2 your-daemon" in out and re.search(r"LINE OK +R6 openclaw-cl +OpenClaw 2026.11.10", out)
   and "LINE OK    R10 openclaw-in" in out and "LINE OK    R11 telegram" in out and sorted(os.listdir(c.home)) == before
   and "agent exec" not in read(os.path.join(c.dir, "oc.calls")) and " -p" not in read(os.path.join(c.dir, "claude.calls")),
@@ -790,7 +825,7 @@ exit 0
     keep = subprocess.Popen(["sleep", "60"])
     e = {"ALTA_BOOTSTRAP_SELF": os.path.join(eng, "scripts", "install", "alta-bootstrap"), "ALTA_ENGINE_DIR": eng,
          "FAKE_BOOT_LOG": os.path.join(c.home, "boot.log"), "ALTA_INSTALL_LOG": os.path.join(c.dir, "install.log"),
-         "ALTA_INSTALL_STEP": "9", "ALTA_INSTALL_STEP_TOTAL": "24", "ALTA_INSTALL_T0": str(time.time()),
+         "ALTA_INSTALL_STEP": "3", "ALTA_INSTALL_STEP_TOTAL": "24", "ALTA_INSTALL_T0": str(time.time()),
          "ALTA_INSTALL_WARNINGS": "\\n  - an earlier warning", "ALTA_SUDO_KEEPALIVE": str(keep.pid), "SKIP_GUI_APPS": "1",
          "TELEGRAM_BOT_TOKEN": "INHERITED_TOKEN"}
     e.update(env)
@@ -808,9 +843,10 @@ exit 0
 
 c = install_case("install-ok", [""], {"ALTA_MODEL": "local", "ALTA_LOCAL_MODEL": "qwen3:4b", "ALTA_OWNER": "bob", "ALTA_GROUP": "bob-os"})
 steps = re.findall(r"==> \[(\d\d)\] ([^\033]+)", c.out)
-t("install: every step after install.sh's 9, numbered on (10 = Bun and gbrain ... Verification last), rc 0, Done",
-  c.rc == 0 and steps and steps[0] == ("10", "Bun (user) and gbrain") and steps[-1][1] == "Verification"
-  and [int(n) for n, _ in steps] == list(range(10, 10 + len(steps))) and "Done in" in c.out, c.show() + c.boot)
+t("install: every step after install.sh's 3, numbered on (04 = Machine name ... Verification last), rc 0, Done",
+  c.rc == 0 and steps and steps[0] == ("04", "Machine name") and ("09", "Bun (user) and gbrain") in steps
+  and steps[-1][1] == "Verification"
+  and [int(n) for n, _ in steps] == list(range(4, 4 + len(steps))) and "Done in" in c.out, c.show() + c.boot)
 t("install: plan, apply (token never inherited) and check of alta-bootstrap, Telegram later",
   boot_has(c, r"^plan args=--slug bob --group bob-os token=unset") and boot_has(c, r"^apply args=--yes --slug bob --group bob-os token=unset")
   and boot_has(c, r"^check ") and "INHERITED_TOKEN" not in c.out, c.show() + c.boot)
@@ -846,11 +882,100 @@ for p in (srv, win):
         p.kill()
     p.wait()
 
+# ====================================================================== H1-H6 the machine itself (were install.sh's steps 1-9)
+H_BREW = r"""
+echo "brew $*" >> "$HOME/brew.calls"
+case "$1 $2" in
+  "list --formula") [ "$3" = jq ] && [ ! -f "$HOME/jq.done" ] && exit 1; exit 0 ;;
+  "list --cask") [ -f "$HOME/cask.$3" ] && exit 0; exit 1 ;;
+  "install --quiet") [ "$3" = jq ] && touch "$HOME/jq.done"; exit 0 ;;
+  "install --cask") touch "$HOME/cask.$4"; exit 0 ;;
+esac
+exit 1
+"""
+H_RUN = """
+M.PATH_REPAIRABLE = (os.environ["LOCKED"],)
+m = M.Machine(os.environ["MODE"], M.Out("install"))
+for _, fn in M.MACHINE_BASE:
+    fn(m)
+print("WARNS=%d" % len(m.out.warnings))
+"""
+
+
+def h_case(name):
+    c = Case(name)
+    c.fake("brew", H_BREW)
+    c.locked = os.path.join(c.dir, "usr-local")
+    os.makedirs(c.locked)
+    os.chmod(c.locked, 0)
+    write(os.path.join(c.home, "pmset.ac"), " sleep 1\n disksleep 10\n autorestart 0\n womp 1\n")
+    return c
+
+
+def h_run(c, mode, env=None):
+    e = {"MODE": mode, "LOCKED": c.locked, "ALTA_COMPUTER_NAME": "Marie Mac"}
+    e.update(env or {})
+    c.run(H_RUN, env=e)
+    return c.out
+
+
+c = h_case("hplan")
+h_run(c, "plan")
+h_home = lambda c, *p: os.path.join(c.home, *p)
+t("H1-H6 plan: says what it would do (rename, power, brew install jq, the casks, the 755 repair, the folders)",
+  "rename this computer to Marie Mac (marie-mac.local)" in c.out and "never sleep on AC power" in c.out
+  and "  brew install jq" in c.out and "brew install --cask obsidian" in c.out
+  and f"{c.locked} is not searchable: set it to 755" in c.out and "create ~/alta_system, ~/.local/bin" in c.out, c.show())
+t("H1-H6 plan: reads only (no sudo, no brew install, no rename, no folder)",
+  not os.path.exists(h_home(c, "sudo.calls")) and " install" not in read(h_home(c, "brew.calls"))
+  and not os.path.exists(h_home(c, "scutil.ComputerName")) and not os.path.isdir(h_home(c, "alta_system"))
+  and "sleep 1" in read(h_home(c, "pmset.ac")), read(h_home(c, "brew.calls")) + read(h_home(c, "sudo.calls")))
+h_run(c, "apply")
+t("H1 apply: renamed through sudo -n scutil (ComputerName, HostName, LocalHostName = marie-mac)",
+  read(h_home(c, "scutil.ComputerName")) == "Marie Mac\n" and read(h_home(c, "scutil.HostName")) == "marie-mac\n"
+  and read(h_home(c, "scutil.LocalHostName")) == "marie-mac\n" and "ok\033[0m Marie Mac (marie-mac.local)" in c.out, c.show())
+t("H2 apply: pmset -c sleep 0 disksleep 0 autorestart 1 womp 1 through sudo -n, read back",
+  read(h_home(c, "pmset.ac")) == " sleep 0\n disksleep 0\n autorestart 1\n womp 1\n" and "the system does not (sleep 0" in c.out,
+  c.show() + read(h_home(c, "sudo.calls")))
+t("H3/H4 apply: only the missing formula and the casks are installed",
+  "brew install --quiet jq" in read(h_home(c, "brew.calls")) and read(h_home(c, "brew.calls")).count("install --quiet") == 1
+  and all(f"install --cask --quiet {k}" in read(h_home(c, "brew.calls")) for k in ("tailscale-app", "google-chrome", "obsidian"))
+  and "jq (installed)" in c.out, read(h_home(c, "brew.calls")))
+t("H5 apply: the unsearchable repairable directory set to 755 with sudo -n chmod; H6 folders created; no warning",
+  stat.S_IMODE(os.stat(c.locked).st_mode) == 0o755 and f"sudo /bin/chmod 755 {c.locked}" in read(h_home(c, "sudo.calls"))
+  and os.path.isdir(h_home(c, "alta_system")) and os.path.isdir(h_home(c, ".local", "bin")) and "WARNS=0" in c.out,
+  c.show() + read(h_home(c, "sudo.calls")))
+t("H1-H6: sudo never asked without -n", "without -n" not in read(h_home(c, "sudo.calls")), read(h_home(c, "sudo.calls")))
+n_sudo, n_brew = read(h_home(c, "sudo.calls")).count("\n"), read(h_home(c, "brew.calls")).count("install")
+h_run(c, "apply")
+t("H1-H6 apply again: nothing to do (no sudo, no install), no warning",
+  read(h_home(c, "sudo.calls")).count("\n") == n_sudo and read(h_home(c, "brew.calls")).count("install") == n_brew
+  and "WARNS=0" in c.out, c.show())
+h_run(c, "check")
+t("H1-H6 check after apply: all ok, no change line", "WARNS=0" in c.out and "rename" not in c.out and "create" not in c.out, c.show())
+
+c = h_case("hdeny")
+h_run(c, "apply", {"FAKE_SUDO_DENY": "1"})
+os.chmod(c.locked, 0o755)
+t("H1/H2/H5 without admin rights (sudo -n refused): warnings with the fix, never a prompt, the run goes on",
+  c.rc == 0 and "WARNS=3" in c.out and c.out.count("admin rights needed") == 2 and f"run 'sudo chmod 755 {c.locked}'" in c.out
+  and os.path.isdir(h_home(c, "alta_system")), c.show())
+c = Case("hkeep")
+c.fake("brew", "exit 0\n")
+c.run('m = M.Machine("apply", M.Out("install")); M.h1_machine_name(m); M.h4_apps(m)', env={"SKIP_GUI_APPS": "1"})
+t("H1 without ALTA_COMPUTER_NAME keeps the name; H4 skipped with SKIP_GUI_APPS=1",
+  "kept: Test Mac (set ALTA_COMPUTER_NAME to rename)" in c.out and "Apps" not in c.out
+  and not os.path.exists(os.path.join(c.home, "sudo.calls")), c.show())
+c.run('print("SLUG=" + M.host_slug("Marie\'s Mac 2"))')
+t("host name slug: lower case, spaces to dashes, nothing else kept (as install.sh's tr did)", "SLUG=maries-mac-2\n" in c.out, c.show())
+
 # ====================================================================== the step titles install.sh counts (STEP_TOTAL)
 src = read(os.path.join(LIB, "alta_machine.py"))
-rids = re.findall(r'\.step\("(R\d+)"', src)
-t("step titles: one o.step() per R-step, R1..R15 (install.sh's STEP_TOTAL adds them)",
-  sorted(set(rids), key=lambda r: int(r[1:])) == [f"R{i}" for i in range(1, 16)] and len(rids) == 15, rids)
+rids = re.findall(r'\.step\("([HR]\d+)"', src)
+want = [f"H{i}" for i in range(1, 7)] + [f"R{i}" for i in range(1, 16)]
+t("step titles: one o.step() per step, H1..H6 and R1..R15 (install.sh's STEP_TOTAL adds them)",
+  sorted(set(rids), key=lambda r: (r[0] != "H", int(r[1:]))) == want and len(rids) == 21
+  and re.search(r"^INSTALL_STEP_TITLES = 21$", src, re.M), rids)
 t("no macOS-only call outside alta_platform in the machine phase",
   not re.search(r"\[\s*['\"](brew|launchctl|hdiutil|codesign|spctl|pmset|scutil|ditto|security|open)['\"]|/usr/bin/open|/bin/launchctl",
                 src), "")

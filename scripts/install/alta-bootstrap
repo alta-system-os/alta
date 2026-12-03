@@ -16,8 +16,8 @@ Modes
             live job with `automations edit` (same id, enabled state kept); owner or main only, never run automatically
   workflow-launchagent apply|plan|check [--no-load]   install/check the external-drive mount job only
   automation-check   the step-6 and M3 template check alone, read-only (run by alta-os-check --live)
-  install   run by install.sh (exec) after its Engine step: the machine phase (R1-R15 of lib/alta_machine.py: Bun and
-            gbrain, the model, Claude Code and its sign-in, OpenClaw app/CLI/provider/agent/Gateway/inference, Telegram,
+  install   run by install.sh (exec) after its Engine step: the machine phase (H1-H6, R1-R15 of lib/alta_machine.py:
+            machine name, power, packages, apps, PATH, folders, Bun and gbrain, the model, Claude Code and its sign-in, OpenClaw app/CLI/provider/agent/Gateway/inference, Telegram,
             the Alta window's setup answers, 1Password, then plan / apply / check of this script, and the verification)
             with install.sh's numbered steps, messages and log. OS calls go through lib/alta_platform.py
   seed-core --slug S --os-repo PATH   O3's local part only: owner core repo from templates/owner-os-repo, missing
@@ -58,9 +58,9 @@ Options
                      answers embeddings. Unset: a brain already on ollama:* or on a cloud model with its key stays as it
                      is; otherwise apply asks on the terminal (default cloud only when an OpenAI/Voyage key is ready,
                      else ollama) and a non-interactive run takes that default
-  --machine          plan / apply / check: the machine phase first (R1-R11, R13 on a saved 1Password yes: what
+  --machine          plan / apply / check: the machine phase first (H1-H6, R1-R11, R13 on a saved 1Password yes: what
                      install.sh used to install itself), as report lines under "== machine"; plan and check only read
-                     (no paid model call). A question it cannot ask is a need. --machine-step R2,R7 limits it
+                     (no paid model call). A question it cannot ask is a need. --machine-step H3,R2 limits it
   --json             human lines go to stderr; stdout holds one JSON object: status (ok, need, fail, drift), steps,
                      ask (owner values with their defaults, plan), need (the first stop that needs the owner or the
                      onboarding agent: key, question, and how to answer), needs (all of them), summary

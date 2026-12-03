@@ -103,6 +103,85 @@ def app_installed(name):
     return os.path.isdir(os.path.join(apps_dir(), name if name.endswith(".app") else name + ".app"))
 
 
+# ------------------------------------------------------------------ admin commands (never prompt)
+def sudo_bin():
+    return os.environ.get("ALTA_PLATFORM_SUDO", "/usr/bin/sudo")
+
+
+def as_admin(argv, timeout=60):
+    """Run argv as root without ever asking (sudo -n): install.sh asked the password once and keeps it valid for the
+    whole run. Elsewhere (alta-bootstrap apply --machine) it fails instead of prompting. True on success."""
+    rc, _, _ = run([sudo_bin(), "-n"] + list(argv), timeout=timeout)
+    return rc == 0
+
+
+# ------------------------------------------------------------------ machine name
+def _scutil():
+    return _bin("scutil", "/usr/sbin/scutil")
+
+
+def computer_name():
+    rc, out, _ = run([_scutil(), "--get", "ComputerName"], timeout=10)
+    return out.strip() if rc == 0 else ""
+
+
+def local_host_name():
+    rc, out, _ = run([_scutil(), "--get", "LocalHostName"], timeout=10)
+    return out.strip() if rc == 0 else ""
+
+
+def set_computer_name(name, host):
+    """The name shown to people (ComputerName) and the network names (HostName, LocalHostName -> host.local)."""
+    s = _scutil()
+    return all([as_admin([s, "--set", k, v]) for k, v in
+                (("ComputerName", name), ("HostName", host), ("LocalHostName", host))])
+
+
+# ------------------------------------------------------------------ power (a server: never sleeps on AC)
+SERVER_POWER = (("sleep", "0"), ("disksleep", "0"), ("autorestart", "1"), ("womp", "1"))
+
+
+def _pmset():
+    return _bin("pmset", "/usr/bin/pmset")
+
+
+def power_settings():
+    """The AC power settings as {name: value} (pmset -g custom, "AC Power:" section); {} when unknown."""
+    rc, out, _ = run([_pmset(), "-g", "custom"], timeout=20)
+    if rc != 0:
+        return {}
+    got, ac = {}, False
+    for line in out.splitlines():
+        if line and not line[0].isspace():
+            ac = line.strip().rstrip(":") == "AC Power"
+        elif ac and line.split():
+            parts = line.split()
+            if len(parts) >= 2:
+                got[parts[0]] = parts[1]
+    return got
+
+
+def power_server_ok():
+    """True when the system never sleeps on AC and restarts after a power cut (the display may still sleep). A key this
+    hardware does not report (womp on some models) is not required."""
+    s = power_settings()
+    if not s:
+        return False
+    return all(s.get(k, v) == v for k, v in SERVER_POWER if k in s or k in ("sleep", "autorestart"))
+
+
+def power_set_server():
+    argv = [_pmset(), "-c"]
+    for k, v in SERVER_POWER:
+        argv += [k, v]
+    return as_admin(argv)
+
+
+def power_describe():
+    s = power_settings()
+    return ", ".join(f"{k} {s[k]}" for k, _ in SERVER_POWER if k in s)
+
+
 # ------------------------------------------------------------------ packages (Homebrew)
 def brew_bin():
     b = os.environ.get("ALTA_BOOTSTRAP_BREW") or shutil.which("brew")
@@ -137,6 +216,11 @@ def pkg_install(name, cask=False, timeout=None, quiet=True):
         p.wait()
         return False, 124
     return rc == 0, rc
+
+
+def pkg_hint(name, cask=False):
+    """The command the owner runs to install a package by hand."""
+    return f"brew install {'--cask ' if cask else ''}{name}"
 
 
 def pkg_service_start(name):
