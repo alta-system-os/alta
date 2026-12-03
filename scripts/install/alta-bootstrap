@@ -4119,17 +4119,16 @@ def s5_pulse(opts, ctx):
     dst = os.path.join(LA_DIR, PULSE_JOB + ".plist")
     logdir = os.path.join(HOME, ".local", "share", "lifecycle")
     script = os.path.join(LINK_DIR, "pulse.py")
-    target = f"gui/{os.getuid()}/{PULSE_JOB}"
-    if run([launchctl_bin(), "print", target])[0] == 0:
+    if P.service_status(PULSE_JOB):
         if os.path.exists(dst) and open(dst, encoding="utf-8").read() != text:
             R.line("WARN", w, f"{short(dst)} differs from the rendered template: kept as it is")
         R.line("OK", w, f"{PULSE_JOB} already loaded (vital signs every hour at :05): skipped")
         return "ok"
-    dis = run([launchctl_bin(), "print-disabled", f"gui/{os.getuid()}"])[1]
-    if re.search(r'"' + re.escape(PULSE_JOB) + r'" => (disabled|true)', dis or ""):
-        # `launchctl disable` is how an owner pauses a module (pulse.py reports it as paused): never undone here
-        R.line("WARN", w, f"{PULSE_JOB} is paused (launchctl disable): turn it on with "
-               f"`launchctl enable {target}`, then re-run alta-bootstrap")
+    if P.service_paused(PULSE_JOB):
+        # a disabled (macOS) or masked (Linux) job is how an owner pauses a module (pulse.py reports it as paused):
+        # never undone here
+        how, undo = P.service_pause_words(PULSE_JOB)
+        R.line("WARN", w, f"{PULSE_JOB} is paused ({how}): turn it on with `{undo}`, then re-run alta-bootstrap")
         return "ok"
     if not os.path.exists(script) and apply:   # S4 ran earlier in this apply and links every Engine command
         R.line("FAIL", w, f"{short(script)} missing after S4: the pulse cannot run")
@@ -4139,7 +4138,7 @@ def s5_pulse(opts, ctx):
         if open(dst, encoding="utf-8").read() != text:
             R.line("WARN", w, f"{short(dst)} differs from the rendered template: kept as it is")
     else:
-        todo.append(f"install {short(dst)} (absolute paths, plutil -lint OK)")
+        todo.append(f"install {short(dst)} (absolute paths, {LINT_OK})")
     todo.append(f"load {PULSE_JOB} (pulse.py --once every hour at :05, log {short(logdir)}/pulse.log)")
     R.line("DIFF", w, "; ".join(todo))
     if not apply:
@@ -4149,8 +4148,8 @@ def s5_pulse(opts, ctx):
         os.makedirs(LA_DIR, exist_ok=True)
         with open(dst, "x", encoding="utf-8") as f:   # 'x': never overwrites
             f.write(text)
-    rc, out, err = run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
-    if run([launchctl_bin(), "print", target])[0] != 0:
+    rc, out, err = P.service_bootstrap(dst)
+    if not P.service_status(PULSE_JOB):
         R.line("FAIL", w, f"{PULSE_JOB} not loaded after bootstrap (exit {rc}: {(err or out).strip()[:120]})")
         return "fail"
     R.line("OK", w, f"{PULSE_JOB} installed and loaded: first pulse at the next :05, records in {short(logdir)}")

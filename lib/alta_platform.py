@@ -280,6 +280,17 @@ def service_unload(label):
     return rc == 0
 
 
+def service_paused(label):
+    """The owner paused LABEL (launchctl disable): never undone by an install."""
+    _, out, _ = run([launchctl_bin(), "print-disabled", f"gui/{os.getuid()}"], timeout=30)
+    return bool(re.search(r'"' + re.escape(label) + r'" => (disabled|true)', out or ""))
+
+
+def service_pause_words(label):
+    """(how a pause is made, the command that undoes it), for the owner."""
+    return "launchctl disable", f"launchctl enable gui/{os.getuid()}/{label}"
+
+
 def service_restart(label):
     rc, _, _ = run([launchctl_bin(), "kickstart", "-k", f"gui/{os.getuid()}/{label}"], timeout=60)
     return rc == 0
@@ -694,6 +705,13 @@ if NAME == "linux":
 
     def service_unload(label):
         return run([_systemctl(), "--user", "disable", "--now", _unit(label)], timeout=60)[0] == 0
+
+    def service_paused(label):
+        """The owner paused LABEL (systemctl --user mask): never undone by an install."""
+        return run([_systemctl(), "--user", "is-enabled", _unit(label)], timeout=30)[1].strip() == "masked"
+
+    def service_pause_words(label):
+        return "systemctl --user mask", f"systemctl --user unmask {_unit(label)}"
 
     def service_restart(label):
         return run([_systemctl(), "--user", "restart", label + ".service"], timeout=60)[0] == 0

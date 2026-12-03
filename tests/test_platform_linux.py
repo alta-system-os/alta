@@ -270,6 +270,15 @@ t("system services: ollama.service present/active from systemctl show; restart t
   and "systemctl --user enable --now gbrain-autopilot.service" in c
   and P.units_dir() == os.path.join(os.environ["HOME"], ".config", "systemd", "user"), c)
 
+# --- a paused job (the owner masked it) is reported, never unmasked
+reset()
+on = P.service_paused("ai.altasystem.pulse")
+os.environ["FAKE_ENABLED"] = "masked"
+off = P.service_paused("ai.altasystem.pulse")
+t("pause: a masked unit is paused, the undo is systemctl --user unmask",
+  on is False and off is True and P.service_pause_words("ai.altasystem.pulse")[1] == "systemctl --user unmask ai.altasystem.pulse.service"
+  and not any("unmask" in x for x in calls()), calls())
+
 # --- secrets, Claude
 reset()
 mark = P.secret_mark("openclaw-telegram")
