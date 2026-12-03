@@ -7,7 +7,7 @@
 <style>
 /* VOICE   calm instrument: who does what in this system, read at a glance
    IDEA    the centre model (Hetu): the Daemon (Earth) at the centre, the four forces on one orbit, every module in its phase
-   PICTURE sheng around the ring, ke across it; a watch-matrix conflict (wu, mismatch, weak control) in red on its ke line, a measured cheng in orange
+   PICTURE sheng around the ring, ke across it; the imbalance gauge as a ring around the Daemon, one arc per phase; a watch-matrix conflict (wu, mismatch, weak control) in red on its ke line, a measured cheng in orange
    RULE    tech first: modules and agents by name; organs, the Earth season and the "why" only with Inspirations on
    COLOUR  galaxy night, the five phase colours as the only hues, sun for the Daemon
    LAYOUT  laptop: the map left, the panel right; phone: map, then panel */
@@ -115,6 +115,25 @@ const KCOL = i => i.kind === 'cheng' ? '#F2A93B' : '#FF6B5A';
 function issueFor(a, b) { for (const c of D.checks) for (const i of c.issues) if ((c.controller === a && c.phase === b) || (i.kind === 'wu' && c.controller === b && c.phase === a)) return i; const p = ((D.control || {}).pairs || []).find(p => p.controller === a && p.controlled === b && p.state === 'cheng'); return p ? {kind: 'cheng', text: p.pressure.text + ' while ' + p.stagnation.text} : null; }
 function modColor(m) { return m.failing || MOD_BAD[m.state] ? ST.error : (m.state === 'building' ? ST.warn : E[m.phase] || '#8A8F98'); }
 
+/* the imbalance gauge: a ring around the Daemon, as thick as the open gaps weigh, one coloured arc per phase that
+   carries them (grey: no phase). Thin and quiet in the calm zone; zero is not the target. */
+const ZONE = { calm: '#9FD8FF', tense: '#E8B04A', 'out of balance': '#FF6B5A' };
+const GAUGE_ORDER = ['Wood', 'Fire', 'Earth', 'Metal', 'Water', 'none'];
+function gauge(cx, cy) {
+  const g = D.imbalance; if (!g) return '';
+  const tense = g.limits.tense || 15, w = Math.max(1.5, Math.min(14, 1.5 + 12.5 * g.total / (tense * 1.6))), r = 54 + w / 2;
+  let h = `<circle class="hit" data-k="imbalance" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="${Math.max(w, 6)}"/>`;
+  if (!g.total) return h + `<circle class="hit" data-k="imbalance" cx="${cx}" cy="${cy}" r="54" fill="none" stroke="${ZONE.calm}" stroke-opacity=".35" stroke-dasharray="1 5"/>`;
+  let a = -Math.PI / 2;
+  for (const k of GAUGE_ORDER) { const v = g.share[k]; if (!v) continue;
+    const da = 2 * Math.PI * v / g.total - (Object.keys(g.share).length > 1 ? 0.04 : 0.0001), b = a + Math.max(da, 0.02);
+    const x1 = cx + r * Math.cos(a), y1 = cy + r * Math.sin(a), x2 = cx + r * Math.cos(b), y2 = cy + r * Math.sin(b);
+    h += `<path class="hit" data-k="imbalance" d="M${x1},${y1} A${r},${r} 0 ${b - a > Math.PI ? 1 : 0} 1 ${x2},${y2}" fill="none" stroke="${E[k] || '#8A8F98'}" stroke-opacity=".9" stroke-width="${w}" stroke-linecap="butt"/>`;
+    a += 2 * Math.PI * v / g.total; }
+  if (g.zone !== 'calm') h += `<circle cx="${cx}" cy="${cy}" r="${54 + w + 3}" fill="none" stroke="${ZONE[g.zone]}" stroke-opacity=".6"${g.zone === 'out of balance' ? ' class="blink"' : ''}/>`;
+  return h;
+}
+
 function render() {
   const W = svg.clientWidth || 800, H = svg.clientHeight || 600, cx = W / 2, cy = H / 2 + 6, R = Math.max(110, Math.min(W, H) * 0.33);
   const small = W < 560, at = ph => ph === 'Earth' ? [cx, cy] : [cx + POS[ph][0] * R, cy + POS[ph][1] * R];
@@ -138,8 +157,10 @@ function render() {
   // the Daemon
   const dm = D.daemon || {}, em = modsOf('Earth');
   h += `<g class="hit" data-k="daemon"><circle cx="${cx}" cy="${cy}" r="46" fill="url(#sun)"/><circle cx="${cx}" cy="${cy}" r="12" fill="#FFF4DD"/></g>`;
-  h += `<text x="${cx}" y="${cy - 58}" font-size="15" font-weight="650" fill="#F3D7A6" text-anchor="middle">${esc(DAEMON())}</text>`;
-  h += `<text x="${cx}" y="${cy + 64}" font-size="12" fill="#D2A35C" text-anchor="middle">Earth · ${esc(dm.function || 'memory')}${dm.failing ? ' · ' + dm.failing + ' failing' : ''}</text>`;
+  h += gauge(cx, cy);
+  h += `<text x="${cx}" y="${cy - 72}" font-size="15" font-weight="650" fill="#F3D7A6" text-anchor="middle">${esc(DAEMON())}</text>`;
+  h += `<text x="${cx}" y="${cy + 78}" font-size="12" fill="#D2A35C" text-anchor="middle">Earth · ${esc(dm.function || 'memory')}${dm.failing ? ' · ' + dm.failing + ' failing' : ''}</text>`;
+  if (D.imbalance) h += `<text class="hit" data-k="imbalance" x="${cx}" y="${cy + 94}" font-size="12" fill="${ZONE[D.imbalance.zone] || '#8A8F98'}" text-anchor="middle">imbalance ${esc(D.imbalance.total)} · ${esc(D.imbalance.zone)}</text>`;
   em.forEach((m, i) => { const a = -Math.PI / 2 + (i + .5) * 2 * Math.PI / Math.max(em.length, 1), r = 30, x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
     h += `<circle class="hit" data-k="m:${esc(m.id)}" cx="${x}" cy="${y}" r="${FOCUS === m.id ? 6 : 4}" fill="${modColor(m)}" stroke="${FOCUS === m.id ? '#fff' : 'none'}"/>`; });
   // the four forces and their modules
@@ -185,11 +206,19 @@ function side() {
       ${m.changed ? '<span>last change</span><span>' + esc(ago(m.changed)) + '</span>' : ''}${srcLine(m.src)}</div>
       ${m.organ ? '<p class="insp i-only" style="margin-top:10px">Organ: ' + esc(m.organ) + '</p>' : ''}${m.why ? '<p class="insp i-only">' + esc(m.why) + '</p>' : ''}
       ${askLink('Tell me about ' + m.id + ': is it healthy, and what should I do about it?')}`;
+  } else if (k === 'imbalance' && D.imbalance) { const g = D.imbalance, by = {};
+    for (const i of g.items) (by[i.phase || 'none'] = by[i.phase || 'none'] || []).push(i);
+    el.innerHTML = `<h2>Imbalance</h2><p><b style="color:${ZONE[g.zone]}">${esc(g.total)} · ${esc(g.zone)}</b> (calm up to ${esc(g.limits.calm)}, tense up to ${esc(g.limits.tense)})</p><p>${esc(g.note)} Every open gap below weighs on the ring around ${esc(DAEMON())}, in the colour of the phase that carries it.</p>`
+      + (GAUGE_ORDER.filter(p => by[p]).map(p => `<h3 style="color:${E[p] || '#8A8F98'}">${p === 'none' ? 'No phase' : esc(p)} · ${esc(g.share[p])}</h3>` + by[p].map(i => `<div style="padding:5px 0;border-bottom:1px solid var(--line)"><span class="chip">${esc(i.label)}</span><span class="v" style="color:var(--muted)">+${esc(i.weight)}</span><br><span style="color:var(--ink2)">${esc(i.text)}</span></div>`).join('')).join('') || '<p>No open gap right now.</p>')
+      + `<p class="v" style="color:var(--muted);margin-top:10px">Weights: control overacting or backwards 3, a module not healthy, a control not running or an orphan automation 2, a failing automation, a watcher off the cycles or a role nobody watches 1, an element without a source 0.5. Limits: the "imbalance" key of lifecycle.json.</p>`
+      + askLink('The imbalance is ' + g.total + ' (' + g.zone + '). What should we fix first, and what can wait?');
   } else if (k === 'daemon') { const em = modsOf('Earth');
     el.innerHTML = `<h2 style="color:#F3D7A6">${esc(DAEMON())}</h2><p>The centre: Earth, ${esc((D.daemon || {}).function || '')}. It runs ${(D.daemon || {}).automations || 0} automations itself.</p><p class="insp i-only">Earth's season is ${esc(D.earth_season)}, not late summer.</p><h3>Modules in Earth</h3>${em.map(rowM).join('') || '<p>None yet.</p>'}${askLink('What did you do today, and is anything stuck?')}`;
   } else {
     const bad = D.modules.filter(m => m.failing || MOD_BAD[m.state]), iss = D.checks.filter(c => c.issues.length);
+    const g = D.imbalance;
     el.innerHTML = `<h2>Who does what</h2><p>${esc(DAEMON())} at the centre, the four forces on one orbit. Each module sits in the phase its <code>architect/views.yaml</code> row names.</p>
+      ${g ? `<div class="row" data-k="imbalance"><span>Imbalance</span><span class="v" style="color:${ZONE[g.zone]}">${esc(g.total)} · ${esc(g.zone)}</span></div>` : ''}
       <h3>Needs a look</h3>${bad.map(rowM).join('') || '<p>Nothing failing.</p>'}
       <h3>Watch matrix (ke and sheng)</h3>${iss.map(chk).join('') || (D.checks.length ? '<p>' + D.checks.length + ' rows, all in line with the cycles.</p>' : '<p>No holders in views.yaml.</p>')}
       <h3>Control strength (cheng, 7 days)</h3>${ctlRows()}
@@ -208,7 +237,7 @@ const ctlRows = () => { const P = (D.control || {}).pairs || []; if (!P.length) 
 const chk = c => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(c.function)}</b> · ${esc(c.holder || '')} (${esc(c.phase)})<br><span class="v" style="color:var(--muted)">controller ${esc(c.controller || '—')} ${c.controller_who ? '(' + esc(c.controller_who) + ')' : ''} · mother ${esc(c.mother || '—')}</span>${c.issues.map(i => `<div class="chip ${i.kind === 'cheng' ? 'warn' : 'error'}">${esc(i.kind)}</div> <span style="color:${KCOL(i)}">${esc(i.text)}</span>`).join('<br>')}</div>`;
 
 svg.addEventListener('click', e => { const t = e.target.closest('[data-k]'); setFocus(t ? (t.dataset.k === FOCUS ? null : t.dataset.k) : null); render(); });
-if (FOCUS && !FOCUS.includes(':') && FOCUS !== 'daemon') FOCUS = 'm:' + FOCUS;
+if (FOCUS && !FOCUS.includes(':') && FOCUS !== 'daemon' && FOCUS !== 'imbalance') FOCUS = 'm:' + FOCUS;
 navLinks(); INSP = insp(); render();
 const ro = new ResizeObserver(() => render()); ro.observe($('stage'));
 live('body', d => { if (d.version !== D.version || JSON.stringify(d) !== JSON.stringify(D)) { D = d; render(); } });
