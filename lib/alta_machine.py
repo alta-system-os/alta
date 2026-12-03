@@ -462,7 +462,7 @@ def h2_power(m):
 def h3_packages(m):
     o = m.out
     o.step("H3")
-    for f in FORMULAE:
+    for f in FORMULAE + P.EXTRA_FORMULAE:
         if P.pkg_installed(f):
             o.ok(f)
         elif not m.writes:

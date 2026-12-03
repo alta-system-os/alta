@@ -86,6 +86,9 @@ def reset(**env):
 
 
 HOME = os.environ["HOME"]
+t("packages: H3 adds ruby on Linux (the Engine reads YAML with /usr/bin/ruby), the distribution's own package",
+  P.EXTRA_FORMULAE == ("ruby",) and P._distro_name("ruby", "apt") == "ruby" and P._distro_name("ruby", "dnf") == "ruby",
+  P.EXTRA_FORMULAE)
 t("platform: ALTA_PLATFORM_OS=linux picks the Linux implementation, no desktop apps",
   P.NAME == "linux" and P.DESKTOP_APPS is False and P.supported() is None, (P.NAME, P.DESKTOP_APPS))
 t("folders: logs in ~/.local/state/alta/logs, plists kept in ~/.config/alta/launchagents",

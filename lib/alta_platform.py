@@ -33,6 +33,8 @@ def _detect():
 NAME = _detect()
 DESKTOP_APPS = NAME == "macos"   # .app bundles (the OpenClaw app, casks): none on Linux
 HERE = "this Mac" if NAME == "macos" else "this computer"   # on-screen copy: "on this Mac" / "on this computer"
+# packages H3 adds to its list on this OS: what macOS ships and the Engine expects there (none on macOS)
+EXTRA_FORMULAE = ()
 
 
 def run(argv, timeout=120, input_text=None, env=None, cwd=None, tty=False):
@@ -392,6 +394,8 @@ if NAME == "linux":
     import plistlib
 
     # Homebrew formula -> distribution package; None: not packaged by the distribution (installed by hand, see HINTS)
+    # the Engine reads YAML with /usr/bin/ruby (macOS ships it): the distribution's ruby puts it there
+    EXTRA_FORMULAE = ("ruby",)
     LINUX_PKGS = {"git": "git", "gh": "gh", "jq": "jq", "ripgrep": "ripgrep", "coreutils": "coreutils",
                   "ffmpeg": "ffmpeg", "restic": "restic", "gitleaks": "gitleaks",
                   "node": "nodejs", "python@3.13": "python3", "sqlite": {"apt": "sqlite3", "dnf": "sqlite"},
