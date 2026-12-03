@@ -193,24 +193,78 @@ engine_pin_git_env() {
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
   export GIT_NO_REPLACE_OBJECTS=1
 }
-engine_pin_verify() (
-  engine_pin_git_env
-  local repo="$1" origin head status top
+engine_pin_ours() {
+  # A real checkout of its own (no symlink, not inside another repository) whose origin is Alta System OS.
+  local repo="$1" origin top
   [ -e "$repo/.git" ] && [ ! -L "$repo" ] || return 1
-  top="$(git -C "$repo" rev-parse --show-toplevel)" || return 1
+  top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" || return 1
   [ "$top" = "$(cd "$repo" && pwd -P)" ] || return 1
   origin="$(git -C "$repo" config --local --get remote.origin.url)" || return 1
   case "$origin" in "$ENGINE_URL"|${ENGINE_URL%.git}) ;; *) return 1 ;; esac
-  head="$(git -C "$repo" rev-parse --verify HEAD)" || return 1
-  [ "$head" = "$ENGINE_SHA" ] || return 1
+  git -C "$repo" rev-parse --quiet --verify HEAD >/dev/null
+}
+engine_pin_verify() (
+  engine_pin_git_env
+  local repo="$1" status
+  engine_pin_ours "$repo" || return 1
+  [ "$(git -C "$repo" rev-parse --verify HEAD)" = "$ENGINE_SHA" ] || return 1
   status="$(git -C "$repo" status --porcelain=v1 --untracked-files=all)" || return 1
   [ -z "$status" ]
 )
+engine_pin_online() {
+  # repo, then a Git command that talks to origin. Anonymous first (public repository); before the public release, a gh
+  # sign-in with access.
+  local repo="$1"; shift
+  GIT_TERMINAL_PROMPT=0 git -C "$repo" -c credential.helper= "$@" </dev/null 2>/dev/null ||
+    { command -v gh >/dev/null 2>&1 && gh auth status --hostname github.com >/dev/null 2>&1 &&
+      GIT_TERMINAL_PROMPT=0 git -C "$repo" -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' \
+        "$@" </dev/null; }
+}
+engine_pin_fetch() { local repo="$1"; shift; engine_pin_online "$repo" fetch --quiet --no-tags "$@"; }
+ENGINE_FETCH_FAIL="Cannot download Alta System OS ($ENGINE_URL). Check your network. Before the public release the repository is private: sign in with 'gh auth login' (an account with access), then run the same command again."
+engine_pin_local_changes() {
+  # Untracked files count: engine_pin_verify (here and before each alta-bootstrap run) rejects them, and a checkout
+  # could collide with them. Ignored files (caches) do not. Prints the first path and how many more; empty when clean.
+  local status first n
+  status="$(git -C "$1" status --porcelain=v1 --untracked-files=all)" || { echo "(git status failed)"; return; }
+  [ -n "$status" ] || return 0
+  first="$(printf '%s\n' "$status" | head -n 1)"; n="$(printf '%s\n' "$status" | wc -l | tr -d ' ')"
+  printf '%s' "${first:3}"; [ "$n" -le 1 ] || printf ' (and %d more)' $((n - 1))
+}
+engine_pin_head_published() {
+  # HEAD is safe to leave only if origin has it: an ancestor of the new pin (a normal upgrade), else on a branch of origin
+  # (moving back to an older pin). A local commit on a detached HEAD would become unreachable, so it blocks the move.
+  local repo="$1" tip tips
+  git -C "$repo" merge-base --is-ancestor HEAD "$ENGINE_SHA" 2>/dev/null && return 0
+  # The tips of origin's branches, fetched by SHA so that no ref is written into the checkout.
+  tips="$(engine_pin_online "$repo" ls-remote --heads origin | cut -f1)" || die "$ENGINE_FETCH_FAIL"
+  [ -n "$tips" ] || return 1
+  # shellcheck disable=SC2086 # one SHA per word
+  engine_pin_fetch "$repo" origin $tips || die "$ENGINE_FETCH_FAIL"
+  for tip in $tips; do
+    git -C "$repo" merge-base --is-ancestor HEAD "$tip" 2>/dev/null && return 0
+  done
+  return 1
+}
+engine_pin_upgrade() {
+  # An earlier install left the Engine at another approved commit: move it to this one, the way a fresh install checks it
+  # out (detached at the pin). Every refusal happens before the checkout, so a refused run changes nothing.
+  local repo="$1" changes old
+  engine_pin_ours "$repo" || die "Existing Engine must be clean, from Alta System OS ($ENGINE_URL) and at $ENGINE_SHA. Use a fresh Mac or resolve that checkout yourself."
+  changes="$(engine_pin_local_changes "$repo")"
+  [ -z "$changes" ] || die "Existing Engine at $repo has local changes: $changes. Nothing was changed. Commit or stash them (git -C $repo stash -u), or move $repo aside, then run the same command again."
+  old="$(git -C "$repo" rev-parse --verify HEAD)"
+  engine_pin_fetch "$repo" origin "$ENGINE_SHA" || die "$ENGINE_FETCH_FAIL"
+  engine_pin_head_published "$repo" || die "Existing Engine at $repo is at $old, which is not on Alta System OS ($ENGINE_URL): local commits would be lost. Nothing was changed. Push them or put them on a branch elsewhere, or move $repo aside, then run the same command again."
+  git -C "$repo" checkout --quiet --detach "$ENGINE_SHA" || die "Cannot move the Engine at $repo from $old to $ENGINE_SHA."
+  ok "Engine moved from ${old:0:7} to ${ENGINE_SHA:0:7}"
+}
 engine_pin_install() (
   engine_pin_git_env
-  # Install only into a fresh destination, or reuse an exact clean checkout. Never rewrite another checkout.
+  # Install into a fresh destination, reuse an exact clean checkout, or move a clean Alta checkout to the new pin.
   if [ -e "$ENGINE_DIR" ] || [ -L "$ENGINE_DIR" ]; then
-    engine_pin_verify "$ENGINE_DIR" || die "Existing Engine must be clean, from Alta System OS ($ENGINE_URL) and at $ENGINE_SHA. Use a fresh Mac or resolve that checkout yourself."
+    engine_pin_verify "$ENGINE_DIR" || engine_pin_upgrade "$ENGINE_DIR"
+    engine_pin_verify "$ENGINE_DIR" || die "Pinned Engine at $ENGINE_DIR did not match after the move."
   else
     local parent="${ENGINE_DIR%/*}" staged
     mkdir -p "$parent" || die "Cannot create Engine parent $parent."
@@ -218,12 +272,9 @@ engine_pin_install() (
     trap 'if [ -n "$staged" ]; then rm -rf "$staged"; fi' EXIT
     git -C "$staged" init --quiet &&
       git -C "$staged" remote add origin "$ENGINE_URL" &&
-      { GIT_TERMINAL_PROMPT=0 git -C "$staged" -c credential.helper= fetch --quiet --depth=1 --no-tags origin "$ENGINE_SHA" </dev/null 2>/dev/null ||
-        { command -v gh >/dev/null 2>&1 && gh auth status --hostname github.com >/dev/null 2>&1 &&
-          GIT_TERMINAL_PROMPT=0 git -C "$staged" -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' \
-            fetch --quiet --depth=1 --no-tags origin "$ENGINE_SHA" </dev/null; }; } &&
+      engine_pin_fetch "$staged" --depth=1 origin "$ENGINE_SHA" &&
       git -C "$staged" checkout --quiet --detach "$ENGINE_SHA" &&
-      engine_pin_verify "$staged" || die "Cannot download Alta System OS ($ENGINE_URL). Check your network. Before the public release the repository is private: sign in with 'gh auth login' (an account with access), then run the same command again."
+      engine_pin_verify "$staged" || die "$ENGINE_FETCH_FAIL"
     [ ! -e "$ENGINE_DIR" ] && [ ! -L "$ENGINE_DIR" ] && mv -n "$staged" "$ENGINE_DIR" ||
       die "Cannot install pinned Engine at $ENGINE_DIR (already present or inaccessible)."
     engine_pin_verify "$ENGINE_DIR" || die "Pinned Engine at $ENGINE_DIR did not match after installation."
