@@ -33,7 +33,7 @@ FAKE = {
                  '*show*) printf "%b" "${FAKE_SHOW:-LoadState=not-found\\nActiveState=inactive\\n}";; esac',
     "apt-cache": LOG + '\nprintf "postgresql\\n  Depends: postgresql-common\\n  Depends: postgresql-16\\n"',
     "ss": LOG + '\nprintf "%b" "${FAKE_SS:-}"',
-    "git": LOG + '\ncase "$*" in *clone*) mkdir -p "${!#}/.git";; *rev-parse*) echo "${FAKE_SHA:-00c1630c14fc8fc187aa4c5ae3975d81ac2e6517}";; esac',
+    "git": LOG + '\ncase "$*" in *clone*) mkdir -p "${!#}/.git";; *rev-parse*) echo "${FAKE_SHA:-96ec4d9823e9d0211944172da35f9f29134af990}";; esac',
     "cmake": LOG + '\n[ "$1" = --build ] && mkdir -p "$2/bin" && printf "#!/bin/sh\\n" > "$2/bin/whisper-cli" && chmod +x "$2/bin/whisper-cli"; exit 0',
     "loginctl": LOG + '\n[ "$1" = show-user ] && echo "Linger=${FAKE_LINGER:-no}"; exit 0',
     "hostnamectl": LOG + '\n[ "$1 $2" = "hostname --pretty" ] && echo "Maria box"; exit 0',

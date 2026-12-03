@@ -413,7 +413,7 @@ if NAME == "linux":
     LINUX_SCRIPTS = {"uv": "https://astral.sh/uv/install.sh", "ollama": "https://ollama.com/install.sh"}
     # not packaged either, and no publisher script: built from its pinned release (the one Homebrew ships)
     WHISPER_URL = "https://github.com/ggml-org/whisper.cpp"
-    WHISPER_TAG, WHISPER_SHA = "v1.9.6", "00c1630c14fc8fc187aa4c5ae3975d81ac2e6517"
+    WHISPER_TAG, WHISPER_SHA = "v1.9.6", "96ec4d9823e9d0211944172da35f9f29134af990"
     BUILD_DEPS = {"apt": ("build-essential", "cmake", "git"), "dnf": ("gcc-c++", "make", "cmake", "git")}
     SLEEP_TARGETS = ("sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target")
     _apt_updated = []
