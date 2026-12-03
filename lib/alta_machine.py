@@ -1007,6 +1007,15 @@ def oc_quick_onboard(m):
     return False
 
 
+def verify_tools(model):
+    """The commands the final check looks for. Linux: the distribution's python3 (3.9+), and Homebrew only where it
+    is the package manager (the Ubuntu VM run, 2026-12-03, reported 'missing: brew python3.13')."""
+    tools = "brew git gh uv node python3.13 jq ollama ffmpeg bun gbrain openclaw".split()
+    if P.NAME == "linux":
+        tools = ["python3" if c == "python3.13" else c for c in tools if c != "brew" or P.pkg_manager() == "brew"]
+    return tools + (["claude"] if model == "claude" else [])
+
+
 def oc_answers(m):
     """Live check: one embedded agent turn (openclaw agent exec: temporary state dir, your ordinary config, the
     configured runtime, Claude CLI included). `models status --probe` needs the Gateway stopped and `models status
@@ -1904,9 +1913,7 @@ class Install:
                 o.p(f"  {C_RED}[FAIL]{C_OFF} {label}  -> {fix}")
                 fails[0] += 1
 
-        tools = "brew git gh uv node python3.13 jq ollama ffmpeg bun gbrain openclaw".split()
-        if m.model == "claude":
-            tools.append("claude")
+        tools = verify_tools(m.model)
         missing = [c for c in tools if not which(c) and not os.access(os.path.join(HOME, ".local", "bin", c), os.X_OK)]
         vline("tools installed", "ok" if not missing else "fail", "missing: " + " ".join(missing) + " (see the warnings)")
         bad = path_dirs_unsearchable()

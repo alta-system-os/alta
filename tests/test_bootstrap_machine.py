@@ -1005,6 +1005,12 @@ t("Linux H1-H6: no brew, scutil, pmset or Keychain call",
 c.run('m = M.Machine("apply", M.Out("install")); M.r5_openclaw_app(m); print("WARNS=%d" % len(m.out.warnings))', env=LX)
 t("Linux R5: no OpenClaw app, the CLI and its systemd --user Gateway do the work; nothing downloaded",
   "no OpenClaw app on Linux" in c.out and "WARNS=0" in c.out, c.show())
+c.run('print("APT=" + " ".join(M.verify_tools("local")))', env=LX)
+apt_tools = c.out
+c.run('print("BREW=" + " ".join(M.verify_tools("claude")))', env={**LX, "ALTA_PLATFORM_PKG": "brew"})
+t("Linux verification: python3 (not python3.13), brew only when Homebrew is the package manager",
+  "APT=git gh uv node python3 jq" in apt_tools and "brew" not in apt_tools
+  and "BREW=brew git gh uv node python3 jq" in c.out and c.out.strip().endswith("claude"), apt_tools + c.out)
 
 # ====================================================================== the step titles install.sh counts (STEP_TOTAL)
 src = read(os.path.join(LIB, "alta_machine.py"))
