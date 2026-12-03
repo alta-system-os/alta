@@ -180,6 +180,7 @@ except ImportError:  # /usr/bin/python3 is 3.9: install.sh installs python@3.13
 ENGINE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.path.insert(0, os.path.join(ENGINE, "lib"))
 import alta_owner  # noqa: E402  linked_files / ENGINE_MARKER: one definition of a linked command (folder layout)
+import alta_platform as P  # noqa: E402  user services (launchd on macOS, systemd --user on Linux) and other OS calls
 HOME = os.path.expanduser("~")
 CORE_AGENTS = ["operator", "reviewer", "guardian", "architect"]   # R-050: the five core agents, each with an Engine template
 RESERVED_SLUGS = {"alta", "altasystem"}
@@ -193,7 +194,7 @@ LINK_DIR = os.path.join(HOME, ".local", "bin")
 STATE_DIR = os.path.join(HOME, ".local", "state", "alta", "bootstrap")
 LOCK_PATH = os.path.join(STATE_DIR, "lock")   # known issues R1-R3: one apply at a time, in the one state dir
 WORKSHOP_SKILLS = os.path.join(HOME, ".openclaw", "agents", "main", "agent", "workshop-skills")   # X6
-LA_DIR = os.path.join(HOME, "Library", "LaunchAgents")
+LA_DIR = P.user_services_dir()   # ~/Library/LaunchAgents (macOS); the plists systemd units come from (Linux)
 GBRAIN_MCP = "ai.altasystem.gbrain-mcp"                    # G1: the one shared `gbrain serve --http`
 GALAXY_JOB = "ai.altasystem.galaxy-status"                 # S5: `alta-map build` every 15 min (module galaxy)
 GBRAIN_MCP_URL = "http://127.0.0.1:3131/mcp"
@@ -345,8 +346,20 @@ def oc_bin():
     return os.environ.get("ALTA_BOOTSTRAP_OPENCLAW", "openclaw")
 
 
-def launchctl_bin():
-    return os.environ.get("ALTA_BOOTSTRAP_LAUNCHCTL", "/bin/launchctl")
+def svc_label(target):
+    return target.rsplit("/", 1)[-1]   # gui/<uid>/<label> -> label
+
+
+def svc_loaded(target):
+    return P.service_status(svc_label(target))
+
+
+def svc_restart(target):
+    return P.service_restart(svc_label(target))
+
+
+def svc_unload(target):
+    return P.service_unload(svc_label(target))
 
 
 def glab_api(path, method="GET", fields=None, host=DEFAULT_HOST):
@@ -2546,12 +2559,12 @@ def workflow_launchagent(argv):
         print("OK external-drive-ingest LaunchAgent rendered/linted (not loaded)")
         return 0
     target = f"gui/{os.getuid()}/{label}"
-    if run([launchctl_bin(), "print", target])[0] != 0:
+    if not svc_loaded(target):
         if mode != "apply":
             print("DIFF load " + label)
             return int(mode == "check")
-        rc, out, err = run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
-        if run([launchctl_bin(), "print", target])[0] != 0:
+        rc, out, err = P.service_bootstrap(dst)
+        if not svc_loaded(target):
             print(f"FAIL {label} not loaded: {rc} {(err or out).strip()[:160]}")
             return 1
     print("OK external-drive-ingest LaunchAgent installed and loaded")
@@ -3081,7 +3094,7 @@ def sb_autostart(opts, ctx):
         R.line("DIFF", w, f"install {short(dst)} (open -g -a Docker at login; absolute paths, plutil -lint OK)")
         status = "diff"
     target = f"gui/{os.getuid()}/{DOCKER_AUTOSTART}"
-    loaded = run([launchctl_bin(), "print", target])[0] == 0
+    loaded = svc_loaded(target)
     if not loaded:
         R.line("DIFF", w, f"load {DOCKER_AUTOSTART}")
         status = "diff"
@@ -3095,8 +3108,8 @@ def sb_autostart(opts, ctx):
         with open(dst, "x", encoding="utf-8") as f:   # 'x': never overwrites
             f.write(text)
     if not loaded:
-        rc, out, err = run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
-        if run([launchctl_bin(), "print", target])[0] != 0:
+        rc, out, err = P.service_bootstrap(dst)
+        if not svc_loaded(target):
             R.line("FAIL", w, f"{DOCKER_AUTOSTART} not loaded after bootstrap (exit {rc}: {(err or out).strip()[:120]})")
             return "fail"
     R.line("OK", w, f"{DOCKER_AUTOSTART} installed and loaded")
@@ -3582,7 +3595,7 @@ def s3_gbrain_serve(opts, ctx):
         R.line("DIFF", w, f"install {short(dst)} (absolute paths, plutil -lint OK)")
         status = "diff"
     target = f"gui/{os.getuid()}/{GBRAIN_MCP}"
-    loaded = run([launchctl_bin(), "print", target])[0] == 0
+    loaded = svc_loaded(target)
     if not loaded:
         R.line("DIFF", w, f"load {GBRAIN_MCP} (127.0.0.1:3131, one serve for every session)")
         status = "diff"
@@ -3596,8 +3609,8 @@ def s3_gbrain_serve(opts, ctx):
                 f.write(text)
         os.makedirs(os.path.join(HOME, "Library", "Logs", "gbrain-mcp"), exist_ok=True)   # launchd creates no log dir
         if not loaded:
-            rc, out, err = run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
-            if run([launchctl_bin(), "print", target])[0] != 0:
+            rc, out, err = P.service_bootstrap(dst)
+            if not svc_loaded(target):
                 R.line("FAIL", w, f"{GBRAIN_MCP} not loaded after bootstrap (exit {rc}: {(err or out).strip()[:120]})")
                 return "fail"
         R.line("OK", w, f"{GBRAIN_MCP} installed and loaded")
@@ -3719,7 +3732,7 @@ def s3_embeddings(opts, ctx):
     dst = os.path.join(LA_DIR, OLLAMA_JOB + ".plist")
     target = f"gui/{os.getuid()}/{OLLAMA_JOB}"
     present = os.path.exists(dst)
-    loaded = run([launchctl_bin(), "print", target])[0] == 0
+    loaded = svc_loaded(target)
     models = ollama_models(ob)
     miss = [m for m in (OLLAMA_EMBED, OLLAMA_CHAT) if models is None or m not in models]
     chat_off = chat_routes_to_set(prog)
@@ -3763,10 +3776,10 @@ def s3_embeddings(opts, ctx):
         os.makedirs(os.path.join(HOME, "Library", "Logs", "ollama"), exist_ok=True)
         with open(dst, "x", encoding="utf-8") as f:   # 'x': never overwrites
             f.write(text)
-    if run([launchctl_bin(), "print", target])[0] != 0:
-        run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
+    if not svc_loaded(target):
+        P.service_bootstrap(dst)
     elif ollama_models(ob) is None:   # loaded but not serving (an earlier run's spawn failed): start it again now
-        run([launchctl_bin(), "kickstart", "-k", target])
+        svc_restart(target)
     wait_s = float(os.environ.get("ALTA_BOOTSTRAP_OLLAMA_WAIT", "90"))
     poll = float(os.environ.get("ALTA_BOOTSTRAP_OLLAMA_POLL", "2"))
     t0 = time.time()
@@ -3799,15 +3812,15 @@ def s3_embeddings(opts, ctx):
         stopped = []
         for job in (GBRAIN_AUTOPILOT, GBRAIN_MCP):
             tgt = f"gui/{os.getuid()}/{job}"
-            if run([launchctl_bin(), "print", tgt])[0] == 0:
-                run([launchctl_bin(), "bootout", tgt])
+            if svc_loaded(tgt):
+                svc_unload(tgt)
                 stopped.append(job)
         try:
             rc, out, err = run([prog, "init", "--force", "--non-interactive", "--embedding-model", f"ollama:{OLLAMA_EMBED}",
                                 "--embedding-dimensions", "1024"], env=gbrain_env(prog), cwd=HOME, timeout=600)
         finally:
             for job in stopped:
-                run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", os.path.join(LA_DIR, job + ".plist")])
+                P.service_bootstrap(os.path.join(LA_DIR, job + ".plist"))
         if gbrain_get(prog, "embedding_model") != f"ollama:{OLLAMA_EMBED}" or gbrain_get(prog, "embedding_disabled") == "true":
             R.line("FAIL", w, f"gbrain init --force --embedding-model ollama:{OLLAMA_EMBED} did not turn embeddings on "
                    f"(exit {rc}): {redact((err or out).strip()[-200:])}")
@@ -3832,8 +3845,8 @@ def s3_embeddings(opts, ctx):
                    "`gbrain migrate embeddings --status` shows where it stopped (it resumes)")
             return "fail"
         mcp = f"gui/{os.getuid()}/{GBRAIN_MCP}"
-        if run([launchctl_bin(), "print", mcp])[0] == 0:
-            run([launchctl_bin(), "kickstart", "-k", mcp])   # the shared serve reads gbrain's config once at start
+        if svc_loaded(mcp):
+            svc_restart(mcp)   # the shared serve reads gbrain's config once at start
     R.line("OK", w, f"local Ollama: {OLLAMA_EMBED} + {OLLAMA_CHAT}, gbrain embeds with ollama:{OLLAMA_EMBED} ({how})")
     return "ok"
 
@@ -3858,7 +3871,7 @@ def s3_gbrain_autopilot(opts, ctx):
     dst = os.path.join(LA_DIR, GBRAIN_AUTOPILOT + ".plist")
     target = f"gui/{os.getuid()}/{GBRAIN_AUTOPILOT}"
     present = os.path.exists(dst)
-    loaded = run([launchctl_bin(), "print", target])[0] == 0
+    loaded = svc_loaded(target)
     if present and loaded:
         R.line("OK", w, f"{GBRAIN_AUTOPILOT} present and loaded")
         return "ok"
@@ -3885,9 +3898,9 @@ def s3_gbrain_autopilot(opts, ctx):
         if rc != 0:
             R.line("FAIL", w, f"gbrain autopilot --install failed (exit {rc}): {redact((err or out).strip()[-200:])}")
             return "fail"
-    if os.path.exists(dst) and run([launchctl_bin(), "print", target])[0] != 0:
-        run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
-    if not os.path.exists(dst) or run([launchctl_bin(), "print", target])[0] != 0:
+    if os.path.exists(dst) and not svc_loaded(target):
+        P.service_bootstrap(dst)
+    if not os.path.exists(dst) or not svc_loaded(target):
         R.line("FAIL", w, f"{GBRAIN_AUTOPILOT} not present and loaded after gbrain autopilot --install "
                "(look at `gbrain autopilot --status`)")
         return "fail"
@@ -3954,7 +3967,7 @@ def s5_galaxy(opts, ctx):
         return "fail"
     amap, index, dst, logdir = galaxy_paths()
     target = f"gui/{os.getuid()}/{GALAXY_JOB}"
-    loaded = run([launchctl_bin(), "print", target])[0] == 0
+    loaded = svc_loaded(target)
     if loaded:
         if os.path.exists(dst) and open(dst, encoding="utf-8").read() != text:
             R.line("WARN", w, f"{short(dst)} differs from the rendered template: kept as it is")
@@ -3999,8 +4012,8 @@ def s5_galaxy(opts, ctx):
         os.makedirs(LA_DIR, exist_ok=True)
         with open(dst, "x", encoding="utf-8") as f:   # 'x': never overwrites
             f.write(text)
-    rc, out, err = run([launchctl_bin(), "bootstrap", f"gui/{os.getuid()}", dst])
-    if run([launchctl_bin(), "print", target])[0] != 0:
+    rc, out, err = P.service_bootstrap(dst)
+    if not svc_loaded(target):
         R.line("FAIL", w, f"{GALAXY_JOB} not loaded after bootstrap (exit {rc}: {(err or out).strip()[:120]})")
         return "fail"
     R.line("OK", w, f"galaxy page built and {GALAXY_JOB} loaded: open {short(index)}")
