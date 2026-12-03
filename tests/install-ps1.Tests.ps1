@@ -23,10 +23,9 @@ BeforeAll {
 }
 
 Describe "install.ps1 helpers" {
-    It "pins the same Engine release as install.sh" {
-        $sh = Get-Content -Raw (Join-Path $script:Root "install.sh")
-        $sh -match 'ENGINE_SHA_RELEASE="([0-9a-f]{40})"' | Should -BeTrue
-        $AltaEngineShaRelease | Should -Be $Matches[1]
+    It "keeps no Engine pin of its own: install.sh's ENGINE_SHA_RELEASE is the one" {
+        (Get-Content -Raw (Join-Path $script:Root "install.ps1")) | Should -Not -Match "[0-9a-f]{40}"
+        (Get-Content -Raw (Join-Path $script:Root "install.sh")) | Should -Match 'ENGINE_SHA="\$\{ALTA_ENGINE_SHA-\$ENGINE_SHA_RELEASE\}"'
     }
     It "parses --answers both ways and refuses anything else" {
         (ConvertFrom-AltaArgs -ArgList @("--answers", "eyJhIjoxfQ")).Answers | Should -Be "eyJhIjoxfQ"
@@ -160,7 +159,7 @@ Describe "install.ps1 flow (mocked Windows)" {
         $global:F.Interactive | Should -BeNullOrEmpty
         $resume = Get-Content -Raw (Join-Path $env:LOCALAPPDATA "Alta/resume.json") | ConvertFrom-Json
         $resume.ALTA_ANSWERS | Should -Be "eyJkYWVtb25fbmFtZSI6Ik5vdmEifQ"
-        $resume.ALTA_ENGINE_SHA | Should -Be $AltaEngineShaRelease
+        $resume.PSObject.Properties.Name | Should -Not -Contain "ALTA_ENGINE_SHA"
         $resume.ALTA_MODEL | Should -Be "local"
     }
 
@@ -187,10 +186,10 @@ Describe "install.ps1 flow (mocked Windows)" {
         $i = $global:F.Interactive
         $i.Args | Should -Be '-d Ubuntu-24.04 -u marialopez --cd ~ --exec bash -lc curl -fsSL $ALTA_INSTALL_URL | bash'
         $i.Url | Should -Be "https://os.altasystem.ai/install"
-        $i.Sha | Should -Be $AltaEngineShaRelease
+        $i.Sha | Should -BeNullOrEmpty
         $i.Answers | Should -Be "eyJkYWVtb25fbmFtZSI6Ik5vdmEifQ"
         $i.WSLENV -split ":" | Should -Contain "ALTA_ANSWERS/u"
-        $i.WSLENV -split ":" | Should -Contain "ALTA_ENGINE_SHA/u"
+        $i.WSLENV -split ":" | Should -Not -Contain "ALTA_ENGINE_SHA/u"
         $i.WSLENV -split ":" | Should -Contain "ALTA_INSTALL_URL/u"
         $i.Sudoers | Should -Be "marialopez ALL=(ALL) NOPASSWD:ALL"
         $global:F.Sudoers | Should -BeNullOrEmpty
@@ -217,6 +216,15 @@ Describe "install.ps1 flow (mocked Windows)" {
         Invoke-AltaInstall -ArgList @() 6>$null | Should -Be 0
         $global:F.Restarted | Should -BeFalse
         $global:F.RunOnce | Should -Not -BeNullOrEmpty
+    }
+
+    It "passes an approved ALTA_ENGINE_SHA on to install.sh through the environment" {
+        New-FakeWorld -Distros @("Ubuntu-24.04") -User "maria"
+        $env:ALTA_ENGINE_SHA = "0123456789abcdef0123456789abcdef01234567"
+        Invoke-AltaInstall -ArgList @() 6>$null | Should -Be 0
+        $global:F.Interactive.Sha | Should -Be "0123456789abcdef0123456789abcdef01234567"
+        $global:F.Interactive.WSLENV -split ":" | Should -Contain "ALTA_ENGINE_SHA/u"
+        $global:F.Interactive.Args | Should -Not -Match "0123456789abcdef"
     }
 
     It "re-run on a set-up PC changes nothing and asks nothing" {

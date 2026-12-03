@@ -3,7 +3,7 @@
 # Usage (Windows PowerShell, as your normal user, NOT "Run as administrator"):
 #   irm https://os.altasystem.ai/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://os.altasystem.ai/install.ps1))) --answers <base64url JSON>
-# Env: ALTA_ANSWERS (same as --answers), ALTA_ENGINE_SHA (default: the release pinned below, the same as install.sh),
+# Env: ALTA_ANSWERS (same as --answers), ALTA_ENGINE_SHA (default: the release install.sh pins, ENGINE_SHA_RELEASE),
 #      ALTA_WSL_DISTRO (default: an existing Ubuntu, else Ubuntu-24.04), ALTA_WSL_USER (default: your Windows user name),
 #      and the other ALTA_* of install.sh (ALTA_MODEL, ALTA_OWNER...), passed on to it through the environment.
 #
@@ -23,7 +23,6 @@
 # token is typed into install.sh / the Alta window inside Linux, never read here.
 # uninstall.ps1 removes what this script adds; it removes the distribution only if you confirm.
 
-$AltaEngineShaRelease = "fbd894a87827cb1a6302c27bab5fdcb62ed7c003"   # the same release as ENGINE_SHA_RELEASE in install.sh
 $AltaInstallPs1Url = "https://os.altasystem.ai/install.ps1"
 $AltaInstallShUrl = "https://os.altasystem.ai/install"
 $AltaDefaultDistro = "Ubuntu-24.04"
@@ -302,7 +301,7 @@ function Invoke-AltaInstall {
     $resume = Read-AltaJson -Path $resumePath
     foreach ($k in $resume.Keys) { if (-not [Environment]::GetEnvironmentVariable($k)) { Set-Item -Path "env:$k" -Value $resume[$k] } }
     if ($parsed.Answers) { $env:ALTA_ANSWERS = $parsed.Answers }
-    if (-not $env:ALTA_ENGINE_SHA) { $env:ALTA_ENGINE_SHA = $AltaEngineShaRelease }
+    # The Engine pin stays install.sh's (ENGINE_SHA_RELEASE): one place to bump. ALTA_ENGINE_SHA, if set, is passed on.
     $state = Read-AltaJson -Path $statePath
 
     Write-AltaStep "Checking this PC"
