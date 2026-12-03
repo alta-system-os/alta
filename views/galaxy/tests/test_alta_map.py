@@ -65,7 +65,8 @@ class AltaMapTest(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="alta-map-test-")
         self.env = {"ALTA_MAP_HOME": os.path.join(self.tmp, "out"), "ALTA_CONFIG_DIR": os.path.join(self.tmp, "cfg"),
                     "ALTA_SYSTEM_TOML": os.path.join(self.tmp, "cfg", "system.toml"), "ALTA_OS_REPO": "",
-                    "ALTA_OWNER": "", "HOME": self.tmp}
+                    "ALTA_OWNER": "", "HOME": self.tmp,
+                    "ALTA_AUTOMATIONS_LIST": ""}   # no test reads a real Gateway
         # an OS repo with a MANIFEST, under <root>/tester-system/tester-os
         self.root = os.path.join(self.tmp, "root")
         self.os_repo = os.path.join(self.root, "tester-system", "tester-os")
@@ -425,6 +426,46 @@ class AltaMapTest(unittest.TestCase):
             self.assertNotIn("PRIVATE-", text)
         self.assertNotIn("PRIVATE-", json.dumps(m))
         self.assertIn("pulsarHost", page)
+
+    def test_pulsars_from_gateway_on_fresh_install(self):
+        # a fresh install has no automations export in the OS repo: the Gateway's list (every page) is the source.
+        # Its copy wins over the repo's on id, its run record gives the state, the MANIFEST names the module by name,
+        # and nothing but id, name, enabled, agentId, schedule and state is kept.
+        import time
+        bindir = os.path.join(self.tmp, "bin")
+        os.makedirs(bindir)
+        now = int(time.time() * 1000)
+        p1 = {"jobs": [{"id": "g1", "name": "Daemon \u00b7 rhythm", "agentId": "main", "enabled": True,
+                        "schedule": {"kind": "every", "everyMs": 1800000}, "payload": {"message": "PRIVATE-PAYLOAD"},
+                        "state": {"consecutiveErrors": 0, "lastRunStatus": "ok", "nextRunAtMs": now + 60000}}],
+              "offset": 0, "limit": 1, "hasMore": True, "nextOffset": 1, "total": 2}
+        p2 = {"jobs": [{"id": "g2", "name": "Memory Dreaming", "agentId": "main", "enabled": True,
+                        "description": "PRIVATE-DESC", "schedule": {"kind": "cron", "expr": "0 3 * * *"},
+                        "state": {"consecutiveErrors": 2, "lastRunStatus": "error"}}],
+              "offset": 1, "limit": 1, "hasMore": False, "total": 2}
+        open(os.path.join(bindir, "p1.json"), "w").write(json.dumps(p1))
+        open(os.path.join(bindir, "p2.json"), "w").write(json.dumps(p2))
+        oc = os.path.join(bindir, "openclaw")
+        open(oc, "w").write('#!/bin/sh\ncase "$1" in automations) cat "%s/p1.json";; gateway) cat "%s/p2.json";; '
+                            '*) exit 3;; esac\n' % (bindir, bindir))
+        os.chmod(oc, 0o755)
+        open(os.path.join(self.os_repo, "MANIFEST.yaml"), "w").write(MANIFEST.replace(
+            'ok-mod:      {layer: catalogue, phase: run, check: ["true"], requires: {bins: [sh]}}',
+            'ok-mod:      {layer: catalogue, phase: run, check: ["true"], requires: {bins: [sh]}, '
+            'automations: [{name: "Memory Dreaming"}]}'))
+        self.env.pop("ALTA_AUTOMATIONS_LIST")
+        self.env.update(ALTA_OPENCLAW_BIN=oc, ALTA_LAUNCHAGENTS_DIR=os.path.join(self.tmp, "none"))
+        m = self.collect("--os-repo", self.os_repo, "--no-checks")
+        a = {x["id"]: x for x in m["automations"]}
+        self.assertEqual(sorted(a), ["g1", "g2"])
+        self.assertEqual((a["g1"]["period_s"], a["g1"]["state"], a["g1"]["prov"]), (1800, "ok", "measured"))
+        self.assertEqual((a["g2"]["module"], a["g2"]["state"], a["g2"]["times"]), ("ok-mod", "error", ["03:00"]))
+        cache = os.path.join(self.env["ALTA_MAP_HOME"], "automations-live.json")
+        self.assertTrue(os.path.exists(cache))
+        page, d, site = self.galaxy_build()
+        self.assertEqual(sorted(p["id"] for p in d["live"]["pulsars"]), ["auto:g1", "auto:g2"])
+        for text in (json.dumps(m), open(cache).read(), open(os.path.join(site, "galaxy-data.json")).read()):
+            self.assertNotIn("PRIVATE-", text)
 
     def test_live_map_and_lens_pages(self):
         # phase 1-3: build writes the Body and Cycles pages next to the galaxy; `live --json` returns the galaxy, body

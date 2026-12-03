@@ -145,13 +145,16 @@ Rules (`galaxy_data.py`):
   for the larger world size. Tune with `focusLayout` in the drawing (width, height, inputs, memory, companies).
 - Pulsars (live Alta Map, phase 0): `alta-map collect` writes `automations` into `system-map.json`, one row per
   OpenClaw automation of the OS repo export (`automations/*.json`: name, agent, enabled, schedule; never the payload or
-  description) and per installed `~/Library/LaunchAgents/ai.altasystem.*.plist` with a StartInterval or
+  description), every job the OpenClaw Gateway lists (`openclaw automations list --all --json`, all pages, cached 60 s
+  in `automations-live.json`; a fresh install has no export, so this is its only source; on the same id the Gateway's
+  copy wins and its run record, `consecutiveErrors` / `lastRunStatus`, marks it `error`) and per installed `~/Library/LaunchAgents/ai.altasystem.*.plist` with a StartInterval or
   StartCalendarInterval (KeepAlive services are not pulsars). The module is the MANIFEST module whose `automations`
   names it (by id or name); the period is the schedule's average gap (cron estimated); the state is `idle` when
   disabled, `error` / `warn` when the pulse's fresh `status.json` (under 3 h) lists it as failing / overdue, else `ok`.
   `galaxy_data.py` turns the enabled ones into `live.pulsars` (they replace the legacy collector's list), and the page
   hangs each on the planet or moon showing its module, else its core agent, else the owner's brain. Overrides for
-  tests: `ALTA_LIFECYCLE_STATUS`, `ALTA_LAUNCHAGENTS_DIR`.
+  tests: `ALTA_LIFECYCLE_STATUS`, `ALTA_LAUNCHAGENTS_DIR`, `ALTA_AUTOMATIONS_LIST` (a listing file, `""` = none),
+  `ALTA_OPENCLAW_BIN`.
 - Peers (`[peers]` of system.toml): one opaque galaxy each in a `peerSlots` frame: a sun with the name, an
   "peer · via alta-exchange" under its name, nothing inside. No lane is drawn between galaxies (the station already
   links them; {{OWNER_NAME}} 2026-11-25); the page still supports lanes of type `exchange` if a drawing adds them.

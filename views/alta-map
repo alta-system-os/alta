@@ -623,9 +623,88 @@ def launchagent_schedule(pl):
     return (round(7 * 86400 / per_week) if per_week else None), (sorted(times) or None)
 
 
+LIVE_JOBS_TTL = 60          # s: the Gateway list is cached in OUT_DIR so `live` (every 10 s) stays fast
+LIVE_JOBS_MAX_PAGES = 50
+
+
+def openclaw_bin():
+    if os.environ.get("ALTA_OPENCLAW_BIN"):
+        return os.environ["ALTA_OPENCLAW_BIN"]
+    extra = [os.path.join(HOME, ".openclaw", "bin"), os.path.join(HOME, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+    return shutil.which("openclaw", path=":".join(extra + [os.environ.get("PATH", "")]))
+
+
+def live_jobs():
+    """(jobs, error) from the Gateway: every automation, enabled or not, every page (cron.list offset / nextOffset,
+    as in alta-bootstrap list_jobs). A fresh install has no export in the OS repo, so this is the only source of
+    the owner's jobs. ALTA_AUTOMATIONS_LIST=<file> reads that listing instead (tests; "" turns the Gateway off).
+    Only id, name, enabled, agentId, schedule and state are kept: never a payload or a description."""
+    keep = lambda js: [{k: j.get(k) for k in ("id", "name", "enabled", "agentId", "schedule", "state")}
+                       for j in js if isinstance(j, dict)]
+    ov = os.environ.get("ALTA_AUTOMATIONS_LIST")
+    if ov is not None:
+        if not ov:
+            return [], None
+        try:
+            with open(ov, encoding="utf-8") as f:
+                d = json.load(f)
+            return keep(d.get("jobs") if isinstance(d, dict) else d or []), None
+        except (OSError, ValueError, AttributeError) as e:
+            return None, str(e)
+    cache = os.path.join(OUT_DIR, "automations-live.json")
+    try:
+        if time.time() - os.path.getmtime(cache) < LIVE_JOBS_TTL:
+            with open(cache, encoding="utf-8") as f:
+                return json.load(f), None
+    except (OSError, ValueError):
+        pass
+    oc = openclaw_bin()
+    if not oc:
+        return None, "openclaw not found"
+
+    def call(argv):
+        rc, out, err = sh([oc] + argv + ["--json"], timeout=20)
+        if rc:
+            return None, (err or out).strip()[-200:] or "exit %s" % rc
+        try:
+            return json.loads(out or "null"), None
+        except ValueError:
+            return None, "unparsable JSON from openclaw %s" % argv[0]
+    page, err = call(["automations", "list", "--all"])
+    if page is None:
+        return None, err
+    if not isinstance(page, dict):
+        jobs = list(page or [])
+    else:
+        jobs, pages = list(page.get("jobs") or []), 1
+        while page.get("hasMore"):
+            nxt = page.get("nextOffset")
+            if not isinstance(nxt, int) or nxt <= int(page.get("offset") or 0) or pages >= LIVE_JOBS_MAX_PAGES:
+                return None, "automations list: paging stopped at page %d" % pages
+            params = {"includeDisabled": True, "offset": nxt}
+            if page.get("limit"):
+                params["limit"] = page["limit"]
+            page, err = call(["gateway", "call", "cron.list", "--params", json.dumps(params)])
+            if not isinstance(page, dict):
+                return None, err or "automations list: page is not an object"
+            jobs += page.get("jobs") or []
+            pages += 1
+    jobs = keep(jobs)
+    try:
+        os.makedirs(OUT_DIR, exist_ok=True)
+        tmp = cache + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(jobs, f)
+        os.replace(tmp, cache)
+    except OSError:
+        pass
+    return jobs, None
+
+
 def collect_automations(si, mods):
     """The system's scheduled work, one row per automation (OpenClaw export in <os repo>/automations/*.json) and per
-    installed ai.altasystem LaunchAgent with a schedule. Schedules and the module come from the repo (declared); the
+    installed ai.altasystem LaunchAgent with a schedule, plus every job the OpenClaw Gateway lists (a fresh install has no
+    export yet; the Gateway's copy wins on id, its run record gives the state). The module comes from the MANIFEST; the
     state is measured from the pulse's failing / overdue lists when its status.json is fresh. Never reads a message,
     a payload or a description (they can hold private text)."""
     warns, rows = [], []
@@ -650,6 +729,7 @@ def collect_automations(si, mods):
             return "warn"
         return "ok"
 
+    jobs = {}                            # id -> (job, source file or None); the repo export first, the Gateway wins
     for p in sorted(glob.glob(os.path.join(si["os_repo"], "automations", "*.json"))):
         try:
             with open(p, encoding="utf-8") as f:
@@ -657,9 +737,17 @@ def collect_automations(si, mods):
         except (OSError, ValueError) as e:
             warns.append("%s unreadable: %s" % (tilde(p), e))
             continue
-        if not isinstance(j, dict) or not j.get("id"):
-            continue
-        jid, name, sc = str(j["id"]), str(j.get("name") or j["id"]), j.get("schedule") or {}
+        if isinstance(j, dict) and j.get("id"):
+            jobs[str(j["id"])] = (j, tilde(p))
+    live, lerr = live_jobs()
+    if lerr:
+        warns.append("OpenClaw automations not read: %s" % lerr)
+    now_ms = time.time() * 1000
+    for j in live or []:
+        if isinstance(j, dict) and j.get("id"):
+            jobs[str(j["id"])] = (j, None)
+    for jid, (j, srcf) in sorted(jobs.items(), key=lambda kv: str(kv[1][0].get("name") or kv[0])):
+        name, sc = str(j.get("name") or jid), j.get("schedule") or {}
         kind, period, times = sc.get("kind"), None, None
         sched = {"kind": kind, "tz": sc.get("tz")}
         if kind == "every" and isinstance(sc.get("everyMs"), (int, float)) and sc["everyMs"] > 0:
@@ -671,11 +759,20 @@ def collect_automations(si, mods):
             if period is None:
                 warns.append("automation %s: cron expression %r does not parse" % (name, sc["expr"]))
         enabled = bool(j.get("enabled"))
+        st = state(enabled, jid, name)
+        js = j.get("state") if srcf is None and isinstance(j.get("state"), dict) else None
+        if js and enabled:               # the Gateway's own run record: measured now
+            if (js.get("consecutiveErrors") or 0) > 0 or str(js.get("lastRunStatus") or "") in ("error", "failed"):
+                st = "error"
+            elif st == "ok" and isinstance(js.get("nextRunAtMs"), (int, float)) and period \
+                    and now_ms - js["nextRunAtMs"] > max(900, period * 0.5) * 1000:
+                st = "warn"
         rows.append({"id": jid, "kind": "automation", "name": name, "agent": j.get("agentId"), "enabled": enabled,
                      "schedule": sched, "period_s": period, "times": times,
-                     "module": by_id.get(jid) or by_name.get(name), "state": state(enabled, jid, name),
-                     "prov": "measured" if measured and enabled else "declared", "measured_at": measured if enabled else None,
-                     "src": {"file": tilde(p), "key": "schedule"}})
+                     "module": by_id.get(jid) or by_name.get(name), "state": st,
+                     "prov": "measured" if (js or measured) and enabled else "declared",
+                     "measured_at": (now_iso() if js else measured) if enabled else None,
+                     "src": {"file": srcf, "key": "schedule"} if srcf else {"cmd": "openclaw automations list", "key": jid}})
     la_dir = os.environ.get("ALTA_LAUNCHAGENTS_DIR") or os.path.join(HOME, "Library", "LaunchAgents")
     for p in sorted(glob.glob(os.path.join(la_dir, "ai.altasystem.*.plist"))):
         try:
