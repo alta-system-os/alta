@@ -394,7 +394,7 @@ function Invoke-AltaInstall {
             # stdin only: never argv, never a file.
             $r = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' | /usr/sbin/chpasswd") -InputText "${linuxUser}:$pw"
             $pw = $null; $pw2 = $null
-            if ($r.Code -ne 0) { Write-Host "    FAIL could not set the password of $linuxUser" -ForegroundColor Red; return 1 }
+            if ($r.Code -ne 0) { Write-Host "    FAIL could not set the password of $linuxUser (chpasswd exited $($r.Code)): $($r.Out)" -ForegroundColor Red; return 1 }
             $created = $true
             Write-AltaOk "$linuxUser created (member of sudo)"
         }

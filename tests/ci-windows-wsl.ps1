@@ -30,6 +30,7 @@ function Get-DistroState {
 }
 
 $distro = "Ubuntu-24.04"
+$script:Watcher = $null
 $env:ALTA_MODEL = "local"; $env:ALTA_LOCAL_MODEL = "qwen3:0.6b"; $env:ALTA_OWNER = "test"; $env:ALTA_GROUP = "test-os"
 $env:ALTA_TELEGRAM = "skip"; $env:ALTA_NO_ANIM = "1"; $env:SKIP_GUI_APPS = "1"
 $script:Password = [Convert]::ToBase64String((1..18 | ForEach-Object { [byte](Get-Random -Maximum 256) }))
@@ -76,6 +77,13 @@ $t0 = Get-Date
 $rc = Invoke-AltaInstall -ArgList @()
 Write-Info "install.ps1 took $([int]((Get-Date) - $t0).TotalMinutes) min"
 Test-Check "install.ps1 (and install.sh inside WSL) exit 0" ($rc -eq 0) "rc=$rc"
+if ($rc -ne 0) {
+    # What reaches Linux on stdin from Windows PowerShell 5.1, and what chpasswd says (a throwaway user and password).
+    foreach ($cmd in @("od -c | head -3", "tr -d '\r' | od -c | head -3", "id ci-probe || /usr/sbin/useradd ci-probe; tr -d '\r' | /usr/sbin/chpasswd; echo rc=`$?")) {
+        $d = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", $cmd) -InputText "ci-probe:Probe-Only-123"
+        Write-Info "stdin probe [$cmd] code $($d.Code): $($d.Out -replace "`n", ' | ')"
+    }
+}
 $log = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tail -c 6000 /tmp/alta-install.typescript | tr -d '\r'")).Out
 Write-Host "---- end of install.sh output ----"; Write-Host $log; Write-Host "----"
 Test-Check "$distro registered and on WSL 2" ((Get-AltaWslVersion -VerboseList (Invoke-Wsl -Arguments @("-l", "-v")).Out -Distro $distro) -eq 2)
