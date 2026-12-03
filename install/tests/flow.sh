@@ -67,10 +67,10 @@ printf '#!/bin/bash\necho "apt-get $*" >> "$CALLS"\n' > "$L/bin/apt-get"; chmod 
 out="$(HOME="$L/home" CALLS="$L/calls" PATH="$L/bin" /bin/bash "$TMP/linux.sh" 2>&1)"
 prof="$(cat "$L/home/.profile")"
 [ "$(grep -c '^sudo -n apt-get update' "$L/calls")" = 1 ] && grep -q '^sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q git$' "$L/calls" \
-  && grep -q 'apt-get install -y -q python3$' "$L/calls" && grep -q 'packages from apt' <<<"$out" \
+  && grep -q 'apt-get install -y -q python3$' "$L/calls" && grep -q 'apt-get install -y -q unzip$' "$L/calls" && grep -q 'packages from apt' <<<"$out" \
   && [ "$(grep -c '>>> alta-system >>>' <<<"$prof")" = 1 ] && grep -q '^keep me$' <<<"$prof" && ! grep -q 'brew shellenv' <<<"$prof" \
   && grep -q 'PATH block written to .*/.profile' <<<"$out" \
-  && ok "Linux packages: git and python3 via sudo -n apt-get (one update), PATH block once in ~/.profile, no brew line" \
+  && ok "Linux packages: git, python3 and unzip via sudo -n apt-get (one update), PATH block once in ~/.profile, no brew line" \
   || { bad "Linux packages"; echo "$out"; cat "$L/calls"; echo "$prof"; }
 grep -q 'MINGW\*|MSYS\*|CYGWIN\*) die "Windows: install WSL2' "$SRC" && grep -q '/run/systemd/system' "$SRC" \
   && ok "preflight: Windows points to WSL2, Linux needs systemd running" || bad "preflight OS cases"

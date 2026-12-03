@@ -486,10 +486,10 @@ linux_packages() {
   elif command -v dnf >/dev/null 2>&1; then mgr=dnf
   else die "No package manager found (apt, dnf or Homebrew): install git and python3, then run this command again."; fi
   ok "packages from $mgr"
-  for f in git python3; do
+  for f in git python3 unzip; do   # unzip: the Bun installer needs it
     if command -v "$f" >/dev/null 2>&1; then ok "$f"; continue; fi
     case "$mgr" in
-      brew) "$lb" install --quiet "$( [ "$f" = python3 ] && echo python@3.13 || echo git)" ;;
+      brew) "$lb" install --quiet "$( [ "$f" = python3 ] && echo python@3.13 || echo "$f")" ;;
       apt) { [ -n "${APT_UPDATED:-}" ] || { sudo -n apt-get update -q >/dev/null; APT_UPDATED=1; }; } \
              && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$f" ;;
       dnf) sudo -n dnf install -y -q "$f" ;;
