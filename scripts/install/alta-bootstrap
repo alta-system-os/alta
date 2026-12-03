@@ -3813,7 +3813,7 @@ def embeddings_choice(opts, prog, cur):
         return "cloud", "kept"
     default = "cloud" if keyed else "ollama"
     if opts["mode"] == "apply":
-        a = (ask("Brain embeddings: ollama (local, nothing leaves this Mac) or cloud (your OpenAI/Voyage key)",
+        a = (ask(f"Brain embeddings: ollama (local, nothing leaves {P.HERE}) or cloud (your OpenAI/Voyage key)",
                  default=default, opts=opts) or "").strip().lower()
         if a:
             return a, "asked"
