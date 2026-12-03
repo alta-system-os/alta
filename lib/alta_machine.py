@@ -467,10 +467,14 @@ def h3_packages(m):
             o.ok(f)
         elif not m.writes:
             o.diff(P.pkg_hint(f))
-        elif P.pkg_install(f)[0]:
-            o.ok(f"{f} (installed)")
         else:
-            o.warn(f"{P.pkg_hint(f)} failed")
+            done, rc = P.pkg_install(f)
+            if done:
+                o.ok(f"{f} (installed)")
+            elif rc == 2:   # Linux: not packaged by the distribution
+                o.warn(f"{f} is not packaged here: {P.pkg_hint(f)}")
+            else:
+                o.warn(f"{P.pkg_hint(f)} failed")
 
 
 def h4_apps(m):
