@@ -1027,7 +1027,8 @@ def oc_answers(m):
                 final = json.loads(out).get("final") or ""
             except (ValueError, AttributeError):
                 final = ""
-            if isinstance(final, str) and "smoke-ok" in final:
+            # a small local model paraphrases: "Smoke OK." (qwen3:0.6b, Ubuntu VM, 2026-12-03) is an answer too
+            if isinstance(final, str) and "smokeok" in re.sub(r"[^a-z]", "", final.lower()):
                 m.oc_live = True
                 break
             if not re.search(r"offline maintenance|retry when it finishes", out, re.I):
