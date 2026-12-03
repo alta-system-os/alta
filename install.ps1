@@ -29,6 +29,8 @@ $AltaDefaultDistro = "Ubuntu-24.04"
 $AltaTaskName = "Alta System WSL keepalive"
 $AltaRunOnceName = "AltaSystemInstall"
 $AltaMinBuild = 19045
+# Linux-side filter for text piped from Windows PowerShell 5.1: drops the UTF-8 BOM it prepends and the CR of each line.
+$AltaStdinClean = 'sed -e ''1s/^\xEF\xBB\xBF//'' -e ''s/\r$//'''
 # The ALTA_* install.sh reads, passed on through WSLENV (env, never argv). Secrets are not in this list.
 $AltaForwardVars = @("ALTA_ANSWERS", "ALTA_ENGINE_SHA", "ALTA_WITH", "ALTA_MODEL", "ALTA_LOCAL_MODEL", "ALTA_OWNER",
     "ALTA_GROUP", "ALTA_BOOTSTRAP_COMPANY", "ALTA_COMPUTER_NAME", "ALTA_HOST_NAME", "ALTA_TELEGRAM", "ALTA_NO_ANIM",
@@ -37,7 +39,7 @@ $AltaForwardVars = @("ALTA_ANSWERS", "ALTA_ENGINE_SHA", "ALTA_WITH", "ALTA_MODEL
 # ---------- Wrappers around the system (mocked by tests/install-ps1.Tests.ps1) ----------
 function Invoke-Wsl {
     # wsl.exe with UTF-8 output; optional stdin text (LF line ends). Returns @{ Code; Out }.
-    # Windows PowerShell 5.1 ends piped text with CRLF: the Linux side strips CR (tr -d '\r') where stdin matters.
+    # Windows PowerShell 5.1 pipes text with a UTF-8 BOM and CRLF ends: the Linux side reads stdin through $AltaStdinClean.
     param([string[]]$Arguments, [string]$InputText)
     $ErrorActionPreference = "Continue"   # 5.1 turns native stderr into errors under Stop
     $env:WSL_UTF8 = "1"
@@ -392,7 +394,7 @@ function Invoke-AltaInstall {
                 Write-AltaWarn "the two passwords differ or are empty, try again"
             }
             # stdin only: never argv, never a file.
-            $r = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' | /usr/sbin/chpasswd") -InputText "${linuxUser}:$pw"
+            $r = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "$AltaStdinClean | /usr/sbin/chpasswd") -InputText "${linuxUser}:$pw"
             $pw = $null; $pw2 = $null
             if ($r.Code -ne 0) { Write-Host "    FAIL could not set the password of $linuxUser (chpasswd exited $($r.Code)): $($r.Out)" -ForegroundColor Red; return 1 }
             $created = $true
@@ -409,7 +411,7 @@ function Invoke-AltaInstall {
     $m1 = Merge-AltaIni -Text $conf -Section "boot" -Key "systemd" -Value "true"
     $m2 = Merge-AltaIni -Text $m1.Text -Section "user" -Key "default" -Value $linuxUser
     if ($m1.Changed -or $m2.Changed) {
-        $r = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' > /etc/wsl.conf.alta && mv /etc/wsl.conf.alta /etc/wsl.conf") -InputText $m2.Text
+        $r = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "$AltaStdinClean > /etc/wsl.conf.alta && mv /etc/wsl.conf.alta /etc/wsl.conf") -InputText $m2.Text
         if ($r.Code -ne 0) { Write-Host "    FAIL could not write /etc/wsl.conf: $($r.Out)" -ForegroundColor Red; return 1 }
         $restart = $true
         Write-AltaOk "/etc/wsl.conf: systemd=true, default user $linuxUser"
@@ -452,7 +454,7 @@ function Invoke-AltaInstall {
     $sudoers = "/etc/sudoers.d/alta-install"
     if ($created) {
         # The password was just chosen here: sudo does not ask it again during this install. Removed right after.
-        [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' > $sudoers.tmp && chmod 0440 $sudoers.tmp && /usr/sbin/visudo -cqf $sudoers.tmp && mv $sudoers.tmp $sudoers") -InputText "$linuxUser ALL=(ALL) NOPASSWD:ALL")
+        [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "$AltaStdinClean > $sudoers.tmp && chmod 0440 $sudoers.tmp && /usr/sbin/visudo -cqf $sudoers.tmp && mv $sudoers.tmp $sudoers") -InputText "$linuxUser ALL=(ALL) NOPASSWD:ALL")
     }
     $url = $AltaInstallShUrl; if ($env:ALTA_INSTALL_URL) { $url = $env:ALTA_INSTALL_URL }
     $savedWslEnv = $env:WSLENV

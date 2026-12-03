@@ -46,9 +46,9 @@ function Invoke-WslInteractive {
     param([string[]]$Arguments)
     $user = $Arguments[[Array]::IndexOf($Arguments, "-u") + 1]
     $shim = "#!/bin/sh`necho `"`$1`" > /tmp/alta-opened-url`n"
-    [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' > /usr/local/bin/wslview && chmod 755 /usr/local/bin/wslview && rm -f /tmp/alta-opened-url") -InputText $shim)
+    [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "$AltaStdinClean > /usr/local/bin/wslview && chmod 755 /usr/local/bin/wslview && rm -f /tmp/alta-opened-url") -InputText $shim)
     $run = "#!/bin/bash`ncd ~`nyes y | script -qfec 'curl -fsSL `"`$ALTA_INSTALL_URL`" | bash' /tmp/alta-install.typescript`n"
-    [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' > /tmp/alta-ci-run.sh && chmod 755 /tmp/alta-ci-run.sh") -InputText $run)
+    [void](Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "$AltaStdinClean > /tmp/alta-ci-run.sh && chmod 755 /tmp/alta-ci-run.sh") -InputText $run)
     $script:Watcher = Start-Job -ArgumentList $distro -ScriptBlock {
         param($d)
         $env:WSL_UTF8 = "1"
