@@ -44,5 +44,24 @@ t "another account allowed: says so" zsh -c "$AG connect --email owner@example.c
 rm $FAKE_GOG/mismatch
 t "disconnect: gog forgets the account" zsh -c "$AG disconnect --json | grep -q '\"email\": \"owner@example.com\"' && [[ ! -e $FAKE_GOG/account.json && ! -e $HOME/.config/alta/google/account.json ]]"
 t "status after disconnect: missing" zsh -c "$AG status --json | grep -q '\"state\": \"missing\"'"
+# install.sh: Claude Code registration survives a ~/.claude.json written by another session at the same moment
+mkdir -p $T/bin $T/reg
+cat > $T/bin/claude <<'SH'
+#!/bin/zsh
+# fake claude: `mcp add` fails $FAIL_ADDS times (a concurrent config write), then records the entry
+c=$FAKE_REG/count; n=$(cat $c 2>/dev/null || print 0)
+case "$1 $2" in
+  "mcp get") [[ -e $FAKE_REG/added ]] ;;
+  "mcp add") if (( n < FAIL_ADDS )); then print $((n+1)) > $c; print -u2 "Error: config file changed while saving"; exit 1; fi
+             touch $FAKE_REG/added ;;
+  *) exit 0 ;;
+esac
+SH
+chmod +x $T/bin/claude
+print '#!/bin/sh\nexit 0' > $T/bin/openclaw; chmod +x $T/bin/openclaw   # never the real Gateway config
+inst() { FAKE_REG=$T/reg CODEX_HOME=$T/codex PATH=$T/bin:$PATH zsh $ROOT/scripts/install.sh --link-dir $T/lnk; }
+t "install: Claude Code add retried after a concurrent write" zsh -c "$(typeset -f inst); T=$T ROOT=$ROOT; rm -rf $T/reg; mkdir -p $T/reg; FAIL_ADDS=2 inst > $T/i && grep -q 'REGISTER Claude Code' $T/i && [[ -e $T/reg/added ]]"
+t "install: lasting failure says what claude said, exit 1" zsh -c "$(typeset -f inst); T=$T ROOT=$ROOT; rm -rf $T/reg; mkdir -p $T/reg; FAIL_ADDS=99 inst > $T/i; [[ \$? == 1 ]] && grep -q 'FAIL Claude Code registration: Error: config file changed while saving' $T/i"
+t "install: entry already there is kept" zsh -c "$(typeset -f inst); T=$T ROOT=$ROOT; touch $T/reg/added; FAIL_ADDS=0 inst > $T/i && grep -q 'KEEP Claude Code mcp alta-google' $T/i"
 print "selftest: $pass passed, $failn failed"
 (( failn == 0 ))

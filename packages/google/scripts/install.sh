@@ -70,7 +70,17 @@ cl=$(command -v claude || true)
 if [[ -n $cl ]]; then
   if $cl mcp get alta-google >/dev/null 2>&1; then print "KEEP Claude Code mcp alta-google"
   else print "REGISTER Claude Code mcp alta-google (user scope)"
-    run $cl mcp add -s user alta-google -- $link mcp >/dev/null || { print "FAIL Claude Code registration"; rc=1; }
+    # Claude Code rewrites ~/.claude.json from every running session (the sign-in, the Gateway's agent turns): an add
+    # that lands during one of those writes fails. Retry, accept an entry another writer already put there, and on a
+    # real failure say what claude said.
+    ok=0; err=""
+    for try in 1 2 3 4 5; do
+      if (( DRY )); then run $cl mcp add -s user alta-google -- $link mcp; ok=1; break; fi
+      if err=$($cl mcp add -s user alta-google -- $link mcp 2>&1 >/dev/null); then ok=1; break; fi
+      $cl mcp get alta-google >/dev/null 2>&1 && { ok=1; break; }
+      sleep $try
+    done
+    (( ok )) || { print "FAIL Claude Code registration: ${${err//$'\n'/ }[-300,-1]}"; rc=1; }
   fi
 else print "SKIP Claude Code not installed"; fi
 
