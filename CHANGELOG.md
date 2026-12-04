@@ -11,7 +11,7 @@ Voice in the core: the owner can talk to the Daemon right after onboarding.
 - Installer, step "memory and core agents" (`voice_into_gateway` in `lib/alta_machine.py`): whisper.cpp was installed
   since the first installer, but no model was (the private voice-transcription module was lost in the migration), so
   OpenClaw reported "model file not found" and fell back to any cloud key it had. It now downloads one multilingual
-  model (`ggml-large-v3-turbo-q5_0`, about 550 MB, pinned by sha256, resumable) into
+  model (`ggml-large-v3-turbo-q5_0`, about 550 MB, pinned to a Hugging Face commit and its sha256, resumable, with a `SOURCE.md` next to it) into
   `~/.local/share/alta/models/whisper/` and names local whisper as OpenClaw's audio model, so voice notes are
   transcribed on the machine and a configured cloud key never wins. On macOS, Talk mode is set to the Mac's own voice
   (`talk.provider = system`) and the owner's language (`talk.speechLocale`). Anything the owner already set is kept;

@@ -1684,7 +1684,16 @@ def gbrain_into_gateway(m):
 # configured cloud key never wins over the local transcription.
 WHISPER_MODEL = "ggml-large-v3-turbo-q5_0.bin"
 WHISPER_MODEL_SHA = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
-WHISPER_MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + WHISPER_MODEL
+WHISPER_MODEL_REV = "5359861c739e955e79d9a303bcbc70fb988958b1"   # ggerganov/whisper.cpp on Hugging Face, 2024-10-29
+WHISPER_MODEL_URL = f"https://huggingface.co/ggerganov/whisper.cpp/resolve/{WHISPER_MODEL_REV}/{WHISPER_MODEL}"
+WHISPER_SOURCE = f"""# Source of the voice model
+
+| what | version | source | licence | how it is used |
+|---|---|---|---|---|
+| whisper large-v3-turbo, ggml q5_0 (`{WHISPER_MODEL}`) | Hugging Face commit `{WHISPER_MODEL_REV}` | {WHISPER_MODEL_URL} | MIT (whisper.cpp model repo; OpenAI Whisper weights, MIT) | downloaded by the Alta installer (step "memory and core agents"), run by whisper-cli for local transcription |
+
+sha256: `{WHISPER_MODEL_SHA}` (checked before use).
+"""
 SPEECH_LOCALES = {"english": "en-US", "french": "fr-FR", "francais": "fr-FR", "français": "fr-FR",
                   "spanish": "es-ES", "german": "de-DE", "italian": "it-IT", "portuguese": "pt-PT",
                   "dutch": "nl-NL", "thai": "th-TH", "japanese": "ja-JP", "chinese": "zh-CN"}
@@ -1739,6 +1748,8 @@ def voice_into_gateway(m):
                         env("ALTA_WHISPER_URL", WHISPER_MODEL_URL)], timeout=3600)
         if rc == 0 and os.path.isfile(part) and P.sha256_file(part) == env("ALTA_WHISPER_SHA", WHISPER_MODEL_SHA):
             os.replace(part, model)
+            with open(os.path.join(os.path.dirname(model), "SOURCE.md"), "w", encoding="utf-8") as f:
+                f.write(WHISPER_SOURCE)   # ARCHITECT.md "Downloaded assets": the source sits next to the asset
         else:
             if rc == 0 and os.path.isfile(part):
                 os.replace(part, part + ".bad")   # wrong content: never resumed, kept for a look, replaced next run

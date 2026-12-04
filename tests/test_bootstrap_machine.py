@@ -593,6 +593,7 @@ t("gbrain entry lost: the saved token is reused (no second token)", "auth create
   and "openclaw config set mcp.servers.gbrain" in read(gcalls), read(gcalls))
 
 # ====================================================================== voice in the Gateway
+M_SRC = read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib", "alta_machine.py"))
 c = Case("voice")
 vcfg = os.path.join(c.dir, "cfg")
 os.makedirs(vcfg, exist_ok=True)
@@ -619,7 +620,10 @@ ents = json.loads(read(os.path.join(vcfg, "tools.media.models")) or "[]")
 t("voice fresh: model downloaded and checked, local whisper named as the audio model, audio on",
   "you can talk to your Daemon" in c.out and os.path.isfile(vmodel) and len(ents) == 1
   and ents[0]["command"].endswith("whisper-cli") and vmodel in ents[0]["args"] and "{{AttachmentPath}}" in ents[0]["args"]
-  and read(os.path.join(vcfg, "tools.media.audio.enabled")) == "true", c.show() + read(vcalls))
+  and read(os.path.join(vcfg, "tools.media.audio.enabled")) == "true"
+  and "sha256" in read(os.path.join(os.path.dirname(vmodel), "SOURCE.md")), c.show() + read(vcalls))
+t("voice: the model URL is pinned to a commit, never a moving branch",
+  "/resolve/main/" not in M_SRC and re.search(r'WHISPER_MODEL_REV = "[0-9a-f]{40}"', M_SRC) is not None)
 if sys.platform == "darwin":
     t("voice fresh (macOS): Talk on the Mac's voice, in the owner's language",
       read(os.path.join(vcfg, "talk.provider")) == "system" and read(os.path.join(vcfg, "talk.speechLocale")) == "fr-FR",
