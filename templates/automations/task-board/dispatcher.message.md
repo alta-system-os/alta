@@ -8,6 +8,7 @@ P4. Re-check with `~/.local/bin/pulse.py --once` and `pulse.py check`.
 P5. Still failing: create a P0 Workboard card (workboard_create, priority urgent, labels module:lifecycle and wait:{{owner_slug}}, notes = the reason and what you tried). Then reply with one line in {{language}} for {{owner_name}}: the pulse is down, the reason, and the P0 card id. This reply is the owner alert (owner delivery): do not reply NO_REPLY here.
 
 ## If the trigger text has a REVIEW line (review pass)
+R0. Run `~/.local/bin/alta-mode get` (exec). It says build -> skip this section: no Reviewer in build mode, the authors merge their own branches (R-049).
 R1. Re-run `~/.local/bin/task-dispatch.py review --json` (exec). `marker` null -> skip this section. Use the `cards` of this fresh result (already in merge order: a stacked chain is contiguous, base first), not the trigger line.
 R2. For each card: workboard_read it (keep only cards still in status review) and take id, title, head (full SHA when the card or comment gives it; else the short one), branch, worktree, and `after` (base card ids). Missing branch or worktree: write "not on card", never guess.
 R3. ONE sessions_send to agentId reviewer (timeoutSeconds 0), whatever the number of cards: "Review hand-off by Task board · dispatcher. Merge in this order:" then one block per card: card id, title, branch, head SHA, worktree, stacked after <base card id> when `after` is not empty. End with: "Verdict as a card comment starting MERGED, SENT BACK, NOT MERGED or ACK." Never send review or merge requests to the Architect.

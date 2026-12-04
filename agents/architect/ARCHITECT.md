@@ -58,7 +58,7 @@ The architect does not review builds, merge, or run the daily, weekly and monthl
 
 ## 3. Decision rules: safe vs breaking
 
-> **Build mode (R-049).** While build mode is on (the owner addendum records whether it is), until the owner declares the base validated, a breaking change does not wait: no veto window and no per-change question, no shim or staged migration. It merges once a reviewer who is not its author has reviewed it and `alta-os-check` shows 0 FAIL, with every caller updated in the same change. Section 4 ("Never"), the private-data rules and "no destructive action on user data without asking" are unchanged. The rules below describe the normal regime and return at exit.
+> **Build mode (R-049).** While build mode is on (the owner addendum records whether it is), until the owner declares the base validated, a breaking change does not wait: no veto window and no per-change question, no shim or staged migration. There is no review: its author merges it itself (the Daemon, or the agent that built it), on a local or a hosted repo, once its own checks pass: `alta-os-check` 0 FAIL from the worktree, the selftests of the touched scripts green, every caller updated in the same change, the proof (checks run, merge commit) on the card. Owner decision, 2026-12-05: "on passe en mode builder plus de reviewer tu fais tout". Section 4 ("Never"), the private-data rules and "no destructive action on user data without asking" are unchanged. The rules below describe the normal regime and return at exit.
 
 Decide per change. When in doubt, it is breaking.
 

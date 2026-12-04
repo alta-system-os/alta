@@ -2,7 +2,7 @@
 centre the system returns to). Read by task-dispatch (slots and which cards may start), guardian-act (status) and
 every core agent on each wake (`alta-mode get`).
 
-  build  Wood  (spring: growth)    build fast; Reviewer light, breaking changes allowed with every caller updated.
+  build  Wood  (spring: growth)    build fast; no Reviewer (the author merges after its own checks), breaking changes allowed with every caller updated.
   launch Fire  (summer: outward)   what users see first (site, ads, conversions); only P0/P1 cards start; no risky
                                    infra change.
   prod   Earth (late summer: centre, harvest)  stability, backups, monitoring; normal gates. The default.
@@ -21,7 +21,7 @@ PATH = os.path.join(HOME, ".config", "alta", "mode.json")
 DEFAULT = "prod"
 MODES = {
     "build":  {"element": "Wood",  "max_night": 4, "max_day": 2, "start": "any",
-               "says": "build fast, breaking changes allowed with every caller updated, Reviewer light"},
+               "says": "build fast, breaking changes allowed with every caller updated, no Reviewer: the author merges after its own checks"},
     "launch": {"element": "Fire",  "max_night": 2, "max_day": 1, "start": "p0p1",
                "says": "user-facing first (site, ads, conversions); only P0/P1 start; no risky infra change"},
     "prod":   {"element": "Earth", "max_night": None, "max_day": None, "start": "any",
