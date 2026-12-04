@@ -313,14 +313,14 @@ else w "(no commits in range)"; w ""; fi
 w "Uncommitted changes in the repo working tree:"
 { git status --porcelain=v1; true; } | block
 w "Merge gate queue: typed branches not merged into main (REVIEWER.md section 2; the card holds the design intent):"
-{ git branch --no-merged main --list 'build/*' 'maint/*' 'dissolve/*' 'arch/*' 'mirror/*' 'fleet/*' 'architect/*' \
+{ git branch --no-merged main --list 'build/*' 'maint/*' 'fix/*' 'docs/*' 'chore/*' 'dissolve/*' 'arch/*' 'mirror/*' 'fleet/*' 'architect/*' \
     --format='%(refname:short) %(committerdate:short) %(authorname)  %(subject)'; true; } | block
 # Gate check 1 (REVIEWER.md section 2): Agent trailers on commits after the flip commit recorded in the owner addendum architect/owner.md.
 FLIP=$(sed -n 's/.*\*\*Flip commit: `\([0-9a-f]\{7,40\}\)`\*\*.*/\1/p' $OWNERMD 2>/dev/null | head -1)
 FLIP_AT=""; [ -n "$FLIP" ] && FLIP_AT=$(git show -s --format=%ct "$FLIP" 2>/dev/null)
 if [ -n "$FLIP_AT" ]; then w "Agent trailers per queued branch (commits in main..branch committed after flip ${FLIP[1,8]}; first word of the trailer; a claim, not proof):"
 else w "Agent trailers per queued branch (flip commit not recorded in $OWNERMD yet: all commits in main..branch counted, informational only):"; fi
-{ for b in $(git branch --no-merged main --list 'build/*' 'maint/*' 'dissolve/*' 'arch/*' 'mirror/*' 'fleet/*' 'architect/*' --format='%(refname:short)'); do
+{ for b in $(git branch --no-merged main --list 'build/*' 'maint/*' 'fix/*' 'docs/*' 'chore/*' 'dissolve/*' 'arch/*' 'mirror/*' 'fleet/*' 'architect/*' --format='%(refname:short)'); do
     git log --format='%ct%x09%(trailers:key=Agent,valueonly,separator=%x2C)' "main..$b" 2>/dev/null \
       | awk -F '\t' -v b="$b" -v flip="${FLIP_AT:-0}" '
           $1 > flip { n++; split($2, w, /[ ,]/); a = w[1]; if (a == "") miss++; else { seen[a]++; if (a == "reviewer") self++ } }
@@ -328,7 +328,7 @@ else w "Agent trailers per queued branch (flip commit not recorded in $OWNERMD y
                 printf "%s commits=%d missing_trailer=%d agents=%s%s\n", b, n, miss, (s == "" ? "-" : s), (self ? " SELF=" self : "") }'
   done; true; } | block
 w "Tip vs reviewed SHA per queued branch (source: the latest 'REVIEW branch <b> (<sha>' line in $REC/inbox/questions.md; Workboard cards are not read, so NO-REVIEW-SHA means: compare the tip with the head SHA on the card). TIP-MOVED = send the card back (REVIEWER.md section 2):"
-{ tip_report $REC/inbox/questions.md $(git branch --no-merged main --list 'build/*' 'maint/*' 'dissolve/*' 'arch/*' 'mirror/*' 'fleet/*' 'architect/*' --format='%(refname:short)'); true; } | block
+{ tip_report $REC/inbox/questions.md $(git branch --no-merged main --list 'build/*' 'maint/*' 'fix/*' 'docs/*' 'chore/*' 'dissolve/*' 'arch/*' 'mirror/*' 'fleet/*' 'architect/*' --format='%(refname:short)'); true; } | block
 w "Workboard cards in review for more than 24 h (task-dispatch.py review-stale; R-054: hand off, merge or send back):"
 { /usr/bin/python3 -I "$ENGINE/scripts/run/task-dispatch.py" review-stale --hours 24 2>&1; true; } | block
 
