@@ -176,14 +176,21 @@ t("no apt/dnf: not packaged and no publisher script (whisper.cpp) or a desktop a
   P.pkg_install("whisper.cpp") == (False, 2) and P.pkg_install("obsidian", cask=True) == (False, 2) and calls() == []
   and "astral.sh/uv" in P.pkg_hint("uv") and P.pkg_hint("jq") == "sudo apt-get install jq"
   and "obsidian.md" in P.pkg_hint("obsidian", cask=True), calls())
-reset(ALTA_PLATFORM_PKG="apt")
+reset(ALTA_PLATFORM_PKG="apt", FAKE_INSTALLED="zstd")
 r_uv, r_ol = P.pkg_install("uv"), P.pkg_install("ollama")
 t("apt: uv and Ollama from their publisher's install script (curl | sh), never through apt",
   r_uv == (True, 0) and r_ol == (True, 0)   # curl and sh run side by side in the pipe: their order is not fixed
-  and sorted(calls()) == ["curl -fsSL https://astral.sh/uv/install.sh", "curl -fsSL https://ollama.com/install.sh",
-                          "sh ", "sh "]
+  and sorted(x for x in calls() if not x.startswith("dpkg-query")) == [
+      "curl -fsSL https://astral.sh/uv/install.sh", "curl -fsSL https://ollama.com/install.sh", "sh ", "sh "]
+  and not any("apt-get" in x for x in calls())   # zstd already there
   and calls().index("curl -fsSL https://astral.sh/uv/install.sh") < calls().index("curl -fsSL https://ollama.com/install.sh"),
   calls())
+reset(ALTA_PLATFORM_PKG="apt")
+r_ol = P.pkg_install("ollama")
+c = [x.replace(FAKES + "/", "") for x in calls()]
+zi = [i for i, x in enumerate(c) if x.startswith("sudo") and x.endswith("apt-get install -y -q zstd")]
+t("apt: zstd first when missing (Ollama's script needs it; WSL's Ubuntu lacks it), then the script",
+  r_ol == (True, 0) and len(zi) == 1 and zi[0] < c.index("curl -fsSL https://ollama.com/install.sh"), c)
 reset(ALTA_PLATFORM_PKG="dnf", FAKE_INSTALLED="sqlite")
 t("dnf: rpm -q, sudo -n dnf install -y with the Fedora name",
   P.pkg_installed("sqlite") and P.pkg_install("node") == (True, 0)

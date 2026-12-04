@@ -33,6 +33,11 @@ $distro = "Ubuntu-24.04"
 $script:Watcher = $null
 $env:ALTA_MODEL = "local"; $env:ALTA_LOCAL_MODEL = "qwen3:0.6b"; $env:ALTA_OWNER = "test"; $env:ALTA_GROUP = "test-os"
 $env:ALTA_TELEGRAM = "skip"; $env:ALTA_NO_ANIM = "1"; $env:SKIP_GUI_APPS = "1"
+# This branch's install.sh and Engine (the CI commit), not the published release: the fixes under test are in both.
+if ($env:GITHUB_SHA) {
+    $env:ALTA_INSTALL_URL = "https://raw.githubusercontent.com/alta-system-os/alta/$($env:GITHUB_SHA)/install.sh"
+    $env:ALTA_ENGINE_SHA = $env:GITHUB_SHA
+}
 $script:Password = [Convert]::ToBase64String((1..18 | ForEach-Object { [byte](Get-Random -Maximum 256) }))
 
 $script:RealWslInteractive = ${function:Invoke-WslInteractive}
@@ -99,11 +104,16 @@ if ($rc -ne 0) {
     # Why it stopped: the kernel's last words (OOM killer, segfaults).
     $d = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "dmesg | grep -iE 'killed process|out of memory|oom' | tail -5; free -m")
     Write-Info "kernel: $($d.Out -replace "`n", ' | ')"
-    $l = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tail -n 60 `$(ls -t /home/*/.local/state/alta/logs/*.log | head -1)")
+    $l = Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "f=`$(ls -t /home/*/.local/state/alta/logs/alta-system-install-*.log | head -1); grep -inE 'error|fail|required' `"`$f`" | tail -n 20; echo ...; tail -n 60 `"`$f`"")
     Write-Host "---- end of the install log ----"; Write-Host $l.Out; Write-Host "----"
 }
 $log = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' < /tmp/alta-install.typescript | sed -E 's/(y ?){3,}//g; /^[[:space:]]*$/d' | tail -n 120")).Out
 Write-Host "---- end of install.sh output ----"; Write-Host $log; Write-Host "----"
+# No channel (ALTA_TELEGRAM=skip) and a local model: the whole install runs with no question on the terminal.
+$all = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "sh", "-c", "tr -d '\r' < /tmp/alta-install.typescript")).Out
+Test-Check "no interactive OpenClaw wizard (local model, no channel)" ($all -notmatch "OpenClaw setup opens on this terminal")
+$warn = @(($all -split "`n") | Where-Object { $_ -match "^\s*!!" } | ForEach-Object { $_.Trim() } | Select-Object -Unique)
+Write-Info "install.sh warnings ($($warn.Count)): $($warn -join ' | ')"
 Test-Check "$distro registered and on WSL 2" ((Get-AltaWslVersion -VerboseList (Invoke-Wsl -Arguments @("-l", "-v")).Out -Distro $distro) -eq 2)
 $conf = (Invoke-Wsl -Arguments @("-d", $distro, "-u", "root", "--exec", "cat", "/etc/wsl.conf")).Out
 Test-Check "/etc/wsl.conf: systemd=true" ($conf -match "(?m)^systemd=true")

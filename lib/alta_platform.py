@@ -460,6 +460,9 @@ if NAME == "linux":
     WHISPER_URL = "https://github.com/ggml-org/whisper.cpp"
     WHISPER_TAG, WHISPER_SHA = "v1.9.6", "96ec4d9823e9d0211944172da35f9f29134af990"
     BUILD_DEPS = {"apt": ("build-essential", "cmake", "git"), "dnf": ("gcc-c++", "make", "cmake", "git")}
+    # what a publisher script needs and a minimal image lacks: Ollama's install.sh stops on "This version requires zstd"
+    # (WSL's Ubuntu-24.04 has no zstd; GitHub windows-latest run, 2026-12-03)
+    SCRIPT_DEPS = {"ollama": ("zstd",)}
     SLEEP_TARGETS = ("sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target")
     _apt_updated = []
 
@@ -545,6 +548,11 @@ if NAME == "linux":
             return rc == 0, rc
         dn = _distro_name(name, pm)
         if dn is None and name in LINUX_SCRIPTS:
+            for d in SCRIPT_DEPS.get(name, ()):
+                if pm in ("apt", "dnf") and not pkg_installed(d):
+                    ok, rc = pkg_install(d, timeout=timeout)
+                    if not ok:
+                        return False, rc
             # curl | sh, as their docs say; uv goes to ~/.local/bin, Ollama uses sudo (still valid from install.sh)
             env = dict(os.environ, UV_NO_MODIFY_PATH="1")
             rc = run(["/bin/sh", "-c", 'curl -fsSL "$1" | sh', "_", LINUX_SCRIPTS[name]], timeout=timeout or 1800, env=env)[0]
