@@ -11,7 +11,9 @@ Fixes:
 - Reviewer on a fresh install: its merge gate (`agent.toml` exec argPattern, `reviewer-act premerge`, the daily merge
   queue) refused `fix/`, `docs/` and `chore/` branches, the names used on the public repo; they are typed branches now
   (`ARCHITECT.md` section 2). It may also run a worktree's Python tests (`tests/*.py`, no arguments), so it can check a
-  fix like `tests/test_python_floor.py` itself. Allowlist count in the docs corrected (34 entries, 25 with argPattern).
+  fix like `tests/test_python_floor.py` itself. Allowlist count in the docs corrected (36 entries, 27 with argPattern).
+- Reviewer: `alta-mode get` is allowed (link and resolved path, `get` only). Its wake rule (`AGENTS.md`) starts every
+  review with it, but no allowlist entry matched, so each wake began with a denied exec.
 - `agents/reviewer/reviewer-fresh.sh` (linked to `~/.local/bin`): main's review hand-off rule called it, but it was
   never shipped. It archives the Reviewer's idle sessions (recoverable, still searchable) so each review starts fresh,
   never cuts a review in progress, and never blocks the hand-off. The Reviewer's main session cannot be archived: it

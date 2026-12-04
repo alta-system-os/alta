@@ -241,3 +241,13 @@ test("Python repo tests in a worktree: exact path, no arguments", () => {
   assert.match("", re);
   for (const a of ["x", "-c id", "; id", "$(id)", "--help"]) assert.doesNotMatch(a, re, a);
 });
+
+test("alta-mode get: link and resolved path, `get` only (2026-12-04, every wake started with a denied exec)", () => {
+  const e = entries.filter((x) => x.pattern && x.pattern.endsWith("/alta-mode"));
+  assert.equal(e.length, 2);
+  for (const { argPattern } of e) {
+    const re = new RegExp(argPattern);
+    assert.match("get", re);
+    for (const a of ["", "set build", "set rest", "get x", "get; id", "--help", "get\nset rest"]) assert.doesNotMatch(a, re, a);
+  }
+});

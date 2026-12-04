@@ -37,6 +37,6 @@ Reviewer's idle sessions so each review starts fresh, never touches a session st
 hand-off (`OK fresh` | `OK reset <n>` | `SKIP busy ...` | `FAIL ...`).
 
 **Mandatory install step: the exec approvals floor** (`../EXEC-APPROVALS-FLOOR.md`). Security `allowlist`, ask `off`,
-askFallback `deny` on both layers; the allowlist is exactly the 34 `[[tools.exec.allow]]` entries of `agent.toml`
+askFallback `deny` on both layers; the allowlist is exactly the 36 `[[tools.exec.allow]]` entries of `agent.toml`
 (each `~/.local/bin` link also by its resolved OS-repo path, `argPattern`s kept), nothing more. Known limits there: a `full` session
 bypasses the floor, and "Always allow" mints a standing grant.
