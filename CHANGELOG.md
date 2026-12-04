@@ -6,6 +6,14 @@ of the Engine: they come from `alta-system/workflows`, pinned in `templates/owne
 
 ## Unreleased
 
+Fixes:
+
+- Alta window, Telegram after the install: the bot's token reference is written again (an unset `config get` prints
+  an error object on stdout, which was taken for a value, so the channel stayed "not configured"); the token
+  reference, the group and the owner go into the config in one write (one channel reload instead of three); the
+  hand-over runs in the background and one live line says what is happening (saving, waiting for the agents to
+  finish their work, starting, on) instead of a frozen window for minutes. Test: `install/tests/telegram-async.py`.
+
 Rhythms (lifecycle v2 section 7): maintenance on a fixed calendar, tech first.
 
 - `lib/alta_rhythm.py` and `scripts/run/alta-rhythm` (linked at S4): the four principal lunar phases, the equinoxes

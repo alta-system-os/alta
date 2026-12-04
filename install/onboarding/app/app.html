@@ -591,10 +591,39 @@ async function telegramSetup(){ connWant.add("telegram");
       {v: "yes", t: "Yes, that's me", d: "Only you can talk to your agents in this group."}, {v: "no", t: "No", d: "Send a message there yourself, then check again."}]});
     bubble(yes === "yes" ? "Yes, that's me" : "No", "you");
     const o = await tgPost({step: "owner", yes: yes === "yes"});
+    if (o.pending) return tgFollow(o.bot);
     if (o.done){ if (SYS.telegram_handoff) await say("That's it. Once the install has set me up there, scan the code at the end and I'm on your phone.", "t51");
       else { SYS.telegram = o.bot; await say(`That's it: I'm @${o.bot} on Telegram now. Write to me in the group, or scan the code on your dashboard.`); }
       return; }
     if (o.error){ note(o.error); return tgLater(); } } }
+
+// After "Yes, that's me": the server hands the bot to OpenClaw in the background. One live line says what is happening
+// (saving, waiting for the agents to finish their work, starting, on), so the window never looks frozen. Once the
+// config is saved the chat goes on; the line keeps updating and I say when I'm on Telegram.
+async function tgFollow(bot){
+  const line = bubble("Saving @" + bot + " in OpenClaw...", "", "note tglive");
+  const show = (t) => { if (line) line.textContent = t; };
+  const mins = (s) => s >= 60 ? ` (${Math.round(s / 60)} min)` : "";
+  let released = false;
+  const release = () => { if (!released){ released = true; done(); } };
+  let done; const back = new Promise(r => { done = r; });
+  (async () => {
+    for (let n = 0; n < 900; n++){
+      const p = await tgPost({step: "progress"});
+      if (p.phase === "saving") show(`Saving @${bot} in OpenClaw...${mins(p.seconds || 0)}`);
+      else if (p.phase === "starting"){
+        show(p.detail && p.detail.startsWith("waiting")
+          ? `Saved. Telegram starts as soon as your agents finish what they are doing${mins(p.seconds || 0)}. You can carry on: I'll tell you when I'm on.`
+          : `Saved. Starting Telegram...${mins(p.seconds || 0)}`);
+        release(); }
+      else if (p.phase === "connected"){ SYS.telegram = p.bot || bot; show(`Telegram is on: @${SYS.telegram}.`);
+        release(); await say(`That's it: I'm @${SYS.telegram} on Telegram now. Write to me in the group, or scan the code on your dashboard.`); return; }
+      else if (p.phase === "failed" || p.error){ show(p.detail || p.error || "Telegram could not start."); release();
+        await say("Telegram didn't start. Ask me in chat and I'll look at it with you."); return; }
+      await sleep(2000); }
+    show("Telegram is taking long to start. It will come up on its own; ask me in chat if it doesn't."); release();
+  })();
+  return back; }
 
 // A fixed public page opened on this Mac by the local server (Claude's connectors, an API key page).
 function openButton(label, to, done){ const b = el("button", "go", label);
