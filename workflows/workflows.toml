@@ -89,6 +89,16 @@ agents = []
 status = "ready"            # needs an Engine with alta-rhythm (first release after v0.4.0)
 
 
+[workflows.local-voice]
+summary = "Your Daemon's own voice, made and spoken on your Mac (Qwen3-TTS, local): a preset, a voice you describe, or yours."
+version = "0.1.0"
+requires = []
+packages = ["local-tts"]
+apps = []
+agents = []
+status = "ready"            # Apple silicon; about 4 GB of models downloaded once
+
+
 [packages.remarkable]
 repo = "alta-system/packages/remarkable"
 path = "packages/remarkable"             # shipped in Alta System OS: alta-bootstrap runs it from there, never clones   # v0.2.2 = rmapi from config, PATH or XDG user bin; check WARN when not installed; packaging/CI/docs

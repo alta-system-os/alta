@@ -1,0 +1,126 @@
+#!/bin/zsh
+# local-voice: the Daemon's voice, made and spoken on this Mac (workflow local-voice, Qwen3-TTS through mlx-audio).
+#
+#   local-voice status                           the saved voice, the models, the server
+#   local-voice preset <name> [--lang xx]        make the voice from a preset (ryan, aiden, eric, dylan, serena, vivian, ...)
+#   local-voice design "<description>" [--lang xx]   make the voice from a description (downloads the design model once)
+#   local-voice clone <recording> [--lang xx] [--text "<exact words>"]
+#                                                make the voice from a recording of a voice you own or may use; without
+#                                                --text the recording must say the reference sentence (local-voice sentence)
+#   local-voice sentence [--lang xx]             print the sentence to read when cloning
+#   local-voice say "<text>" <out.wav|out.mp3> [--lang xx]   speak one line with the saved voice
+#   local-voice sample <name> "<text>" <out>     a preset saying a line, without saving anything (previews)
+#
+# A new voice replaces the old one only once it is made; the old one is archived (~/.local/share/archive/<date>/voice),
+# never deleted. Nothing leaves the Mac: the models run locally, offline once downloaded.
+set -euo pipefail
+ROOT=${0:A:h}
+source $ROOT/lib.sh
+export HF_HUB_OFFLINE=1   # never fetch at speaking time: models are downloaded by install.sh (or design, once)
+
+die() { print -u2 "local-voice: $*"; exit 1; }
+LANGC=$(lv_lang); TEXT=""; ARGS=()
+while (( $# )); do
+  case $1 in
+    --lang) shift; LANGC=${1:?--lang needs a code} ;;
+    --text) shift; TEXT=${1:?--text needs the exact words} ;;
+    -h|--help) sed -n '2,17p' $0; exit 0 ;;
+    *) ARGS+=($1) ;;
+  esac
+  shift
+done
+set -- $ARGS
+CMD=${1:-status}; (( $# )) && shift
+
+need_model() { lv_model_ok $1 || die "the $1 model is not installed: run the workflow's scripts/install.sh${2:+ $2}"; }
+
+# write voice.json (and local-tts's voice block when it is ours or missing) for a reference clip and its words
+save_voice() {   # save_voice <mode> <detail> <new reference wav> <reference text>
+  local mode=$1 detail=$2 ref=$3 words=$4
+  mkdir -p $LV_VOICE
+  if [[ -f $LV_VOICE/reference.wav ]]; then
+    local arch=$HOME/.local/share/archive/$(date +%F)/voice; mkdir -p $arch
+    mv $LV_VOICE/reference.wav $arch/reference.$(date +%H%M%S).wav
+    [[ -f $LV_VOICE/voice.json ]] && cp $LV_VOICE/voice.json $arch/voice.$(date +%H%M%S).json
+  fi
+  mv $ref $LV_VOICE/reference.wav
+  /usr/bin/python3 -I - $LV_VOICE/voice.json "$mode" "$detail" $LV_VOICE/reference.wav "$words" $LANGC "$(lv_model_dir base)" \
+      "http://127.0.0.1:$LV_PORT/v1" $LV_LOCAL_TTS_CONFIG <<'PY'
+import json, os, sys, time
+out, mode, detail, ref, words, lang, model, base, lt = sys.argv[1:]
+v = {"schema": 1, "mode": mode, "detail": detail, "ref_audio": ref, "ref_text": words, "lang": lang,
+     "model": model, "server": base, "made": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+tmp = out + ".tmp"; json.dump(v, open(tmp, "w"), ensure_ascii=False, indent=2); os.replace(tmp, out)
+# packages/local-tts reads its voice block from here; written only when missing or already ours (made_by local-voice)
+try: cur = json.load(open(lt))
+except Exception: cur = None
+if cur is None or cur.get("made_by") == "local-voice":
+    os.makedirs(os.path.dirname(lt), exist_ok=True)
+    blk = {"made_by": "local-voice", "baseUrl": base, "model": model,
+           "extraBody": {"ref_audio": ref, "ref_text": words, "lang_code": lang}}
+    tmp = lt + ".tmp"; json.dump(blk, open(tmp, "w"), ensure_ascii=False, indent=2); os.replace(tmp, lt)
+PY
+  print "OK voice saved ($mode${detail:+: $detail}, $LANGC): $LV_VOICE/voice.json"
+}
+
+gen() {   # gen <model name> <out prefix dir> <prefix> <text> [extra generate args...]
+  local m=$1 dir=$2 pre=$3 txt=$4; shift 4
+  $(lv_gen) --model $(lv_model_dir $m) --text "$txt" --lang_code $LANGC --output_path $dir --file_prefix $pre \
+    --audio_format wav "$@" >/dev/null 2>&1 || die "the voice engine failed (model $m)"
+  [[ -f $dir/${pre}_000.wav ]] || die "the voice engine wrote nothing (model $m)"
+  print -r -- $dir/${pre}_000.wav
+}
+to_out() {   # to_out <wav> <out.wav|out.mp3>
+  case ${2:e} in
+    wav) mv $1 $2 ;;
+    mp3|ogg|opus|m4a) $LV_FFMPEG -loglevel error -y -i $1 $2 && rm -f $1 ;;
+    *) die "output must end in .wav, .mp3, .ogg, .opus or .m4a" ;;
+  esac
+}
+TMP=$(mktemp -d /tmp/local-voice.XXXXXX); trap 'rm -rf $TMP' EXIT
+
+case $CMD in
+  sentence) lv_ref_text $LANGC ;;
+  status)
+    if [[ -f $LV_VOICE/voice.json ]]; then print "voice: $(/usr/bin/python3 -I -c 'import json,sys;v=json.load(open(sys.argv[1]));print(v["mode"], v["detail"], v["lang"], v["made"])' $LV_VOICE/voice.json)"
+    else print "voice: none yet (local-voice preset ryan)"; fi
+    for e in $LV_MODEL_LIST; do n=$(lv_field $e 1); lv_model_ok $n && print "model $n: ok" || print "model $n: not installed ($(lv_field $e 4))"; done
+    lv_server_ok && print "server: answering on 127.0.0.1:$LV_PORT" || print "server: not answering" ;;
+  preset)
+    (( $# )) || die "which preset? ${LV_PRESETS[*]}"
+    (( ${LV_PRESETS[(Ie)$1]} )) || die "unknown preset $1 (${LV_PRESETS[*]})"
+    need_model custom; need_model base
+    words=$(lv_ref_text $LANGC); w=$(gen custom $TMP ref "$words" --voice $1)
+    save_voice preset $1 $w "$words" ;;
+  design)
+    (( $# )) || die 'describe the voice, for example: "a warm, calm voice, a little deep, speaking slowly"'
+    need_model design " --with-design"; need_model base
+    words=$(lv_ref_text $LANGC); w=$(gen design $TMP ref "$words" --instruct "$1")
+    save_voice design "$1" $w "$words" ;;
+  clone)
+    (( $# )) && [[ -f $1 ]] || die "give the recording: local-voice clone <file> (it must say: $(lv_ref_text $LANGC))"
+    need_model base
+    words=${TEXT:-$(lv_ref_text $LANGC)}
+    $LV_FFMPEG -loglevel error -y -i $1 -ac 1 -ar 24000 -t 30 $TMP/ref.wav || die "could not read the recording"
+    save_voice clone ${1:t} $TMP/ref.wav "$words" ;;
+  say)
+    (( $# == 2 )) || die 'usage: local-voice say "<text>" <out.wav|out.mp3>'
+    [[ -f $LV_VOICE/voice.json ]] || die "no voice yet: local-voice preset ryan (or design, or clone)"
+    need_model base
+    words=$(/usr/bin/python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["ref_text"])' $LV_VOICE/voice.json)
+    lang=$(/usr/bin/python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["lang"])' $LV_VOICE/voice.json)
+    [[ $LANGC == $(lv_lang) ]] && LANGC=$lang
+    body=$(/usr/bin/python3 -I -c 'import json,sys;print(json.dumps({"model":sys.argv[1],"input":sys.argv[2],"voice":"default","response_format":"wav","ref_audio":sys.argv[3],"ref_text":sys.argv[4],"lang_code":sys.argv[5]}))' \
+      "$(lv_model_dir base)" "$1" $LV_VOICE/reference.wav "$words" $LANGC)
+    # the running server first (model already loaded, about real time); else the engine directly (loads the model)
+    if curl -s -f -m 300 -o $TMP/line.wav -H 'Content-Type: application/json' -d "$body" http://127.0.0.1:$LV_PORT/v1/audio/speech 2>/dev/null && [[ -s $TMP/line.wav ]]; then
+      to_out $TMP/line.wav $2
+    else
+      w=$(gen base $TMP line "$1" --ref_audio $LV_VOICE/reference.wav --ref_text "$words"); to_out $w $2
+    fi
+    print "OK $2" ;;
+  sample)
+    (( $# == 3 )) || die 'usage: local-voice sample <preset> "<text>" <out>'
+    need_model custom; w=$(gen custom $TMP s "$2" --voice $1); to_out $w $3; print "OK $3" ;;
+  *) die "unknown command $CMD (local-voice --help)" ;;
+esac
