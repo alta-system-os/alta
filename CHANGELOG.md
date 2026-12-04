@@ -6,6 +6,20 @@ of the Engine: they come from `alta-system/workflows`, pinned in `templates/owne
 
 ## Unreleased
 
+Voice in the core: the owner can talk to the Daemon right after onboarding.
+
+- Installer, step "memory and core agents" (`voice_into_gateway` in `lib/alta_machine.py`): whisper.cpp was installed
+  since the first installer, but no model was (the private voice-transcription module was lost in the migration), so
+  OpenClaw reported "model file not found" and fell back to any cloud key it had. It now downloads one multilingual
+  model (`ggml-large-v3-turbo-q5_0`, about 550 MB, pinned to a Hugging Face commit and its sha256, resumable, with a `SOURCE.md` next to it: URL used, commit, dates, licence, written whenever it is missing) into
+  `~/.local/share/alta/models/whisper/` and names local whisper as OpenClaw's audio model, so voice notes are
+  transcribed on the machine and a configured cloud key never wins. On macOS, Talk mode is set to the Mac's own voice
+  (`talk.provider = system`) and the owner's language (`talk.speechLocale`). Anything the owner already set is kept;
+  re-runs change nothing. The verification adds "voice: local transcription" (skipped when whisper.cpp itself is missing: H3 reports that).
+- BOOTSTRAP: new Q4 "Talk to me by voice": the Daemon checks the voice setup live, walks the owner through Talk mode
+  and the macOS microphone and speech-recognition prompts, confirms the first spoken message, and offers realtime
+  voice (OpenAI, cloud, paid) only on request. Q5 now relies on it.
+
 Fixes:
 
 - Reviewer on a fresh install: its merge gate (`agent.toml` exec argPattern, `reviewer-act premerge`, the daily merge

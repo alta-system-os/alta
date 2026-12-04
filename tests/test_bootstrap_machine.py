@@ -123,7 +123,8 @@ class Case:
              "PYTHONDONTWRITEBYTECODE": "1", "ALTA_MACHINE_FAKE_TTY": tty_file, "ALTA_MACHINE_FAKE_TTY_OUT": self.tty_out,
              "ALTA_PLATFORM_SECURITY": os.path.join(self.bin, "security"), "ALTA_OPEN_CMD": "/usr/bin/false",
              "ALTA_PLATFORM_APPS": os.path.join(self.dir, "Apps"), "ALTA_TG_RELOAD_SLEEP": "0",
-             "ALTA_GATEWAY_POLL": "0", "ALTA_OC_RETRY_SLEEP": "0", "ALTA_NO_PREFETCH": "1"}
+             "ALTA_GATEWAY_POLL": "0", "ALTA_OC_RETRY_SLEEP": "0", "ALTA_NO_PREFETCH": "1",
+             "ALTA_WHISPER_URL": "file:///nonexistent/alta-whisper-model"}   # never the real 550 MB download
         if not os.path.exists(e["ALTA_PLATFORM_SECURITY"]):
             fake(self.bin, "security", "exit 44\n")   # never this Mac's Keychain
         # never this Mac's sudo, name or power settings: sudo -n runs the command itself (logged), scutil and pmset
@@ -590,6 +591,59 @@ write(gcalls, "")
 c.run(GB, env=GENV)
 t("gbrain entry lost: the saved token is reused (no second token)", "auth create" not in read(gcalls)
   and "openclaw config set mcp.servers.gbrain" in read(gcalls), read(gcalls))
+
+# ====================================================================== voice in the Gateway
+M_SRC = read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib", "alta_machine.py"))
+c = Case("voice")
+vcfg = os.path.join(c.dir, "cfg")
+os.makedirs(vcfg, exist_ok=True)
+c.fake("whisper-cli", "exit 0\n")
+c.fake("openclaw", f"""echo "openclaw $*" >> "{c.dir}/calls"
+f="{vcfg}/$3"
+case "$1 $2" in "config get") [ -f "$f" ] && cat "$f" && exit 0; echo '{{"error":"unset"}}'; exit 1 ;;
+                "config set") printf '%s' "$4" > "$f" ;; esac
+exit 0
+""")
+src = os.path.join(c.dir, "model.src")
+write(src, "fake whisper model\n")
+VSHA = hashlib.sha256(b"fake whisper model\n").hexdigest()
+VENV = {"ALTA_WHISPER_URL": "file://" + src, "ALTA_WHISPER_SHA": VSHA}
+VM = 'M.voice_into_gateway(M.Machine("apply", M.Out("install")))'
+vcalls = os.path.join(c.dir, "calls")
+vmodel = os.path.join(c.home, ".local", "share", "alta", "models", "whisper", "ggml-large-v3-turbo-q5_0.bin")
+c.answers({"language": "French"})
+c.run(VM, env=dict(VENV, ALTA_WHISPER_SHA="0" * 64))
+t("voice: a model with the wrong sha256 is never used", "did not download completely" in c.out
+  and not os.path.exists(vmodel) and not os.path.exists(os.path.join(vcfg, "tools.media.models")), c.show())
+c.run(VM, env=VENV)
+ents = json.loads(read(os.path.join(vcfg, "tools.media.models")) or "[]")
+t("voice fresh: model downloaded and checked, local whisper named as the audio model, audio on",
+  "you can talk to your Daemon" in c.out and os.path.isfile(vmodel) and len(ents) == 1
+  and ents[0]["command"].endswith("whisper-cli") and vmodel in ents[0]["args"] and "{{AttachmentPath}}" in ents[0]["args"]
+  and read(os.path.join(vcfg, "tools.media.audio.enabled")) == "true"
+  and "sha256" in read(os.path.join(os.path.dirname(vmodel), "SOURCE.md")), c.show() + read(vcalls))
+vsrc = read(os.path.join(os.path.dirname(vmodel), "SOURCE.md"))
+t("voice: SOURCE.md has the URL actually used, the commit, its date and the download date",
+  "file://" + src in vsrc and "published 2024-10-29" in vsrc and re.search(r"downloaded \d{4}-\d{2}-\d{2}", vsrc) is not None, vsrc)
+t("voice: the model URL is pinned to a commit, never a moving branch",
+  "/resolve/main/" not in M_SRC and re.search(r'WHISPER_MODEL_REV = "[0-9a-f]{40}"', M_SRC) is not None)
+if sys.platform == "darwin":
+    t("voice fresh (macOS): Talk on the Mac's voice, in the owner's language",
+      read(os.path.join(vcfg, "talk.provider")) == "system" and read(os.path.join(vcfg, "talk.speechLocale")) == "fr-FR",
+      read(vcalls))
+write(vcalls, "")
+c.run(VM, env=VENV)
+t("voice re-run: left as it is", "config set" not in read(vcalls) and "you can talk to your Daemon" in c.out, read(vcalls))
+os.unlink(os.path.join(os.path.dirname(vmodel), "SOURCE.md"))
+c.run(VM, env=VENV)
+t("voice: a model already there without SOURCE.md gets one, nothing downloaded",
+  "Downloading the voice model" not in c.out and "published 2024-10-29" in read(os.path.join(os.path.dirname(vmodel), "SOURCE.md")),
+  c.show())
+write(os.path.join(vcfg, "tools.media.models"), json.dumps([{"provider": "openai", "model": "x", "capabilities": ["audio"]}]))
+write(os.path.join(vcfg, "talk.provider"), "elevenlabs")
+write(vcalls, "")
+c.run(VM, env=VENV)
+t("voice: the owner's own audio model and Talk voice are kept", "config set" not in read(vcalls), read(vcalls))
 
 # ====================================================================== R12 / R13 / R14 / R15: plan, apply, check
 FAKE_BOOT = r'''

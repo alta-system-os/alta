@@ -1676,6 +1676,116 @@ def gbrain_into_gateway(m):
     o.ok(f"your agents reach your memory (gbrain, on {P.HERE} only)")
 
 
+# ------------------------------------------------------------------ voice: talk to your Daemon right after onboarding
+# whisper.cpp ships in H3 since the first installer, but no model did: OpenClaw found whisper-cli, reported "model file
+# not found" and fell back to any cloud key it had (or to nothing). The old private voice-transcription module was not
+# carried over in the migration to this repo. One multilingual model, pinned by its sha256, kept under
+# ~/.local/share/alta/models/whisper (same path on macOS and Linux), and named explicitly in OpenClaw's media models so a
+# configured cloud key never wins over the local transcription.
+WHISPER_MODEL = "ggml-large-v3-turbo-q5_0.bin"
+WHISPER_MODEL_SHA = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+WHISPER_MODEL_REV = "5359861c739e955e79d9a303bcbc70fb988958b1"   # ggerganov/whisper.cpp on Hugging Face, 2024-10-29
+WHISPER_MODEL_URL = f"https://huggingface.co/ggerganov/whisper.cpp/resolve/{WHISPER_MODEL_REV}/{WHISPER_MODEL}"
+WHISPER_MODEL_DATE = "2024-10-29"   # date of WHISPER_MODEL_REV upstream
+
+
+def whisper_source(url, downloaded):
+    """SOURCE.md next to the model (ARCHITECT.md "Downloaded assets": URL, version, date, licence)."""
+    return (f"""# Source of the voice model
+
+| what | version | date | source | licence | how it is used |
+|---|---|---|---|---|---|
+| whisper large-v3-turbo, ggml q5_0 (`{WHISPER_MODEL}`) | Hugging Face commit `{WHISPER_MODEL_REV}` | """
+            f"""published {WHISPER_MODEL_DATE}, downloaded {downloaded} | {url} | MIT (whisper.cpp model repo; OpenAI Whisper weights, MIT) | downloaded by the Alta installer (step "memory and core agents"), run by whisper-cli for local transcription |
+
+sha256: `{WHISPER_MODEL_SHA}` (checked before use).
+""")
+SPEECH_LOCALES = {"english": "en-US", "french": "fr-FR", "francais": "fr-FR", "français": "fr-FR",
+                  "spanish": "es-ES", "german": "de-DE", "italian": "it-IT", "portuguese": "pt-PT",
+                  "dutch": "nl-NL", "thai": "th-TH", "japanese": "ja-JP", "chinese": "zh-CN"}
+
+
+def whisper_model_path():
+    return os.path.join(HOME, ".local", "share", "alta", "models", "whisper", WHISPER_MODEL)
+
+
+def whisper_cli():
+    local = os.path.join(HOME, ".local", "bin", "whisper-cli")
+    return which("whisper-cli") or (local if os.access(local, os.X_OK) else "")
+
+
+def whisper_model_ready():
+    p = whisper_model_path()
+    return os.path.isfile(p) and P.sha256_file(p) == env("ALTA_WHISPER_SHA", WHISPER_MODEL_SHA)
+
+
+def oc_json(path):
+    """The value at a config path, or None when unset (an unset path exits non-zero and may print an error on stdout)."""
+    rc, out, _ = oc(["config", "get", path])
+    if rc != 0 or not out.strip():
+        return None
+    try:
+        return json.loads(out)
+    except ValueError:
+        return out.strip()
+
+
+def audio_models_set(models):
+    return isinstance(models, list) and any("audio" in (e.get("capabilities") or []) for e in models if isinstance(e, dict))
+
+
+def voice_into_gateway(m):
+    """So the owner can talk to the Daemon right after onboarding: voice notes (Telegram, the app) transcribed on this
+    machine by whisper.cpp, and on macOS Talk mode answering with the Mac's own voice in the owner's language. Nothing
+    already set is changed: an owner's own audio model or Talk voice is kept. Re-runnable; a failed download is retried
+    from where it stopped on the next run."""
+    o = m.out
+    if not which("openclaw"):
+        return
+    wc = whisper_cli()
+    if not wc:
+        return   # H3 installs whisper.cpp and the verification already names it when it is missing
+    model = whisper_model_path()
+    if not whisper_model_ready():
+        o.say(f"Downloading the voice model (about 550 MB, once), so your voice stays on {P.HERE}.")
+        os.makedirs(os.path.dirname(model), exist_ok=True)
+        part = model + ".part"
+        rc, _, _ = run(["curl", "-fsSL", "--retry", "3", "-C", "-", "-o", part,
+                        env("ALTA_WHISPER_URL", WHISPER_MODEL_URL)], timeout=3600)
+        if rc == 0 and os.path.isfile(part) and P.sha256_file(part) == env("ALTA_WHISPER_SHA", WHISPER_MODEL_SHA):
+            os.replace(part, model)
+        else:
+            if rc == 0 and os.path.isfile(part):
+                os.replace(part, part + ".bad")   # wrong content: never resumed, kept for a look, replaced next run
+            o.warn("voice: the voice model did not download completely: run this command again (it resumes)")
+            return
+    src = os.path.join(os.path.dirname(model), "SOURCE.md")
+    if not os.path.isfile(src):   # also a model already there before this step existed
+        when = time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(model)))
+        with open(src, "w", encoding="utf-8") as f:
+            f.write(whisper_source(env("ALTA_WHISPER_URL", WHISPER_MODEL_URL), when))
+    if not audio_models_set(oc_json("tools.media.models")):
+        current = oc_json("tools.media.models")
+        entry = {"type": "cli", "command": wc, "capabilities": ["audio"], "timeoutSeconds": 180,
+                 "args": ["-m", model, "-otxt", "-of", "{{OutputBase}}", "-nt", "-l", "auto", "{{AttachmentPath}}"]}
+        models = (current if isinstance(current, list) else []) + [entry]
+        if oc(["config", "set", "tools.media.models", json.dumps(models), "--strict-json"])[0] != 0:
+            o.warn("voice: could not turn on local transcription in OpenClaw: ask your Daemon (voice)")
+            return
+    if oc_json("tools.media.audio.enabled") is None:
+        oc(["config", "set", "tools.media.audio.enabled", "true", "--strict-json"])
+    talk = ""
+    if P.NAME == "macos":
+        if oc_json("talk.provider") is None:
+            oc(["config", "set", "talk.providers.system", "{}", "--strict-json"])
+            oc(["config", "set", "talk.provider", "system"])
+        loc = SPEECH_LOCALES.get((answers_get("language") or "").strip().lower())
+        if loc and oc_json("talk.speechLocale") is None:
+            oc(["config", "set", "talk.speechLocale", loc])
+        talk = "; Talk mode answers aloud with the Mac's voice"
+    o.ok(f"you can talk to your Daemon: voice notes are transcribed on {P.HERE} (whisper){talk}")
+
+
 def all_jobs():
     """Every OpenClaw automation, disabled ones too (every page of the list is read), or None when it cannot be read."""
     def call(argv):
@@ -1945,6 +2055,7 @@ class Install:
                 o.warn(f"alta-bootstrap apply stopped (exit {m.boot_rc}): read its FAIL line above, fix it, run this command again")
             else:
                 gbrain_into_gateway(m)
+                voice_into_gateway(m)
                 if "rhythms" in self.selection.split(","):
                     rhythm_on(m)
                 automations_on(m)
@@ -1995,6 +2106,12 @@ class Install:
                 vline("Telegram bot configured", "ok")
             else:
                 vline("Telegram bot configured", "fail", "run this command again (it asks for the bot token)")
+            if not whisper_cli():
+                vline("voice: local transcription", "skip")
+            elif which("openclaw"):
+                vline("voice: local transcription", "ok" if whisper_model_ready()
+                      and audio_models_set(oc_json("tools.media.models")) else "fail",
+                      "run this command again (it downloads the voice model and turns it on)")
         if m.boot_rc is None:
             if self.sha:
                 vline("pinned alta-bootstrap apply", "fail", "not applied; rerun the same command")
