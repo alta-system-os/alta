@@ -32,6 +32,10 @@ Creation steps (main, after the owner's go):
 4. Bind a Telegram topic to `agent:reviewer:main`; the three review automations come from `automation/{daily,weekly,monthly}.*` (alta-bootstrap step 6, created disabled; weekly and monthly deliver their summary to the owner).
 5. `agent-check.sh reviewer`, `alta-os-check --live`.
 
+Hand-off: main runs `reviewer-fresh.sh` (linked from `agents/reviewer/`) right before every review hand-off. It archives the
+Reviewer's idle sessions so each review starts fresh, never touches a session still working, and never blocks the
+hand-off (`OK fresh` | `OK reset <n>` | `SKIP busy ...` | `FAIL ...`).
+
 **Mandatory install step: the exec approvals floor** (`../EXEC-APPROVALS-FLOOR.md`). Security `allowlist`, ask `off`,
 askFallback `deny` on both layers; the allowlist is exactly the 30 `[[tools.exec.allow]]` entries of `agent.toml`
 (each `~/.local/bin` link also by its resolved OS-repo path, `argPattern`s kept), nothing more. Known limits there: a `full` session

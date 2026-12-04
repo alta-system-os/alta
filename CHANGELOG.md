@@ -6,6 +6,15 @@ of the Engine: they come from `alta-system/workflows`, pinned in `templates/owne
 
 ## Unreleased
 
+Fixes:
+
+- `agents/reviewer/reviewer-fresh.sh` (linked to `~/.local/bin`): main's review hand-off rule called it, but it was
+  never shipped. It archives the Reviewer's idle sessions (recoverable, still searchable) so each review starts fresh,
+  never cuts a review in progress, and never blocks the hand-off. The Reviewer's main session cannot be archived: it
+  is reset (`sessions.reset`). Selftest run by `reviewer-daily.sh check`.
+- `task-dispatch.py`: a Reviewer session with no status yet (just reset) counts as idle, not busy.
+- `tests/test_template_commands.py`: every `~/.local/bin/<name>` an agent's rules call must be a linked Engine script.
+
 Rhythms (lifecycle v2 section 7): maintenance on a fixed calendar, tech first.
 
 - `lib/alta_rhythm.py` and `scripts/run/alta-rhythm` (linked at S4): the four principal lunar phases, the equinoxes
