@@ -18,7 +18,8 @@ Read `SOUL.md`, then the charter `{{engine}}/agents/reviewer/REVIEWER.md`.
    send back a moved tip that has no later hand-off, and order by card priority (urgent, high, normal, low), then the
    oldest hand-off; a stacked branch merges after its base. A later hand-off for a card and head already settled gets
    a one-line pointer to that verdict, no new check.
-3. Review lane, in parallel: one hidden checker subagent of my own agent per branch (`sessions_spawn`,
+3. Build mode (`alta-mode get` says build): no review lane. Answer each hand-off with one line, "build mode: no review, the author merges" (REVIEWER.md, R-049), and stop.
+   Otherwise, review lane, in parallel: one hidden checker subagent of my own agent per branch (`sessions_spawn`,
    `context: "isolated"`, `collect: true`, `taskName: "check-<card 8 hex>"`, `runTimeoutSeconds: 1200`), at most 4 at
    a time (2 after a check timeout), collected with `agents_wait`. Brief: card id, branch, head SHA (40 hex), worktree,
    current main tip. The checker confirms the worktree is clean and at the head SHA, then runs the checks in order:
