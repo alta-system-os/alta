@@ -729,6 +729,8 @@ function duck(on){ if (!music) return; const t = AC.currentTime; music.gain.canc
 
 const subEl = document.getElementById("sub");
 // say(): one narrator line with its film subtitle. Story lines are skippable; question lines (always=true) are not.
+// one voice at a time: a line that is cut is dropped for good, so nothing (pause/play, a late callback) can bring it back
+function stopVoice(){ if (!voice) return; voice.onended = voice.onerror = null; voice.pause(); voice = null; }
 function say(file, text, hold = 900, always = false){
   if (skipping && !always) return Promise.resolve();
   return new Promise(async res => {
@@ -737,9 +739,9 @@ function say(file, text, hold = 900, always = false){
     if (FAST && shotBeat && typeof window.__shot === "function"){ const n = shotBeat; shotBeat = null; await window.__shot(n); }
     let ended = false;
     const run = RUN, done = () => { if (ended || run !== RUN) return; ended = true; cut = null; duck(false); subEl.classList.remove("show"); later(hold*SPEED, res); };
-    cut = () => { if (voice) voice.pause(); done(); };
+    cut = () => { stopVoice(); done(); };
     if (!sound || FAST){ later((900 + text.length*62)*SPEED, done); return; }
-    voice = new Audio(`voice/${file}.mp3`); duck(true);
+    stopVoice(); if (run !== RUN) return; voice = new Audio(`voice/${file}.mp3`); duck(true);
     voice.playbackRate = DEVSPEED*rate; voice.onended = done; voice.onerror = () => later(900 + text.length*62, done);
     if (!paused) voice.play().catch(voice.onerror);
   });
@@ -1083,7 +1085,7 @@ function setRate(r){ rate = r; $("ctlRate").textContent = (r === 1 ? "1" : r) + 
 // Restart the film from a chapter: fast-forward (skip mode) up to it, then play normally.
 function goChapter(i){
   i = Math.max(0, Math.min(CHAPTERS.length - 1, i)); RUN++;
-  timers.length = 0; tw.length = 0; if (voice){ voice.onended = voice.onerror = null; voice.pause(); } cut = null;
+  timers.length = 0; tw.length = 0; stopVoice(); cut = null;
   subEl.classList.remove("show"); setPaused(false);
   Object.assign(cam, {dist: 2600, tilt: 1.05, core: 0, observer: 0, shore: 0, figure: 0, lift: 0, ripple: 0, memory: 0, forces: 0, labels: 0, pulse: 0, season: 0, focus: -1, flow: 0, cname: 0, night: 0, consts: 0, mac: 0, macS: 1, macY: .5, macC: 0, led: 0});
   hideStory(); show(null);

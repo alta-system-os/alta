@@ -75,13 +75,22 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
         if (!/Europe\/Paris/.test(await p.ev('document.querySelector("#ask input").placeholder'))) throw Error('bad time zone accepted');
         await p.click('#ask .chip:nth-child(1)'); }],
       [/Which mind/, async () => { shots.push(await p.shot('meet-daemon-model'));
-        if (!await p.ev('document.querySelector("#ask .opt:nth-child(4)").disabled')) throw Error('private cloud should be Soon'); await opt(2); }],
-      // Claude chosen: the onboarding holds until it is connected (demo: never, until the page is told so)
-      [/Let's connect Claude now/, async () => { shots.push(await p.shot('meet-claude-wait'));
-        await sleep(400); if (!/Let's connect Claude now/.test(await q())) throw Error('moved on before Claude was connected');
-        await p.ev('connSeen = []; modelState = async () => ({claude: true, codex: false, cli: true})');
-        await p.until('!document.getElementById("conn").hidden', 5000, 'Claude connected screen'); shots.push(await p.shot('meet-claude-connected'));
-        await p.click('#connClose'); }],
+        if (!await p.ev('document.querySelector("#ask .opt:nth-child(4)").disabled')) throw Error('private cloud should be Soon'); await opt(2);
+        // Claude chosen: one screen, and the onboarding holds until Claude really answers (demo: until the page is told so)
+        await p.until('!document.getElementById("cconn").hidden', 5000, 'Connect Claude screen');
+        await p.ev('window.st = {claude: false, codex: false, cli: true}; modelState = async () => st; claudeTest = async () => ({answer: "Bonjour Maya, I am Nova. I think with Claude now."}); 0');
+        await p.until('/Sign in to Claude/.test(document.getElementById("ccSteps").textContent)', 5000, 'sign-in step');
+        shots.push(await p.shot('meet-claude-connect'));
+        await sleep(400);
+        if (/build those maps/.test(await q()) || await p.ev('document.getElementById("cconn").hidden')) throw Error('moved on before Claude was connected');
+        if (await p.ev('!!document.querySelector("#ccFoot .primary")')) throw Error('Continue offered before Claude answered');
+        if (await p.ev('!document.getElementById("claudeGuide").hidden')) throw Error('second Claude card shown');
+        await p.ev('st.claude = true; st.email = "maya@example.com"');
+        await p.until('/Bonjour Maya/.test(document.getElementById("ccLog").textContent) && document.querySelector("#ccFoot .primary")', 5000, 'first answer from Claude');
+        if (!/maya@example\.com/.test(await p.ev('document.getElementById("ccSteps").textContent'))) throw Error('account not shown');
+        if (await p.ev('document.querySelectorAll("#cconn .chip").length')) throw Error('try chips on the Claude screen');
+        shots.push(await p.shot('meet-claude-answered'));
+        await p.click('#ccFoot .primary'); await p.until('document.getElementById("cconn").hidden', 3000, 'Claude screen closes'); }],
       [/build those maps/, async () => { shots.push(await p.shot('meet-setup-memory')); await opt(2); }],
       // the memory key, right here: a malformed one first, then a good one; handed to the installer, never in the answers
       [/Which one do you use/, () => opt(1)],
@@ -113,9 +122,6 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
           if (lit === 1) shots.push(await p.shot('meet-telegram-topics-off')); }
         await p.click('#ask .row .go'); }],
       [/Nova HQ.*Maya \(@maya_l\).*Is this you/, () => opt(1)],
-      [/past ChatGPT/, () => opt(1)],
-      [/how to export them/, async () => { if (!/Data controls/.test(await p.ev('document.querySelector("#ask ol").textContent'))) throw Error('export steps');
-        await p.click('#ask .row .go'); }],
       [/like me to build/, async () => { shots.push(await p.shot('meet-architect')); await p.click('#ask input'); await p.type('Chasing unpaid invoices');
         await p.click('#ask .go'); }],
       [/briefing each morning/, () => opt(1)],
@@ -133,7 +139,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
       if (!re.test(text)) throw Error(`expected ${re}, got "${text}"`); await act(); await sleep(120); }
     await p.until('[...document.querySelectorAll("#stream .primary")].some(b => !b.disabled)', 15000, 'finale');
     await sleep(1600); shots.push(await p.shot('meet-ready'));
-    const want = {daemon_name: 'Nova', owner_name: 'Maya Lopez', language: 'French', timezone: 'Europe/Paris', embeddings: 'cloud', import_ai: 'yes',
+    const want = {daemon_name: 'Nova', owner_name: 'Maya Lopez', language: 'French', timezone: 'Europe/Paris', embeddings: 'cloud',
       onepassword: 'yes', setup: 'done', model: 'claude', telegram: 'yes', first_priority: 'Chasing unpaid invoices', briefing: 'yes',
       briefing_time: '07:30', briefing_topics: "Today's meetings, Mail that needs me, Tasks due", tablet: 'ipad', updates: 'ask', backup: 'drive'};
     const hand = read('telegram.json');
@@ -160,7 +166,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     await p.until('document.querySelector("#team .st.on")', 6000, 'agents probed');
     const nexts = await p.ev('[...document.querySelectorAll("#nexts b")].map(b => b.textContent).join("|")');
     if (nexts.includes('Memory key')) throw Error('memory key still a next step: ' + nexts);
-    for (const n of ['First build', 'Morning briefing', 'Mail and calendar', 'Connect Claude', 'Bring your history', 'iPad notes', 'Backups', '1Password']) if (!nexts.includes(n)) throw Error('next steps: ' + nexts);
+    for (const n of ['First build', 'Morning briefing', 'Mail and calendar', 'Connect Claude', 'iPad notes', 'Backups', '1Password']) if (!nexts.includes(n)) throw Error('next steps: ' + nexts);
     await sleep(800); shots.push(await p.shot('home'));
     await p.click('#text'); await p.type('Hello Nova'); await p.click('#send');
     await p.until('[...document.querySelectorAll("#log .msg")].some(m => /Nothing goes out in your name without your yes/.test(m.textContent))', 8000, 'demo reply');
@@ -204,32 +210,28 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     if (await p2.ev('document.getElementById("conn").hidden')) throw Error('no connected screen when Google came through');
     if (!/is connected to Google/.test(await p2.ev('document.getElementById("connTitle").textContent'))) throw Error('connected title');
     shots.push(await p2.shot('connected-google'));
-    await p2.click('#connTry .chip');
-    if (!await p2.ev('document.getElementById("conn").hidden') || !/calendar today/.test(await p2.ev('document.getElementById("text").value'))) throw Error('try chip did not prefill the chat');
+    if (await p2.ev('document.querySelectorAll("#conn .chip").length')) throw Error('try chips without an answer');
+    await p2.click('#connClose'); if (!await p2.ev('document.getElementById("conn").hidden')) throw Error('connected screen did not close');
     await p2.ev('connCheck()'); if (!await p2.ev('document.getElementById("conn").hidden')) throw Error('connected screen shown twice');
     await p2.ev('document.getElementById("text").value = ""');
-    console.log('PASS connected: Google coming through shows its screen once, a first question goes to the chat box');
+    console.log('PASS connected: Google coming through shows its screen once, no try chips');
 
     // ---- 5b. Claude chosen: wait until it is connected; or choose another mind
-    await p2.ev('document.getElementById("home").hidden = true; document.getElementById("meet").hidden = false; A.model = "claude"; connSeen = []; window.st = {claude: false, codex: false, cli: true}; modelState = async () => st; window.mw = modelWait(); 0');
-    await p2.until('/Choose another mind/.test(document.getElementById("ask").textContent) && /Sign in to Claude/.test(document.getElementById("ask").textContent)', 5000, 'Claude wait step');
-    await sleep(300); if (await p2.ev('document.getElementById("ask").textContent === ""')) throw Error('wait step moved on before Claude was connected');
-    await p2.ev('st.claude = true');
-    await p2.until('!document.getElementById("conn").hidden && /connected to Claude/.test(document.getElementById("connTitle").textContent)', 5000, 'Claude connected screen');
-    await p2.click('#connTry .chip');
-    await p2.until('/Saved/.test(document.querySelector("#connTry .chip").textContent)', 3000, 'chip feedback during the onboarding');
-    await p2.until('document.getElementById("conn").hidden && afterPrompt !== ""', 5000, 'screen closes, question kept');
-    await p2.ev('mw');
+    await p2.ev('document.getElementById("home").hidden = true; document.getElementById("meet").hidden = false; A.model = "claude"; window.st = {claude: true, codex: false, cli: true}; modelState = async () => st; window.tries = 0; claudeTest = async () => (++tries < 2 ? {error: "Claude Code timed out"} : {answer: "Hello Maya."}); window.mw = modelWait(); 0');
+    await p2.until('/Try again/.test(document.getElementById("ccSteps").textContent)', 5000, 'signed in but no answer: Try again');
+    if (await p2.ev('!!document.querySelector("#ccFoot .primary")')) throw Error('Continue offered without an answer');
+    shots.push(await p2.shot('claude-no-answer'));
+    await p2.ev('[...document.querySelectorAll("#ccSteps button")].find(b => b.textContent === "Try again").click()');
+    await p2.until('/Hello Maya/.test(document.getElementById("ccLog").textContent) && document.querySelector("#ccFoot .primary")', 5000, 'answer after Try again');
+    await p2.click('#ccFoot .primary'); await p2.ev('mw');
     await p2.ev('st.claude = false; window.mw = modelWait(); 0');
-    await p2.until('/Choose another mind/.test(document.getElementById("ask").textContent)', 5000, 'Claude wait step again');
-    await p2.ev('[...document.querySelectorAll("#ask button")].find(b => b.textContent === "Choose another mind").click()');
+    await p2.until('!document.getElementById("cconn").hidden && document.querySelector("#ccFoot .later")', 5000, 'Claude screen again');
+    await p2.ev('document.querySelector("#ccFoot .later").click()');
     await p2.until('/Which mind instead/.test(document.getElementById("ask").textContent)', 5000, 'another mind');
     if (await p2.ev('[...document.querySelectorAll("#ask .opt b")].some(b => /^Claude/.test(b.textContent))')) throw Error('Claude offered again');
     await p2.ev('[...document.querySelectorAll("#ask .opt")].find(b => /On this Mac/.test(b.textContent)).click()'); await p2.ev('mw');
     if (read('onboarding.json').model !== 'local') throw Error('new mind not saved');
-    await p2.ev('home()');
-    if (!/./.test(await p2.ev('document.getElementById("text").value'))) throw Error('kept question not in the chat box');
-    await p2.ev('document.getElementById("text").value = ""');
+    await p2.ev('home()'); await sleep(300);
     await p2.ev('openChat("daemon"); chats.daemon = [{from: "daemon", text: "## Today\\n**Two** meetings and `npm test`:\\n- one\\n- two\\n\\n<img src=x onerror=window.pwned=1> [docs](https://example.com) [bad](javascript:alert(1))\\n```\\ncode <b>\\n```"}]; renderLog()');
     const mdOk = await p2.ev(`(() => { const m = document.querySelector("#log .msg.md"); return !!m && !!m.querySelector("h4") && m.querySelector("strong").textContent === "Two"
       && m.querySelectorAll("li").length === 2 && !m.querySelector("img, b") && m.querySelector("a").href === "https://example.com/" && m.querySelectorAll("a").length === 1
@@ -269,7 +271,7 @@ const PAGE = path.join(ROOT, 'install/onboarding/journey/index.html');
     if (await p2.ev('document.getElementById("chat").classList.contains("away") || !document.getElementById("sys").hidden')) throw Error('tab did not bring the chat back');
     console.log('PASS system card: the chat hides and comes back, health, mode, next ritual and cycle tech first, page buttons follow the pages, CSP pins every script');
     console.log('PASS markdown: headings, bold, code, lists and https links rendered as elements; raw HTML and javascript: links stay text');
-    console.log('PASS model wait: holds until Claude is connected, then its screen; a chip keeps its question for the chat; another mind can be chosen');
+    console.log('PASS model wait: holds until Claude really answers (Try again on no answer), shows the answer; another mind can be chosen');
 
     // ---- 6. waiting while the install runs: a tip tied to the step, a question to keep for the chat
     server.kill(); await sleep(200);

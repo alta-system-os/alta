@@ -133,20 +133,26 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
 .wtry{font-size:12.5px;text-align:left}.wnav{display:flex;justify-content:space-between;margin-top:6px}
 .wbar{height:3px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:12px}.wbar i{display:block;height:100%;width:0;background:var(--gold);transition:width .8s}
 .wmeta{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--soft);margin-top:6px}
-#conn{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:24px;background:radial-gradient(60% 50% at 50% 30%,rgba(var(--c),.22),transparent 70%),radial-gradient(50% 40% at 15% 100%,#f0cf8a22,transparent 70%),#05060acc;backdrop-filter:blur(6px)}
-#conn[hidden]{display:none}#conn .cbox{width:min(560px,100%);text-align:center}
-#conn .corb{position:relative;width:84px;height:84px;margin:0 auto 18px;border-radius:50%;background:radial-gradient(circle at 40% 38%,#fff 0,rgb(var(--c)) 30%,rgba(var(--c),.18) 68%,transparent 72%);box-shadow:0 0 60px rgba(var(--c),.55);animation:cpulse 2.4s ease-in-out infinite}
-#conn .corb b{position:absolute;right:2px;bottom:2px;width:26px;height:26px;border-radius:50%;background:#2fa66a;border:3px solid #0b0c10;display:grid;place-items:center;font-size:13px;color:#fff}
+.conn{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:24px;background:radial-gradient(60% 50% at 50% 30%,rgba(var(--c),.22),transparent 70%),radial-gradient(50% 40% at 15% 100%,#f0cf8a22,transparent 70%),#05060acc;backdrop-filter:blur(6px)}
+.conn[hidden]{display:none}.conn .cbox{width:min(560px,100%);text-align:center}
+.conn .corb{position:relative;width:84px;height:84px;margin:0 auto 18px;border-radius:50%;background:radial-gradient(circle at 40% 38%,#fff 0,rgb(var(--c)) 30%,rgba(var(--c),.18) 68%,transparent 72%);box-shadow:0 0 60px rgba(var(--c),.55);animation:cpulse 2.4s ease-in-out infinite}
+.conn .corb b{position:absolute;right:2px;bottom:2px;width:26px;height:26px;border-radius:50%;background:#2fa66a;border:3px solid #0b0c10;display:grid;place-items:center;font-size:13px;color:#fff}
 @keyframes cpulse{50%{box-shadow:0 0 90px rgba(var(--c),.8)}}
-#conn h2{font-weight:400;font-size:32px;letter-spacing:-.02em;margin:0 0 6px}#conn h2 em{font-style:normal;color:var(--gold)}#conn .csub{color:var(--soft);margin:0 0 22px}
-#conn .cchat{text-align:left;border:1px solid var(--line);border-radius:14px;background:#0b0c10e6;overflow:hidden;margin-bottom:12px}
-#conn .cbar{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--dim)}
-#conn .cbar i{width:9px;height:9px;border-radius:50%;background:#ffffff22}#conn .cbar span{margin-left:auto;margin-right:auto}
-#conn .clog{padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-height:120px;font-size:13.5px}
-#conn .clog p{margin:0;max-width:85%;padding:7px 11px;border-radius:12px}#conn .clog .u{align-self:flex-end;background:#ffffff14}#conn .clog .d{background:rgba(var(--c),.14);color:var(--ink)}
-#conn .ctry{text-align:left;border:1px solid var(--line);border-radius:14px;background:#0b0c10e6;padding:12px 14px;margin-bottom:16px}
-#conn .ctry b{font-weight:500;font-size:13.5px}#conn .ctry div{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-#conn .cfoot{display:flex;justify-content:center;gap:10px}
+.conn h2{font-weight:400;font-size:32px;letter-spacing:-.02em;margin:0 0 6px}.conn h2 em{font-style:normal;color:var(--gold)}.conn .csub{color:var(--soft);margin:0 0 22px}
+.conn .cchat{text-align:left;border:1px solid var(--line);border-radius:14px;background:#0b0c10e6;overflow:hidden;margin-bottom:12px}
+.conn .cbar{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--dim)}
+.conn .cbar i{width:9px;height:9px;border-radius:50%;background:#ffffff22}.conn .cbar span{margin-left:auto;margin-right:auto}
+.conn .clog{padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-height:120px;font-size:13.5px}
+.conn .clog p{margin:0;max-width:85%;padding:7px 11px;border-radius:12px}.conn .clog .u{align-self:flex-end;background:#ffffff14}.conn .clog .d{background:rgba(var(--c),.14);color:var(--ink)}
+.conn .cfoot{display:flex;justify-content:center;gap:10px}
+.conn .cl-steps{list-style:none;margin:0 0 12px;padding:0;text-align:left;border:1px solid var(--line);border-radius:14px;background:#0b0c10e6;overflow:hidden}
+.conn .cl-steps li{display:grid;grid-template-columns:22px 1fr;gap:12px;padding:13px 16px;border-top:1px solid var(--line);font-size:14px;color:var(--dim)}.conn .cl-steps li:first-child{border-top:0}
+.conn .cl-steps li>i{width:18px;height:18px;border-radius:50%;border:1.5px solid #ffffff33;margin-top:1px;display:grid;place-items:center;font-style:normal;font-size:11px}
+.conn .cl-steps li.now{color:var(--ink)}.conn .cl-steps li.now>i{border-color:var(--gold);animation:cpulse 1.6s ease-in-out infinite;--c:240,207,138}
+.conn .cl-steps li.ok{color:var(--soft)}.conn .cl-steps li.ok>i{border-color:#2fa66a;background:#2fa66a;color:#fff}
+.conn .cl-steps b{font-weight:500;display:block}.conn .cl-steps small{display:block;color:var(--dim);font-size:12.5px;margin-top:3px}
+.conn .cl-steps .row{display:flex;gap:10px;align-items:center;margin-top:10px}.conn .cl-steps .row .later{margin:0}
+.conn .cl-err{color:#ffc9a0}
 .recap{list-style:none;padding:0;display:flex;flex-direction:column;gap:10px;margin:4px 0 22px}
 .recap li{display:grid;grid-template-columns:22px 92px 1fr;align-items:center;gap:10px;font-size:13.5px}
 .recap li b{font-weight:500;color:var(--ink)}.recap li span{color:var(--soft)}.recap .orb{width:18px;height:18px}
@@ -201,7 +207,7 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
   <div id="side">
     <div class="card"><h4>Your team</h4><div id="team"></div></div>
     <div class="card" id="nextCard"><h4 id="nextTitle">Next</h4><ul id="nexts"></ul></div>
-    <div class="card" id="tgCard" hidden><h4>On your phone</h4><div class="qr"><img id="tgQr" alt="QR code to open your Daemon on Telegram"><small id="tgText"></small></div></div>
+    <div class="card" id="tgCard" hidden><h4>On your phone</h4><div class="qr"><small id="tgText"></small><button class="ghost" id="tgOpen">Open Telegram</button></div></div>
   </div>
   <div id="chat" class="card">
     <div class="chead"><div class="orb" id="chatOrb"></div><div><b id="chatName"></b><small id="chatRole"></small></div><span class="badge" id="chatMode" hidden></span><button class="chide" id="chatHide" aria-label="Hide the chat" title="Hide the chat">›</button></div>
@@ -237,14 +243,18 @@ input[type=time].field{flex:none;width:130px;color-scheme:dark}
   <div class="sheet-foot"><button class="ghost" id="autosAsk">Ask for a new one</button><button class="primary" id="autosClose">Done</button></div>
 </div></div>
 
-<div id="conn" hidden role="dialog" aria-labelledby="connTitle"><div class="cbox"><div class="corb"><b>✓</b></div>
+<div id="conn" class="conn" hidden role="dialog" aria-labelledby="connTitle"><div class="cbox"><div class="corb"><b>✓</b></div>
   <h2 id="connTitle"></h2><p class="csub" id="connSub"></p>
   <div class="cchat"><div class="cbar"><i></i><i></i><i></i><span id="connWho"></span></div><div class="clog" id="connLog"></div></div>
-  <div class="ctry"><b>Try it now</b><div id="connTry"></div></div>
   <div class="cfoot"><button class="later" id="connClose">Closing in 15 seconds</button></div></div></div>
+<div id="cconn" class="conn" hidden role="dialog" aria-modal="true" aria-labelledby="ccTitle" style="--c:217,119,87"><div class="cbox"><div class="corb"><b id="ccOk" hidden>✓</b></div>
+  <h2 id="ccTitle"></h2><p class="csub" id="ccSub"></p>
+  <ol class="cl-steps" id="ccSteps"></ol>
+  <div class="cchat" id="ccChat" hidden><div class="cbar"><i></i><i></i><i></i><span id="ccWho"></span></div><div class="clog" id="ccLog"></div></div>
+  <div class="cfoot" id="ccFoot"></div></div></div>
 <div id="claudeGuide" hidden role="dialog" aria-labelledby="cgTitle"><h3 id="cgTitle">Connect Claude</h3>
-  <p id="cgSub">The install waits for Claude. About a minute:</p><ol><li>Click Sign in to Claude, below.</li><li>Your browser opens claude.ai: sign in with your Claude account (Pro or Max).</li><li>Click Authorize, then come back here.</li></ol>
-  <p class="done" id="cgDone">You'll know it worked: the install moves on by itself and this card goes away.</p><button id="cgGo" type="button" class="cgo">Sign in to Claude</button> <button id="cgClose" type="button">Later</button></div>
+  <p id="cgSub"></p><ol></ol>
+  <p class="done" id="cgDone"></p><button id="cgClose" type="button">Later</button></div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -421,10 +431,6 @@ const SCRIPTS = {
       {v: "later", t: "Here in Alta for now", d: "You can add your phone later."}]},
     // Telegram set up right here while the installer runs (bot, group, you); the installer stores the token
     {when: () => APP && A.telegram === "yes" && SYS.telegram_setup, run: () => telegramSetup()},
-    {ask: "import_ai", type: "options", q: "Should I read your past ChatGPT or Claude conversations, so I don't start from zero?", qv: "t12", opts: [
-      {v: "yes", t: "Yes, bring my history", d: "You export it, I read it here on your Mac and keep what matters."},
-      {v: "no", t: "Start fresh", d: "I'll learn as we go."}]},
-    {when: () => A.import_ai === "yes", run: () => importGuide()},
     {mark: "setup", say: () => SYS.installing ? "That's the ground set. The install is using it right now, to set up your memory and your agents." :
        "That's the ground set: your memory and your agents are built on it.", sv: () => SYS.installing ? "t43" : "t44"},
     {say: "Now meet the four who work with me. They turn around me like the seasons: each one feeds the next.", sv: "t13"}],
@@ -592,8 +598,8 @@ async function telegramSetup(){ connWant.add("telegram");
     bubble(yes === "yes" ? "Yes, that's me" : "No", "you");
     const o = await tgPost({step: "owner", yes: yes === "yes"});
     if (o.pending) return tgFollow(o.bot);
-    if (o.done){ if (SYS.telegram_handoff) await say("That's it. Once the install has set me up there, scan the code at the end and I'm on your phone.", "t51");
-      else { SYS.telegram = o.bot; await say(`That's it: I'm @${o.bot} on Telegram now. Write to me in the group, or scan the code on your dashboard.`); }
+    if (o.done){ if (SYS.telegram_handoff) await say("That's it. Once the install has set me up there, I'll write to you first, in your group. Nothing else to do.");
+      else { SYS.telegram = o.bot; await say(`That's it: I'm @${o.bot} on Telegram now. Write to me in your group, from your phone or this Mac.`); }
       return; }
     if (o.error){ note(o.error); return tgLater(); } } }
 
@@ -617,7 +623,7 @@ async function tgFollow(bot){
           : `Saved. Starting Telegram...${mins(p.seconds || 0)}`);
         release(); }
       else if (p.phase === "connected"){ SYS.telegram = p.bot || bot; show(`Telegram is on: @${SYS.telegram}.`);
-        release(); await say(`That's it: I'm @${SYS.telegram} on Telegram now. Write to me in the group, or scan the code on your dashboard.`); return; }
+        release(); await say(`That's it: I'm @${SYS.telegram} on Telegram now. Write to me in your group, from your phone or this Mac.`); return; }
       else if (p.phase === "failed" || p.error){ show(p.detail || p.error || "Telegram could not start."); release();
         await say("Telegram didn't start. Ask me in chat and I'll look at it with you."); return; }
       await sleep(2000); }
@@ -681,64 +687,67 @@ async function googleSetup(){
     if (r.connected) return say("Perfect. I can read your mail and meetings now, here on this Mac.", "t59");
     note(r.error); if (/not installed/i.test(r.error || "")) return; } }
 
-// Claude chosen: it must be connected before memory. It signs in right here: the button starts Claude Code's own sign-in
-// (claude auth login), which opens claude.ai in the browser; no Terminal. The Daemon waits, speaks up after a minute,
-// then offers another mind; the installer follows that choice. Terminal stays as a fallback.
+// Claude chosen: one screen, three steps, and it holds until Claude really answers. That is the installer's own check
+// (Claude Code installed, signed in, `claude -p` replies), so the onboarding never goes on while Claude is not there.
+// The sign-in is Claude Code's own (claude auth login), which opens claude.ai in the browser. The owner sees the first
+// answer, then Continue; or chooses another mind.
 let modelWaiting = false;
-const CLAUDE_STEPS = ["Click Sign in to Claude, below.", "Your browser opens claude.ai: sign in with your Claude account (Pro or Max).",
-  "Click Authorize.", "Come back here: I notice it by myself, and we go on."];
 async function modelState(){ try { return await get("/api/model"); } catch { return null; } }
-async function claudeSignIn(b){ connWant.add("claude"); b.disabled = true; b.textContent = "Opening claude.ai…";
-  let r; try { r = await post("/api/claude/connect", {}); } catch (e){ r = {error: e.message}; }
-  b.disabled = false; b.textContent = r.started ? "Waiting for you in the browser" : "Try again";
-  return r; }
+async function claudeSignIn(){ try { return await post("/api/claude/connect", {}); } catch (e){ return {error: e.message}; } }
+async function claudeTest(){ try { return await post("/api/claude/test", {}); } catch (e){ return {error: e.message}; } }
+let cconnOpen = null;
+function claudeConnect(){ if (cconnOpen) return cconnOpen;
+  const box = $("cconn"), n = dname(), t0 = Date.now();
+  let m = {}, answer = null, testing = false, failed = null, opening = false, signErr = null, stop = false, finish;
+  $("ccTitle").replaceChildren(document.createTextNode("Connect "), el("em", "", n), document.createTextNode(" to Claude"));
+  $("ccSub").textContent = "Your Claude subscription (Pro or Max) does the thinking. Your memory and your secrets stay on this Mac.";
+  $("ccWho").textContent = n; $("ccLog").replaceChildren(); $("ccChat").hidden = true; $("ccOk").hidden = true;
+  const btn = (cls, t, fn) => { const b = el("button", cls, t); b.type = "button"; b.onclick = fn; return b; };
+  const row = (...bs) => { const r = el("div", "row"); r.append(...bs); return r; };
+  const step = (state, title, sub, r) => { const li = el("li", state), d = el("div"); li.append(el("i", "", state === "ok" ? "✓" : ""));
+    d.append(el("b", "", title)); if (sub) d.append(el("small", /^(Claude didn't|That sign-in|Could not|Not signed)/.test(sub) ? "cl-err" : "", sub)); if (r) d.append(r);
+    li.append(d); return li; };
+  const render = () => { if (stop) return; const cli = !!m.cli, signed = !!m.claude, long = Date.now() - t0 > 240000;
+    const s1 = cli ? step("ok", "Claude Code is on this Mac") : step("now", "Installing Claude Code on this Mac", "The install takes care of it. A minute or two.");
+    let s2; const t2 = "Sign in to Claude, in your browser";
+    if (signed) s2 = step("ok", "Signed in" + (m.email ? " as " + m.email : ""));
+    else if (!cli) s2 = step("", t2);
+    else if (m.connecting) s2 = step("now", t2, "claude.ai is open in your browser. Sign in, click Authorize, then come back here.",
+      row(btn("ghost", "Open the page again", async () => { try { await post("/api/open", {to: "claude-signin"}); } catch {} })));
+    else { const g = btn("go", opening ? "Opening claude.ai…" : "Sign in to Claude", async () => { opening = true; render();
+        const r = await claudeSignIn(); opening = false; signErr = r.error || null; m = await modelState() || m; render(); });
+      g.disabled = opening;
+      s2 = step("now", t2, signErr || (m.error ? "That sign-in didn't finish. Click Sign in to Claude to try again." :
+        long ? "Still not connected? It happens. Try again, or choose another mind for now: you can come back to Claude any time." :
+        "Your browser opens claude.ai. Sign in with your Claude account, then click Authorize."), row(g)); }
+    const t3 = `${n} answers through Claude`;
+    const s3 = answer ? step("ok", t3) : !signed ? step("", t3) :
+      failed ? step("now", t3, failed, row(btn("go", "Try again", () => { failed = null; runTest(); }))) :
+      step("now", t3, "Asking Claude for a first answer…");
+    $("ccSteps").replaceChildren(s1, s2, s3);
+    $("ccFoot").replaceChildren(answer ? btn("primary", "Continue", () => done(true)) : btn("later", "Choose another mind", () => done(false))); };
+  const runTest = async () => { if (testing || answer || stop) return; testing = true; render();
+    const r = await claudeTest(); testing = false; if (stop) return;
+    if (r.answer){ answer = String(r.answer); connMark("claude"); $("ccOk").hidden = false; $("ccChat").hidden = false;
+      $("ccLog").replaceChildren(el("p", "d fade", answer)); speak("t74"); }
+    else failed = "Claude didn't answer" + (r.error ? ": " + r.error : ".");
+    render(); if (answer) $("ccFoot").querySelector("button").focus(); };
+  const done = ok => { stop = true; box.hidden = true; cconnOpen = null; stopVoice(); finish(ok); };
+  box.hidden = false; render(); speak("t78");
+  (async () => { while (!stop){ m = await modelState() || m; if (stop) break;
+      if (m.claude && !answer && !testing && !failed) runTest(); else if (!opening) render();
+      await sleep(FAST ? 50 : 2500); } })();
+  return cconnOpen = new Promise(r => { finish = r; }); }
 async function modelWait(){
-  let m = await modelState(); if (!m) return;
-  if (m.claude){ connMark("claude"); return say("Claude is connected. I'll think with it from now on.", "t77"); }
-  modelWaiting = true; claudeGuide(false); connWant.add("claude");
-  let hint, go, again, term;
-  const extra = () => { const d = el("div", "tgopen fade"), t = el("div"), row = el("div", "nrow");
-    go = el("button", "go", "Sign in to Claude"); go.onclick = async () => { const r = await claudeSignIn(go); if (r.error) hint.textContent = r.error; else show(); };
-    again = el("button", "ghost", "Open the page again"); again.hidden = true; again.onclick = async () => { try { await post("/api/open", {to: "claude-signin"}); } catch {} };
-    term = el("button", "ndone", "Use Terminal instead"); term.onclick = async () => { try { await post("/api/open", {to: "claude"}); term.textContent = "Opened in Terminal"; guideFor("terminal"); claudeGuide(true, true); } catch {} };
-    hint = el("small"); row.append(go, again, term); t.append(row, hint); d.append(t); show(); return d; };
-  const show = () => { if (!hint) return; go.disabled = !m.cli || m.connecting; again.hidden = !m.connecting || !m.url; term.hidden = !m.cli;
-    if (m.connecting) go.textContent = "Waiting for you in the browser";
-    hint.textContent = !m.cli ? "Claude Code is still installing on this Mac. The button wakes up by itself in a moment." :
-      m.connecting ? "claude.ai is open in your browser. Sign in, click Authorize, then come back here." :
-      m.error ? "That sign-in didn't finish (" + m.error + "). Click Sign in to Claude to try again." :
-      "Your Claude subscription (Pro or Max) does the thinking. The key stays in this Mac's Keychain."; };
-  let picked;
-  const answer = ask({q: "Let's connect Claude now. I'll wait here until it's done:", qv: "t78", list: CLAUDE_STEPS, extra, later: "Choose another mind"})
-    .then(v => { picked = true; return v; });
-  const t0 = Date.now(); let nudged = 0;
-  while (!picked){
-    await sleep(FAST ? 50 : 3000); if (picked) break;
-    m = await modelState() || m; show();
-    if (m.claude) break;
-    const waited = (Date.now() - t0)/1000;
-    if (m.cli && nudged === 0 && waited > 90 && !m.connecting){ nudged = 1;
-      say("I'm still waiting for Claude. Click Sign in to Claude: your browser opens, you sign in and click Authorize. That's all."); }
-    else if (nudged < 2 && waited > 240){ nudged = 2;
-      say("Still not connected? It happens. You can keep trying, or choose another mind for now, below. You can switch back to Claude any time.", "t76"); } }
-  modelWaiting = false; claudeGuide(false);
-  if (!picked){ stopVoice(); $("ask").replaceChildren();
-    if (connSeen.includes("claude")) return say("Claude is connected. I'll think with it from now on.", "t77");
-    return celebrate("claude"); }
-  await answer; bubble("Choose another mind", "you"); connWant.delete("claude");
+  if (!await modelState()) return;
+  modelWaiting = true; const ok = await claudeConnect(); modelWaiting = false;
+  if (ok) return say("Claude is connected. I'll think with it from now on.", "t77");
+  bubble("Choose another mind", "you");
   try { await post("/api/claude/connect", {cancel: true}); } catch {}
   const step = SCRIPTS.daemon.find(s => s.ask === "model");
   const v = await ask({type: "options", noLater: true, q: "Which mind instead? You can come back to Claude any time.", qv: "t79", opts: step.opts.filter(o => o.v !== "claude")});
   bubble(display(step, v), "you"); await saveAnswer({model: v});
   for (const [text, id] of step.after(v)) await say(text, id); }
-
-// Past conversations: how to export them; the file stays on this Mac and the Daemon reads it once it is here.
-async function importGuide(){
-  const v = await ask({type: "button", go: "Got it", q: "Here's how to export them. It takes a minute, then a link comes by email:", qv: "t61", later: "Later",
-    list: ["ChatGPT: Settings, Data controls, Export data, then Confirm.", "Claude: Settings, Privacy, Export data.",
-      "Each one emails you a download link. Download the file, and leave it in Downloads.", "Then tell me \"my export is here\", and I'll read it on this Mac."]});
-  bubble(v === null ? "Later" : "Got it", "you");
-  if (v !== null) await say("The file stays on this Mac. I keep what matters, and you can see everything I kept.", "t62"); }
 
 async function meet(only){ $("home").hidden = true; $("gear").hidden = true; $("autosBtn").hidden = true; $("meet").hidden = false; tween({cxf: innerWidth < 860 ? .5 : .3, dist: 1500, show: innerWidth < 860 ? .35 : 1, beam: innerWidth < 860 ? 0 : 1, flow: 0}, 1400);
   $("steps").replaceChildren(...ORDER.map(() => el("b")));
@@ -877,7 +886,7 @@ function renderNext(){ const n = dname(), items = [], C = SYS.connected || {}, D
   if (A.briefing === "yes") items.push(["briefing", "Morning briefing", `Every morning at ${A.briefing_time || "07:00"}${A.briefing_topics ? ": " + A.briefing_topics.toLowerCase() : ""}.`,
     `Set up my morning briefing at ${A.briefing_time || "07:00"}${A.briefing_topics ? ", covering " + A.briefing_topics.toLowerCase() : ""}.`]);
   if (A.model === "claude") items.push(["claude", "Connect Claude", C.claude ? "Signed in." : "Your Claude subscription (Pro or Max) is my mind. Sign in once in your browser: claude.ai opens, you click Authorize.",
-    null, "Sign in to Claude", async b => { const r = await claudeSignIn(b); if (r.error) b.textContent = r.error.length < 60 ? r.error : "Try again"; }, C.claude]);
+    null, "Connect Claude", async () => { if (await claudeConnect()) renderNext(); }, C.claude]);
   else if (A.model === "codex") items.push(["codex", "Connect Codex", "Sign in once; the key stays in the Keychain.", "Help me connect Codex.", null, null, C.codex]);
   const G = C.google || {};
   items.push(["google", "Mail and calendar", G.connected ? `Connected as ${G.email || "you"}.` : !G.installed ? "Available once the install has set up my mail and calendar tools."
@@ -908,7 +917,8 @@ function renderNext(){ const n = dname(), items = [], C = SYS.connected || {}, D
     li.append(el("b", "", t), el("small", "", d), row); ul.appendChild(li); }
   if (done.length){ const li = el("li", "next ok"); li.append(el("small", "", "✓ Done: " + done.map(it => it[1]).join(", "))); ul.appendChild(li); } }
 function renderTelegram(){ const on = !!SYS.telegram; $("tgCard").hidden = !on; if (!on) return;
-  if (!$("tgQr").src) $("tgQr").src = "/api/telegram-qr.svg"; $("tgText").textContent = `Scan to talk to ${dname()} from your phone, as @${SYS.telegram}.`; }
+  $("tgText").textContent = `${dname()} is @${SYS.telegram} on Telegram, in your group.`;
+  $("tgOpen").onclick = async () => { try { await post("/api/open", {to: "telegram"}); } catch {} }; }
 function openChat(id){ current = id; const t = byId(id); tint($("chat"), t); focusOn(id);
   $("chatName").textContent = label(t); $("chatRole").textContent = t.id === "daemon" ? "Daemon · Earth" : t.role + " · " + t.el;
   const mode = $("chatMode"); mode.hidden = SYS.chat === "openclaw"; mode.textContent = SYS.chat === "demo" ? "Demo" : "Offline";
@@ -1099,21 +1109,15 @@ async function probe(){ const before = JSON.stringify([SYS.agents, SYS.chat, SYS
 let probeT = 0;
 
 // A connection that just came through (Claude, Codex, Google, Telegram): one screen in the universe's colours, once,
-// with what it now lets the Daemon do and a first question to try. Seen ones are remembered on this Mac.
+// with an example of what it now lets the Daemon do. Seen ones are remembered on this Mac.
 const CONNECT = {
-  claude: {title: "Claude", rgb: [217,119,87], sub: n => `${n} now thinks with Claude. Your memory and your secrets stay on this Mac.`,
-    demo: n => [["What can you do for me this week?", `I can sort your notes, plan your days and draft replies. Want to start with this week?`]],
-    tries: ["What can you do for me this week?", "What do you remember about me?"]},
   codex: {title: "ChatGPT", rgb: [120,200,170], sub: n => `${n} now thinks with Codex, through your ChatGPT account. Your memory stays on this Mac.`,
-    demo: n => [["What can you do for me this week?", `I can sort your notes, plan your days and draft replies. Where do we start?`]],
-    tries: ["What can you do for me this week?", "What do you remember about me?"]},
+    demo: n => [["What can you do for me this week?", `I can sort your notes, plan your days and draft replies. Where do we start?`]]},
   google: {title: "Google", rgb: [111,182,255], sub: n => `${n} can now read your mail and your calendar. Nothing is sent without your yes.`,
     demo: n => [["What's on my calendar today?", "Two meetings: 10:00 with Léa, 15:30 the design review. Your afternoon is free after 16:30."],
-                ["Any mail that needs me?", "Three. The quote from Atelier Rive is the urgent one: they need an answer by tonight."]],
-    tries: ["What's on my calendar today?", "Which mail needs me today?"]},
+                ["Any mail that needs me?", "Three. The quote from Atelier Rive is the urgent one: they need an answer by tonight."]]},
   telegram: {title: "Telegram", rgb: [111,182,255], sub: n => `You can now talk to ${n} from your phone. Each of the four has its own topic.`,
-    demo: n => [["Remind me to call the accountant tomorrow at 9", "Done. Tomorrow at 09:00, I'll message you here."]],
-    tries: ["Send me a hello on Telegram", "How do the topics work?"]}};
+    demo: n => [["Remind me to call the accountant tomorrow at 9", "Done. Tomorrow at 09:00, I'll message you here."]]}};
 let connSeen = []; try { connSeen = JSON.parse(localStorage.getItem("alta-connected") || "[]"); } catch {}
 let connBase = null, connT = 0, connDone = null;
 const connWant = new Set();   // what the owner set out to connect here; what was already signed in gets no screen
@@ -1128,50 +1132,36 @@ function celebrate(k){ const c = CONNECT[k], box = $("conn"), n = dname(); if (!
   box.style.setProperty("--c", c.rgb.join(",")); $("connTitle").replaceChildren(el("em", "", n), document.createTextNode(" is connected to " + c.title));
   $("connSub").textContent = c.sub(n); $("connWho").textContent = "For example, with " + n; const log = $("connLog"); log.replaceChildren();
   const lines = c.demo(n).flat(); lines.forEach((t, i) => setTimeout(() => { if (!box.hidden) log.appendChild(el("p", (i % 2 ? "d" : "u") + " fade", t)); }, FAST ? 0 : 500 + i*900));
-  const tr = $("connTry"); tr.replaceChildren(...c.tries.map(t => { const b = el("button", "chip", t); b.onclick = () => connClose(t, b); return b; }));
   box.hidden = false; speak("t74");
   let left = 15; const cl = $("connClose"); clearInterval(connT);
   const tick = () => { cl.textContent = left > 0 ? `Closing in ${left} seconds` : "Close"; if (left-- <= 0) connClose(); };
   tick(); connT = setInterval(tick, 1000); box.onpointerenter = () => { clearInterval(connT); cl.textContent = "Close"; };
   return new Promise(r => { connDone = r; }); }
-// A "try it now" picked: in the dashboard it goes straight into the chat box; during the onboarding it is kept for the
-// first chat, and the chip says so before the screen closes.
-function connClose(prompt, chip){ clearInterval(connT);
-  if (prompt && $("home").hidden){ afterPrompt = prompt;
-    if (chip){ chip.setAttribute("aria-pressed", "true"); chip.textContent = "✓ Saved: it waits in your first chat"; $("connClose").textContent = "Close";
-      return setTimeout(() => connClose(), FAST ? 0 : 1400); } }
-  $("conn").hidden = true; if (connDone){ connDone(); connDone = null; }
-  if (prompt && !$("home").hidden){ $("text").value = prompt; $("text").focus(); } }
+function connClose(){ clearInterval(connT); $("conn").hidden = true; if (connDone){ connDone(); connDone = null; } }
 $("connClose").onclick = () => connClose();
 function voiceLabel(){ $("voiceBtn").textContent = voiceOn ? "Voice on" : "Voice off"; $("voiceBtn").setAttribute("aria-pressed", String(voiceOn)); }
 $("voiceBtn").onclick = () => { voiceOn = !voiceOn; if (!voiceOn) stopVoice(); try { localStorage.setItem("alta-voice", voiceOn ? "on" : "off"); } catch {} voiceLabel(); };
 voiceLabel();
-// Claude's sign-in, step by step, while the Terminal window it opened is waiting (install) or after "Open Claude in Terminal"
+// ChatGPT's sign-in, step by step, while the install waits on it in the browser
 let guideShut = false;
 function claudeGuide(on, fromButton){ const g = document.getElementById("claudeGuide"); if (!g) return;
   if (fromButton) guideShut = false;
   g.hidden = !on || guideShut; }
 document.getElementById("cgClose").onclick = () => { guideShut = true; claudeGuide(false); };
-const claudeSigningIn = d => !!(d && d.installing && !d.done && /^Claude Code sign-in/.test((d.status || "").trim()));
+const claudeSigningIn = d => !!(d && d.installing && !d.done && A.model === "claude" && /^Claude Code sign-in/.test((d.status || "").trim()));
 const codexSigningIn = d => !!(d && d.installing && !d.done && A.model === "codex" && /^OpenClaw model provider/.test((d.status || "").trim()));
-// one card, two sign-ins: Claude in a Terminal window, ChatGPT (Codex) in the browser
-const GUIDE = {claude: null, terminal: ["Connect Claude in the Terminal window", "A Terminal window just opened with Claude Code. About two minutes:",
-  ["Pick a look for Claude Code (any theme) and press Enter.", "Choose \"Claude account with subscription\" (Pro or Max).", "Your browser opens: sign in to Claude, then click Authorize.",
-   "In the Terminal window: press Enter through the notes, and answer Yes to trust the folder.", "When the > prompt appears, you're signed in: type /exit, then close that window."],
-  "You'll know it worked: Claude shows its > prompt. Type /exit there, then come back here."], codex: ["Connect ChatGPT in your browser", "OpenAI's sign-in page opens in your browser. About a minute:",
+const GUIDE = {codex: ["Connect ChatGPT in your browser", "OpenAI's sign-in page opens in your browser. About a minute:",
   ["Sign in with your ChatGPT account (Plus or Pro).", "Click Continue to let OpenClaw use it.", "When the page says you're signed in, close the tab and come back here."],
   "No page opened? The Terminal window shows the link: open it. If it asks anything, answer there. The install moves on by itself."]};
-function guideFor(kind){ const g = $("claudeGuide"); if (!GUIDE.claude) GUIDE.claude = [$("cgTitle").textContent, $("cgSub").textContent,
-    [...g.querySelectorAll("ol li")].map(li => li.textContent), $("cgDone").textContent];
+function guideFor(kind){ const g = $("claudeGuide");
   if (g.dataset.kind === kind) return; g.dataset.kind = kind; guideShut = false; const [h, sub, steps, done] = GUIDE[kind];
-  $("cgTitle").textContent = h; $("cgSub").textContent = sub; g.querySelector("ol").replaceChildren(...steps.map(t => el("li", "", t))); $("cgDone").textContent = done;
-  $("cgGo").hidden = kind !== "claude"; }
-$("cgGo").onclick = async () => { const b = $("cgGo"), r = await claudeSignIn(b); if (r.error) $("cgDone").textContent = r.error; };
+  $("cgTitle").textContent = h; $("cgSub").textContent = sub; g.querySelector("ol").replaceChildren(...steps.map(t => el("li", "", t))); $("cgDone").textContent = done; }
 async function installBar(){
   let d; try { d = await get("/api/status"); } catch { return; }
-  const kind = claudeSigningIn(d) && !modelWaiting ? "claude" : codexSigningIn(d) ? "codex" : null;   // the wait step shows Claude's steps itself
+  const kind = codexSigningIn(d) ? "codex" : null;
   if (kind === "codex") connWant.add("codex");
   if (kind) guideFor(kind); claudeGuide(!!kind);
+  if (claudeSigningIn(d) && !modelWaiting && !cconnOpen && !$("home").hidden) claudeConnect().then(ok => { if (ok) renderNext(); });   // the install waits on Claude
   if (!d.installing){ $("inst").hidden = true; return; }
   $("inst").hidden = false;
   if (d.done){ $("instStep").textContent = d.done.ok ? "Your Mac is ready" : d.done.stopped ? "The install stopped: see Terminal" : "Install finished: see Terminal"; $("instBar").style.width = "100%"; $("instN").textContent = "";
