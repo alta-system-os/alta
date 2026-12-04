@@ -10,7 +10,7 @@ allowlist. Never loosen the mode.
 |---|---|---|
 | Agent tool policy | `tools.exec.mode: "allowlist"` (= security `allowlist`, ask `off`) | `agents.entries.<id>.tools.exec` in `openclaw.json` |
 | Host approvals, per agent | `security: "allowlist"`, `ask: "off"`, `askFallback: "deny"` | exec approvals file, `agents.<id>` |
-| Allowlist | exactly the entries of the agent's `agent.toml` `[tools.exec]`, nothing more: each `~/.local/bin` link also by its **resolved** OS-repo path, `argPattern`s kept. Most agents have one script (`<id>-act`, `state-act`, ...); the Reviewer has 34 entries, 25 with `argPattern`s | `openclaw approvals allowlist add --agent <id> <path>` |
+| Allowlist | exactly the entries of the agent's `agent.toml` `[tools.exec]`, nothing more: each `~/.local/bin` link also by its **resolved** OS-repo path, `argPattern`s kept. Most agents have one script (`<id>-act`, `state-act`, ...); the Reviewer has 36 entries, 27 with `argPattern`s | `openclaw approvals allowlist add --agent <id> <path>` |
 
 Effective policy is the stricter of the two layers (OpenClaw 2026.11.6, `docs/tools/exec-approvals.md`), so both are
 set. That way a later config edit on one layer cannot open the agent up.
@@ -25,7 +25,7 @@ set. That way a later config edit on one layer cannot open the agent up.
    `[[tools.exec.allow]]` tables), nothing more. Each `~/.local/bin` link goes in by its resolved OS-repo path
    (`openclaw approvals allowlist add --agent <id> <os_repo>/bin/<script>`) as well as the link path. Keep every
    `argPattern` as written, with no path-only entry for the same binary. Most agents have one script, which
-   validates its own arguments; the Reviewer has 34 entries, 25 with `argPattern`s (`git`, `python3`, its scripts).
+   validates its own arguments; the Reviewer has 36 entries, 27 with `argPattern`s (`git`, `python3`, its scripts).
 5. Verify (all of these are required before the agent's first wake):
    - `openclaw approvals get --json`: under `agents.<id>`, `security allowlist`, `ask off`, `askFallback deny`;
    - `openclaw exec-policy show --agent <id>`: allowlist and ask off;

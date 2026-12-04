@@ -162,6 +162,14 @@ argPattern = '^(lookup|due|check)( .*)?$'
 pattern = "{{engine}}/scripts/run/decision-cache.py"
 argPattern = '^(lookup|due|check)( .*)?$'
 
+[[tools.exec.allow]]                   # system mode, the first line of every wake (AGENTS.md); read only, `get` alone (2026-12-04:
+# the rule asked for `alta-mode get` but no entry allowed it, so every wake started with a denied exec)
+pattern = "~/.local/bin/alta-mode"
+argPattern = '^get$'
+[[tools.exec.allow]]                   # resolved path of the link above
+pattern = "{{engine}}/scripts/run/alta-mode"
+argPattern = '^get$'
+
 [[tools.exec.allow]]                   # agent repo checks (read-only)
 pattern = "~/.local/bin/agent-check.sh"
 
