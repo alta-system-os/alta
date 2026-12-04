@@ -9,7 +9,7 @@
 #   --no-refresh  only check the mirrors (no sync/export, no commit)
 #   --no-state    do not update the last-run marker (dry runs)
 #   check         read-only module check: charters and the Engine template of the Reviewer exist and parse, merge argPattern
-#                 node test, TIP-MOVED selftest (OK/FAIL lines)
+#                 node test, TIP-MOVED selftest, reviewer-fresh.sh selftest (OK/FAIL lines)
 #   selftest      TIP-MOVED detection, ledger_report (real writer lines) and bin_report (linked_rel) on fixtures in a
 #                 temp dir (OK/FAIL lines; touches nothing else)
 # Prints: REFRESHED/NO_REFRESH/COMMIT_FAILED lines, then "INPUT <path>". Exit 0 unless the input file cannot be written.
@@ -229,6 +229,8 @@ print(len(d["tools"]["exec"].get("allow") or []))' "$ENGINE/agents/reviewer/agen
   else echo "FAIL merge argPattern test: $(print -r -- "$out" | grep -E '^(not ok|✖)' | head -3 | tr '\n' ' ')"; rc=1; fi
   if out=$(zsh "${0:A}" selftest 2>&1); then echo "OK selftest: TIP-MOVED, ledger keys, bin links ($(print -r -- "$out" | grep -c '^OK') cases)"
   else echo "FAIL selftest: $(print -r -- "$out" | grep -v '^OK' | head -3 | tr '\n' ' ')"; rc=1; fi
+  if out=$(zsh "$ENGINE/agents/reviewer/reviewer-fresh.sh" selftest 2>&1); then echo "OK reviewer-fresh: $(print -r -- "$out" | tail -1)"
+  else echo "FAIL reviewer-fresh selftest: $(print -r -- "$out" | grep '^FAIL' | head -3 | tr '\n' ' ')"; rc=1; fi
   exit $rc
 fi
 while [ $# -gt 0 ]; do

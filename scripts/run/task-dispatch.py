@@ -394,7 +394,8 @@ REVIEW_MIN_AGE_MS = 10 * 60000
 REVIEW_BUSY_GAP_MS = 30 * 60000
 REVIEW_STALE_H = 24
 IDLE_SESSION_STATUS = {"done", "idle", "completed", "complete", "failed", "error", "aborted", "cancelled",
-                       "canceled", "timeout", "timed_out", "ended", "closed"}
+                       "canceled", "timeout", "timed_out", "ended", "closed",
+                       ""}   # no status = no run yet (a session reset by reviewer-fresh.sh): idle, not busy
 
 
 def _comments(card):
