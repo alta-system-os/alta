@@ -61,7 +61,10 @@ chmod +x $T/bin/claude
 print '#!/bin/sh\nexit 0' > $T/bin/openclaw; chmod +x $T/bin/openclaw   # never the real Gateway config
 inst() { FAKE_REG=$T/reg CODEX_HOME=$T/codex PATH=$T/bin:$PATH zsh $ROOT/scripts/install.sh --link-dir $T/lnk; }
 t "install: Claude Code add retried after a concurrent write" zsh -c "$(typeset -f inst); T=$T ROOT=$ROOT; rm -rf $T/reg; mkdir -p $T/reg; FAIL_ADDS=2 inst > $T/i && grep -q 'REGISTER Claude Code' $T/i && [[ -e $T/reg/added ]]"
-t "install: lasting failure says what claude said, exit 1" zsh -c "$(typeset -f inst); T=$T ROOT=$ROOT; rm -rf $T/reg; mkdir -p $T/reg; FAIL_ADDS=99 inst > $T/i; [[ \$? == 1 ]] && grep -q 'FAIL Claude Code registration: Error: config file changed while saving' $T/i"
+t "install: claude keeps crashing (kqueue): entry merged into ~/.claude.json, other keys kept" zsh -c "$(typeset -f inst); T=$T ROOT=$ROOT; rm -rf $T/reg; mkdir -p $T/reg; print '{\"keep\":1,\"mcpServers\":{\"x\":{}}}' > $HOME/.claude.json; chmod 600 $HOME/.claude.json; FAIL_ADDS=99 inst > $T/i && grep -q 'written to' $T/i && /usr/bin/python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); s=d[\"mcpServers\"]; assert d[\"keep\"]==1 and \"x\" in s and s[\"alta-google\"][\"command\"].endswith(\"/alta-google\") and s[\"alta-google\"][\"args\"]==[\"mcp\"]' $HOME/.claude.json && [[ \$(stat -f %Lp $HOME/.claude.json) == 600 ]]"
+t "install: entry in ~/.claude.json is kept on the next run" zsh -c "$(typeset -f inst); T=$T ROOT=$ROOT; rm -rf $T/reg; mkdir -p $T/reg; FAIL_ADDS=99 inst > $T/i && grep -q 'KEEP Claude Code mcp alta-google' $T/i"
+t "install: claude and the file both fail: says what went wrong, exit 1" zsh -c "$(typeset -f inst); T=$T ROOT=$ROOT; rm -rf $T/reg; mkdir -p $T/reg; print '[]' > $HOME/.claude.json; FAIL_ADDS=99 inst > $T/i; [[ \$? == 1 ]] && grep -q 'FAIL Claude Code registration: Error: config file changed while saving.*not a JSON object' $T/i; rm -f $HOME/.claude.json"
+t "install: claude gets stdin from /dev/null" zsh -c "grep -q 'mcp add -s user alta-google -- \$link mcp </dev/null' $ROOT/scripts/install.sh"
 t "install: entry already there is kept" zsh -c "$(typeset -f inst); T=$T ROOT=$ROOT; touch $T/reg/added; FAIL_ADDS=0 inst > $T/i && grep -q 'KEEP Claude Code mcp alta-google' $T/i"
 print "selftest: $pass passed, $failn failed"
 (( failn == 0 ))
