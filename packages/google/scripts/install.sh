@@ -66,20 +66,54 @@ if [[ -n $oc ]]; then
   fi
 else print "SKIP OpenClaw not installed"; fi
 
-cl=$(command -v claude || true)
+# Claude Code's user scope is the top-level "mcpServers" of ~/.claude.json. The claude CLI (a Bun build) can crash before
+# it writes anything when run from the installer (macOS 15, Claude Code 2.1.336: "EINVAL: invalid argument, kqueue" on
+# the inherited terminal), and it rewrites that file from every running session. So: claude with stdin from /dev/null,
+# a few tries, and if it still fails the same entry merged into ~/.claude.json directly (atomic, mode kept).
+cl=$(command -v claude || true); [[ -z $cl && -x $HOME/.local/bin/claude ]] && cl=$HOME/.local/bin/claude
+cj=${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}; cj=${cj:-$HOME/.claude.json}
+claude_json_add() {   # merge mcpServers.alta-google into $cj; 0 = written or already there
+  ${$(command -v python3.13 || command -v python3):-/usr/bin/python3} -I - "$cj" "$link" <<'PY'
+import json, os, sys, tempfile
+path, link = sys.argv[1], sys.argv[2]
+try:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+except FileNotFoundError:
+    data = {}
+if not isinstance(data, dict):
+    sys.exit("not a JSON object: " + path)
+servers = data.setdefault("mcpServers", {})
+if not isinstance(servers, dict):
+    sys.exit("mcpServers is not an object in " + path)
+want = {"type": "stdio", "command": link, "args": ["mcp"], "env": {}}
+if servers.get("alta-google", {}).get("command") == link:
+    sys.exit(0)
+servers["alta-google"] = want
+mode = os.stat(path).st_mode & 0o777 if os.path.exists(path) else 0o600
+fd, tmp = tempfile.mkstemp(prefix=".claude.json.", dir=os.path.dirname(path) or ".")
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2, ensure_ascii=False)
+os.chmod(tmp, mode)
+os.replace(tmp, path)
+PY
+}
+claude_has() { $cl mcp get alta-google </dev/null >/dev/null 2>&1 || grep -q "\"alta-google\"" $cj 2>/dev/null; }
 if [[ -n $cl ]]; then
-  if $cl mcp get alta-google >/dev/null 2>&1; then print "KEEP Claude Code mcp alta-google"
+  if claude_has; then print "KEEP Claude Code mcp alta-google"
   else print "REGISTER Claude Code mcp alta-google (user scope)"
-    # Claude Code rewrites ~/.claude.json from every running session (the sign-in, the Gateway's agent turns): an add
-    # that lands during one of those writes fails. Retry, accept an entry another writer already put there, and on a
-    # real failure say what claude said.
     ok=0; err=""
-    for try in 1 2 3 4 5; do
-      if (( DRY )); then run $cl mcp add -s user alta-google -- $link mcp; ok=1; break; fi
-      if err=$($cl mcp add -s user alta-google -- $link mcp 2>&1 >/dev/null); then ok=1; break; fi
-      $cl mcp get alta-google >/dev/null 2>&1 && { ok=1; break; }
+    if (( DRY )); then run $cl mcp add -s user alta-google -- $link mcp; ok=1; fi
+    for try in 1 2 3; do
+      (( ok )) && break
+      if err=$($cl mcp add -s user alta-google -- $link mcp </dev/null 2>&1 >/dev/null); then ok=1; break; fi
+      claude_has && { ok=1; break; }
       sleep $try
     done
+    if (( ! ok )); then
+      if jerr=$(claude_json_add 2>&1); then ok=1; print "OK Claude Code mcp alta-google written to ${cj/#$HOME/~} (claude mcp add failed: ${${err//$'\n'/ }[-160,-1]})"
+      else err="$err | $jerr"; fi
+    fi
     (( ok )) || { print "FAIL Claude Code registration: ${${err//$'\n'/ }[-300,-1]}"; rc=1; }
   fi
 else print "SKIP Claude Code not installed"; fi
