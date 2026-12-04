@@ -1724,6 +1724,11 @@ def rhythm_on(m):
 
 INSTALL_MARKER = os.path.join(HOME, ".local", "state", "alta", "bootstrap", "installed")
 
+# Automations that cannot run without a command the Engine does not ship: left off by the install's last step when the
+# command is not on PATH. "Task board · dispatcher" needs alta-protocol (OS repo module) for its idle gate; without it
+# task-dispatch.py answers FAIL on every 5-min run (fresh install, 2026-12-04). The owner turns it on once it is there.
+AUTOMATION_NEEDS = {"alta:task-board:dispatcher": "alta-protocol"}
+
 
 def automations_on(m):
     """The install's last step: alta-bootstrap creates every automation disabled; a fresh install turns them all on once
@@ -1737,14 +1742,19 @@ def automations_on(m):
         o.warn("could not read your automations: run this command again to turn them on")
         return
     off = [j for j in jobs if not j.get("enabled") and j.get("id")]
+    held = [j for j in off if AUTOMATION_NEEDS.get(j.get("declarationKey")) and not which(AUTOMATION_NEEDS[j["declarationKey"]])]
+    off = [j for j in off if j not in held]
     failed = [j.get("name") or str(j.get("id")) for j in off if oc(["automations", "enable", str(j["id"])])[0] != 0]
     if failed:
         o.warn(f"could not turn on {len(failed)} automation(s) ({', '.join(failed[:3])}): run this command again")
         return
+    for j in held:
+        o.ok(f"\"{j.get('name') or j['id']}\" stays off: it needs {AUTOMATION_NEEDS[j['declarationKey']]}, "
+               "which is not installed; turn it on in the Alta app once it is")
     os.makedirs(os.path.dirname(INSTALL_MARKER), exist_ok=True)
     with open(INSTALL_MARKER, "w") as f:
         f.write(time.strftime("%Y-%m-%dT%H:%M:%S%z") + "\n")
-    o.ok(f"your {len(jobs)} automations are on ({len(off)} turned on now); pause any of them in the Alta app, Automations")
+    o.ok(f"your {len(jobs) - len(held)} automations are on ({len(off)} turned on now); pause any of them in the Alta app, Automations")
 
 
 def welcome_selection(m, selection):

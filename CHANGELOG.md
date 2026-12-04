@@ -20,6 +20,10 @@ Fixes:
   the Python 3.11+ the installer provides (python@3.13), and says how to fix it when none is found.
 - `tests/test_python_floor.py`: fails when a tracked script run by `/usr/bin/python3` imports a 3.11+ module at top
   level without a version guard.
+- The install's last step no longer turns on "Task board · dispatcher" when `alta-protocol` is not installed (an OS
+  repo module, not shipped in the Engine): without its idle gate `task-dispatch.py` answered FAIL on every 5-min run.
+  It says why the job stays off; the owner turns it on once alta-protocol is there (`AUTOMATION_NEEDS` in
+  `lib/alta_machine.py`).
 
 Rhythms (lifecycle v2 section 7): maintenance on a fixed calendar, tech first.
 

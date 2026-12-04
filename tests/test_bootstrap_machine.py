@@ -221,6 +221,36 @@ c.run(code)
 t("install's last step: never again once the marker is there (what the owner paused stays paused)",
   not os.path.exists(os.path.join(c.home, "oc.log")), c.show())
 
+# ====================================================================== the dispatcher stays off without alta-protocol
+c = Case("needs")
+c.fake("openclaw", r"""
+echo "$*" >> "$HOME/oc.log"
+case "$1 $2" in
+  "automations list") printf '{"jobs":[{"id":"a1","name":"Other","enabled":false},{"id":"d5","name":"Task board \\u00b7 dispatcher","declarationKey":"alta:task-board:dispatcher","enabled":false}],"hasMore":false}' ;;
+  "automations enable") echo '{"ok":true}' ;;
+esac
+""")
+code = 'm = M.Machine("apply", M.Out("install")); M.automations_on(m)'
+out = c.run(code)
+log1 = read(os.path.join(c.home, "oc.log"))
+marker = os.path.join(c.home, ".local", "state", "alta", "bootstrap", "installed")
+t("install's last step: the dispatcher stays off without alta-protocol, the others are turned on, marker written",
+  "automations enable a1\n" in log1 and "automations enable d5" not in log1 and "needs alta-protocol" in out
+  and os.path.isfile(marker), c.show() + log1)
+c = Case("needs-ok")
+c.fake("openclaw", r"""
+echo "$*" >> "$HOME/oc.log"
+case "$1 $2" in
+  "automations list") printf '{"jobs":[{"id":"d5","name":"Task board \\u00b7 dispatcher","declarationKey":"alta:task-board:dispatcher","enabled":false}],"hasMore":false}' ;;
+  "automations enable") echo '{"ok":true}' ;;
+esac
+""")
+c.fake("alta-protocol", "exit 0\n")
+out = c.run(code)
+log1 = read(os.path.join(c.home, "oc.log"))
+t("install's last step: the dispatcher is turned on when alta-protocol is installed",
+  "automations enable d5\n" in log1 and "needs alta-protocol" not in out, c.show() + log1)
+
 # ====================================================================== R2 the model
 c = Case("model")
 for b in ("brew", "ollama"):
