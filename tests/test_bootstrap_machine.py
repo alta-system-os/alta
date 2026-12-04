@@ -622,6 +622,9 @@ t("voice fresh: model downloaded and checked, local whisper named as the audio m
   and ents[0]["command"].endswith("whisper-cli") and vmodel in ents[0]["args"] and "{{AttachmentPath}}" in ents[0]["args"]
   and read(os.path.join(vcfg, "tools.media.audio.enabled")) == "true"
   and "sha256" in read(os.path.join(os.path.dirname(vmodel), "SOURCE.md")), c.show() + read(vcalls))
+vsrc = read(os.path.join(os.path.dirname(vmodel), "SOURCE.md"))
+t("voice: SOURCE.md has the URL actually used, the commit, its date and the download date",
+  "file://" + src in vsrc and "published 2024-10-29" in vsrc and re.search(r"downloaded \d{4}-\d{2}-\d{2}", vsrc) is not None, vsrc)
 t("voice: the model URL is pinned to a commit, never a moving branch",
   "/resolve/main/" not in M_SRC and re.search(r'WHISPER_MODEL_REV = "[0-9a-f]{40}"', M_SRC) is not None)
 if sys.platform == "darwin":
@@ -631,6 +634,11 @@ if sys.platform == "darwin":
 write(vcalls, "")
 c.run(VM, env=VENV)
 t("voice re-run: left as it is", "config set" not in read(vcalls) and "you can talk to your Daemon" in c.out, read(vcalls))
+os.unlink(os.path.join(os.path.dirname(vmodel), "SOURCE.md"))
+c.run(VM, env=VENV)
+t("voice: a model already there without SOURCE.md gets one, nothing downloaded",
+  "Downloading the voice model" not in c.out and "published 2024-10-29" in read(os.path.join(os.path.dirname(vmodel), "SOURCE.md")),
+  c.show())
 write(os.path.join(vcfg, "tools.media.models"), json.dumps([{"provider": "openai", "model": "x", "capabilities": ["audio"]}]))
 write(os.path.join(vcfg, "talk.provider"), "elevenlabs")
 write(vcalls, "")
