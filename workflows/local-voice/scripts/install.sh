@@ -60,8 +60,8 @@ done
 if (( ! DRY )); then
   mkdir -p $LV_MODELS
   { print "# Source of the voice models (workflow local-voice)\n"
-    print "| model | Hugging Face commit | role | licence |\n|---|---|---|---|"
-    for e in $LV_MODEL_LIST; do print "| $(lv_field $e 2) | $(lv_field $e 3) | $(lv_field $e 5) | Apache-2.0 (Qwen3-TTS) |"; done
+    print "| model | URL at the pinned commit | role | licence |\n|---|---|---|---|"
+    for e in $LV_MODEL_LIST; do print "| $(lv_field $e 2) | https://huggingface.co/$(lv_field $e 2)/tree/$(lv_field $e 3) | $(lv_field $e 5) | Apache-2.0 (Qwen3-TTS) |"; done
     print "\nEngine: mlx-audio v$LV_MLX_AUDIO_VERSION (MIT), https://github.com/Blaizzy/mlx-audio. Upstream model: https://huggingface.co/Qwen.\nDownloaded by scripts/install.sh at the pinned commit; written $(date +%F)."
   } > $LV_MODELS/SOURCE.md
 fi

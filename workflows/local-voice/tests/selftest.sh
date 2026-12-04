@@ -5,6 +5,8 @@ set -uo pipefail
 ROOT=${0:A:h:h}
 T=$(mktemp -d /tmp/local-voice-selftest.XXXXXX); T=${T:A}
 trap 'rm -rf $T' EXIT
+GIT0=$(git -C $ROOT status --porcelain --untracked-files=all -- . 2>/dev/null)
+cd $T   # every relative path a fake might write lands in the temp dir, never in the checkout
 pass=0; failn=0
 t() { local name=$1; shift; if "$@" >$T/out 2>&1; then pass=$((pass+1)); print "ok   $name"; else failn=$((failn+1)); print "FAIL $name"; sed 's/^/     /' $T/out; fi }
 not() { ! "$@"; }
@@ -20,7 +22,7 @@ esac; exit 1" > $F/uv
 mkdir -p $T/tools/mlx-audio/bin
 # fake python of the engine: snapshot_download writes config.json into local_dir (argv 4); counts downloads
 print -r -- "#!/bin/sh
-[ \"\$1\" = -I ] && shift; shift 2; echo \"\$1 \$2\" >> $T/dl.log; mkdir -p \"\$3\"; echo '{}' > \"\$3/config.json\"; exit 0" > $T/tools/mlx-audio/bin/python
+[ \"\$1\" = -I ] && shift; shift 2; echo \"\$1 \$2\" >> $T/dl.log; case \"\$3\" in /*) ;; *) echo \"relative local_dir \$3\" >&2; exit 9 ;; esac; mkdir -p \"\$3\"; echo '{}' > \"\$3/config.json\"; exit 0" > $T/tools/mlx-audio/bin/python
 # fake engine: writes <output_path>/<prefix>_000.wav and records its args
 print -r -- "#!/bin/sh
 echo \"\$*\" >> $T/gen.log; out=; pre=
@@ -41,7 +43,7 @@ t "not Apple silicon: WARN, nothing installed, exit 0" eval 'out=$(env $ENVS ALT
 t "dry run writes nothing" eval 'out=$(inst --dry-run) && [[ $out == *"would run"* && ! -e $T/installed && ! -d $H/.local ]]'
 t "check fails before install" not chk
 t "install: engine pinned, base + custom downloaded at their commits, design not" eval 'inst && grep -q "mlx-audio\[server\]==0.6.9" $T/uv.log && [[ $(wc -l < $T/dl.log) -eq 2 ]] && grep -q "0.6B-Base-8bit 50f45ef" $T/dl.log && ! grep -q VoiceDesign $T/dl.log'
-t "install: SOURCE.md, the command linked, LaunchAgent on 127.0.0.1 loaded" eval 'grep -q Apache-2.0 $H/.local/share/alta/models/tts/SOURCE.md && [[ -L $H/.local/bin/local-voice ]] && grep -q "<string>127.0.0.1</string>" $H/Library/LaunchAgents/ai.altasystem.local-voice.plist && grep -q "<key>WorkingDirectory</key>" $H/Library/LaunchAgents/ai.altasystem.local-voice.plist && [[ -d $H/.local/share/alta/voice-server ]] && [[ -f $T/loaded ]]'
+t "install: SOURCE.md, the command linked, LaunchAgent on 127.0.0.1 loaded" eval 'grep -q "huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit/tree/50f45ef0047cde7e84c2ef04326acb8ada2436a7" $H/.local/share/alta/models/tts/SOURCE.md && [[ -L $H/.local/bin/local-voice ]] && grep -q "<string>127.0.0.1</string>" $H/Library/LaunchAgents/ai.altasystem.local-voice.plist && grep -q "<key>WorkingDirectory</key>" $H/Library/LaunchAgents/ai.altasystem.local-voice.plist && [[ -d $H/.local/share/alta/voice-server ]] && [[ -f $T/loaded ]]'
 t "install: a first voice, preset ryan, in French (onboarding language)" eval 'grep -q "\"detail\": \"ryan\"" $V/voice.json && grep -q "\"lang\": \"fr\"" $V/voice.json && grep -q "voice ryan" $T/gen.log && grep -q "c.est avec cette voix" $V/voice.json'
 t "install: local-tts voice block written (it had none)" eval 'grep -q "\"made_by\": \"local-voice\"" $H/.config/local-tts/config.json'
 : > $T/dl.log; : > $T/uv.log
@@ -56,5 +58,6 @@ print 'rec' > $T/me.m4a
 t "clone: a recording becomes the voice, with the reference sentence" eval 'lv clone $T/me.m4a && grep -q "\"mode\": \"clone\"" $V/voice.json && grep -q "Je suis ton Daemon" $V/voice.json'
 t "unknown preset refused" not lv preset nobody
 t "say: no server, the engine speaks with the saved reference" eval 'lv say "Bonjour" $T/l.wav && [[ -f $T/l.wav ]] && tail -1 $T/gen.log | grep -q -- "--ref_audio $V/reference.wav"'
+t "nothing was written inside the checkout" eval '[[ $(git -C $ROOT status --porcelain --untracked-files=all -- . 2>/dev/null) == $GIT0 ]]'
 print "local-voice selftest: $pass passed, $failn failed"
 (( failn == 0 ))
