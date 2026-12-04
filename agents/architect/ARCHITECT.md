@@ -114,7 +114,7 @@ Improvement cards opened from signals (`alta-improve decide`, label `src:improve
 - **Path policy.** When `.alta/policy.toml` exists, its strictest lane over the touched paths wins and the Architect may only raise a lane, never lower it. Until it exists, the lane the Architect chose is taken as given.
 
 ### PR-default workflow (since 2026-11-24; approval and design source in the owner addendum)
-- Every change goes through a PR on a typed branch: `build/`, `maint/`, `dissolve/`, `arch/`, `mirror/`, `fleet/` + `<YYYY-MM-DD>-<slug>`.
+- Every change goes through a PR on a typed branch: `build/`, `maint/`, `fix/`, `docs/`, `chore/`, `dissolve/`, `arch/`, `mirror/`, `fleet/` + `<YYYY-MM-DD>-<slug>`.
 - The A-level is computed from `.alta/policy.toml` (strictest wins); a reviewer may raise it, never lower it.
 - The reviewer is a different role from the author (table in the design, §2); the merge gate, its checks and the merge mechanics are in `REVIEWER.md` section 2. A0: merged once reviewed and green. A1: merged 72 h after approval unless the owner vetoes. A2: the owner approves.
 - Exceptions: alta-protocol state commits (compare-and-swap on `main`) until the state moves to its own branch; repos with no remote use local PR records.

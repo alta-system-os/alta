@@ -223,3 +223,21 @@ test("no git grep in any git entry (git grep -O runs a command)", () => {
   assert.ok(!git.some((x) => new RegExp(x.argPattern).test(`-C ${WORKFLOWS} grep -Ox foo`)), "git grep denied in workflows");
   assert.match(`-C ${WORKFLOWS} status`, ro);
 });
+
+test("typed branches: fix/, docs/ and chore/ merge like build/ (2026-12-04, PR #6 could not pass the gate)", () => {
+  for (const re of [osRe, engineRe, workflowsRe])
+    for (const b of ["fix/2026-12-04-intake-act-python311", "docs/2026-12-04-readme-launch", "chore/2026-12-03-launch-cleanup", "maint/2026-12-04-x"])
+      assert.match(argv("-C", re === osRe ? REPO : re === engineRe ? ENGINE : WORKFLOWS, "merge", "--no-ff", SHA, "-m",
+        `Merge branch '${b}' (one line; reviewed by Reviewer at ${SHA})`, "-m", "Agent: reviewer"), re, b);
+  for (const b of ["feature/2026-12-04-x", "fix/x", "hotfix/2026-12-04-x", "fix/2026-12-04-X"])
+    assert.doesNotMatch(argv("-C", REPO, "merge", "--no-ff", SHA, "-m", `Merge branch '${b}' (one line; reviewed by Reviewer at ${SHA})`,
+      "-m", "Agent: reviewer"), osRe, b);
+});
+
+test("Python repo tests in a worktree: exact path, no arguments", () => {
+  const e = entries.filter((x) => x.pattern === "~/.local/share/worktrees/**/tests/*.py");
+  assert.equal(e.length, 1);
+  const re = new RegExp(e[0].argPattern);
+  assert.match("", re);
+  for (const a of ["x", "-c id", "; id", "$(id)", "--help"]) assert.doesNotMatch(a, re, a);
+});
