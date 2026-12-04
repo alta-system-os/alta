@@ -6,6 +6,13 @@ of the Engine: they come from `alta-system/workflows`, pinned in `templates/owne
 
 ## Unreleased
 
+Fixes:
+
+- The install's last step no longer turns on "Task board · dispatcher" when `alta-protocol` is not installed (an OS
+  repo module, not shipped in the Engine): without its idle gate `task-dispatch.py` answered FAIL on every 5-min run.
+  It says why the job stays off; the owner turns it on once alta-protocol is there (`AUTOMATION_NEEDS` in
+  `lib/alta_machine.py`).
+
 Rhythms (lifecycle v2 section 7): maintenance on a fixed calendar, tech first.
 
 - `lib/alta_rhythm.py` and `scripts/run/alta-rhythm` (linked at S4): the four principal lunar phases, the equinoxes
