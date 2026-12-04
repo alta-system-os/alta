@@ -721,6 +721,33 @@ class ClaudeLink:
                 self.proc.kill()
             self.url = None
 
+    def test(self, answers):
+        """The proof the onboarding waits for: Claude Code really answers (`claude -p`), the same check as the
+        installer's R4. The owner sees that first answer; signed in but silent is not connected."""
+        cli = None if self.demo else claude_cli()
+        if not cli:
+            return 409, {'error': 'Claude Code is still installing on this Mac.'}
+        if not claude_status(trusted=self.ok)['signed_in']:
+            return 409, {'error': 'Not signed in to Claude yet.'}
+        clean = lambda v, n: re.sub(r'[\x00-\x1f<>"`$\\]', '', v if isinstance(v, str) else '')[:n].strip()
+        name, owner = clean(answers.get('daemon_name'), 24) or 'Alta', clean(answers.get('owner_name'), 60)
+        lang = clean(answers.get('language'), 40) or 'English'
+        prompt = (f"You are {name}, the Daemon of Alta: a private assistant that lives on its owner's Mac. "
+                  f"Write one or two short sentences in {lang} to greet {owner or 'your owner'} for the first time and say "
+                  "that you now think with Claude. Plain text, no markdown, no emoji.")
+        try:
+            r = subprocess.run([cli, '-p', '--no-session-persistence', prompt], capture_output=True, text=True,
+                               timeout=120, stdin=subprocess.DEVNULL, cwd=str(Path.home()))
+        except (OSError, subprocess.SubprocessError):
+            return 504, {'error': 'Claude did not answer in time.'}
+        out = (r.stdout or '').strip()
+        if r.returncode != 0 or not out:
+            last = ((r.stderr or '').strip() or out).splitlines()[-1:] or ['']
+            return 502, {'error': re.sub(r'https?://\S+', '', last[0])[:200] or 'Claude did not answer.'}
+        self.ok = True
+        mark_claude_first_run()
+        return 200, {'answer': out[:600]}
+
 
 def mark_claude_first_run():
     """hasCompletedOnboarding in ~/.claude.json, which Claude Code's own first run sets after its theme screen. Only that
@@ -1348,7 +1375,7 @@ def serve(args):
                 self.reply(403)
                 return
             if self.path not in ('/api/answers', '/api/open', '/api/state', '/api/chat', '/api/telegram', '/api/embeddings-key',
-                                 '/api/google/connect', '/api/claude/connect', '/api/automations', '/api/automations/on'):
+                                 '/api/google/connect', '/api/claude/connect', '/api/claude/test', '/api/automations', '/api/automations/on'):
                 self.reply(404)
                 return
             try:
@@ -1373,6 +1400,12 @@ def serve(args):
                                                write=isinstance(body, dict) and body.get('write') is True)
                     if code == 200:
                         last_connected[0] = 0.0   # the next /api/system looks again
+                    self.reply(code, json.dumps(out).encode())
+                    return
+                if self.path == '/api/claude/test':
+                    code, out = claude.test(read_answers(answers_path))
+                    if code == 200:
+                        last_connected[0] = 0.0
                     self.reply(code, json.dumps(out).encode())
                     return
                 if self.path == '/api/claude/connect':
