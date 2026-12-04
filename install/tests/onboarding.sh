@@ -7,6 +7,27 @@ python3 - <<'PY'
 import http.cookiejar, importlib.util, json, os, pathlib, signal, subprocess, tempfile, time, urllib.error, urllib.request
 root=pathlib.Path.cwd()
 spec=importlib.util.spec_from_file_location('welcome',root/'install/onboarding/server.py'); m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+# Opening a link for the owner: open on macOS, the Windows browser from WSL, xdg-open on a Linux desktop, else nothing.
+import sys as _s, shutil as _sh
+_env={k:os.environ.pop(k,None) for k in ('ALTA_OPEN_CMD','WSL_DISTRO_NAME','DISPLAY','WAYLAND_DISPLAY')}
+_plat,_which,_rt=_s.platform,_sh.which,m.Path.read_text
+try:
+ _s.platform='darwin'; assert m.url_opener('https://t.me/BotFather')==['/usr/bin/open','https://t.me/BotFather']
+ _s.platform='linux'; _sh.which=lambda c:'/bin/'+c if c in ('wslview','explorer.exe','xdg-open') else None
+ m.Path.read_text=lambda self,*a,**k:'6.6.0-generic'
+ assert m.url_opener('https://t.me/x') is None, 'headless Linux opens nothing'
+ os.environ['DISPLAY']=':0'; assert m.url_opener('https://t.me/x')==['/bin/xdg-open','https://t.me/x']; del os.environ['DISPLAY']
+ os.environ['WSL_DISTRO_NAME']='Ubuntu-24.04'; assert m.url_opener('https://t.me/x')==['/bin/wslview','https://t.me/x']
+ _sh.which=lambda c:'/mnt/c/Windows/explorer.exe' if c=='explorer.exe' else None
+ assert m.url_opener('https://t.me/x')==['/mnt/c/Windows/explorer.exe','https://t.me/x']; del os.environ['WSL_DISTRO_NAME']
+ m.Path.read_text=lambda self,*a,**k:'5.15.167.4-microsoft-standard-WSL2'
+ assert m.url_opener('https://t.me/x')==['/mnt/c/Windows/explorer.exe','https://t.me/x'], 'WSL seen from the kernel'
+ assert m.open_for_user('claude',{'telegram':None}) is False, 'Terminal.app sign-in is macOS only'
+finally:
+ _s.platform,_sh.which,m.Path.read_text=_plat,_which,_rt
+ for k,v in _env.items():
+  if v is not None: os.environ[k]=v
+print('PASS url_opener: macOS open, WSL Windows browser, Linux desktop xdg-open, headless none')
 with tempfile.TemporaryDirectory() as tmp:
  t=pathlib.Path(tmp); answers=t/'config/onboarding.json';ready=t/'ready.json'
  # The journey page plus a fixture voice directory (real narration is optional and may be absent).

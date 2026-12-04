@@ -73,19 +73,40 @@ def claude_cli():
 CLAUDE_STEPS = '  Connect Claude: 5 steps, about 2 minutes\n\n  1. Pick a look for Claude Code (any theme) and press Enter.\n  2. Choose "Claude account with subscription" (Pro or Max).\n  3. Your browser opens: sign in to Claude, then click Authorize.\n  4. Back here: press Enter through the notes, and answer Yes to trust the folder.\n  5. When the > prompt appears, you\'re signed in: type /exit, then close this window.\n\n  Then go back to Alta: your Daemon thinks with Claude from now on.\n'
 
 
+def url_opener(url):
+    """argv that opens URL in the owner's browser. macOS: open. WSL: the Windows browser (wslview, else explorer.exe:
+    a 127.0.0.1 page or a public URL both work from there). Other Linux: xdg-open on a desktop session. None: nothing
+    can open it here (a server without a screen): the page shows the link instead."""
+    if os.environ.get('ALTA_OPEN_CMD'):
+        return [os.environ['ALTA_OPEN_CMD'], url]
+    if sys.platform == 'darwin':
+        return ['/usr/bin/open', url]
+    wsl = bool(os.environ.get('WSL_DISTRO_NAME'))
+    if not wsl:
+        try:
+            wsl = 'microsoft' in Path('/proc/sys/kernel/osrelease').read_text().lower()
+        except OSError:
+            pass
+    for tool in (('wslview', 'explorer.exe') if wsl else ()) + (('xdg-open',) if not wsl and (
+            os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')) else ()):
+        if shutil.which(tool):
+            return [shutil.which(tool), url]
+    return None
+
+
 def open_for_user(target, done, signin=None):
     """Fixed commands only: Telegram's public bot page, or the OpenClaw Control UI (its token never reaches the page)."""
     if target == 'telegram' and done['telegram']:
-        cmd = ['/usr/bin/open', 'https://t.me/' + done['telegram']]
+        cmd = url_opener('https://t.me/' + done['telegram'])
     elif target == 'botfather':   # Telegram's own bot for making bots (fixed public URL)
-        cmd = ['/usr/bin/open', 'https://t.me/BotFather']
+        cmd = url_opener('https://t.me/BotFather')
     elif target in CONSOLES:   # fixed public pages: Claude's connectors, the API key pages
-        cmd = ['/usr/bin/open', CONSOLES[target]]
+        cmd = url_opener(CONSOLES[target])
     elif target == 'claude-signin' and signin and ClaudeLink.URL.fullmatch(signin):   # the page the CLI opened, again
-        cmd = ['/usr/bin/open', signin]
+        cmd = url_opener(signin)
     elif target == 'chat' and openclaw():
         cmd = [openclaw(), 'dashboard']
-    elif target == 'claude' and claude_cli():
+    elif target == 'claude' and claude_cli() and sys.platform == 'darwin':   # Terminal.app: macOS only
         # Claude Code's own sign-in, in a new Terminal window: a .command file needs no automation permission.
         f = Path.home() / '.config' / 'alta' / 'claude-signin.command'
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -94,6 +115,8 @@ def open_for_user(target, done, signin=None):
         f.chmod(0o700)
         cmd = ['/usr/bin/open', '-a', 'Terminal', str(f)]
     else:
+        return False
+    if not cmd:
         return False
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return True
