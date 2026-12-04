@@ -26,6 +26,11 @@ Fixes:
   `lib/alta_machine.py`).
 - Main's operating rules (`templates/main-workspace/os-core.md`) no longer say every automation starts disabled: the
   install turns them all on once (owner's choice, 2026-12-03); only one added later starts disabled.
+- Alta window, Telegram after the install: the bot's token reference is written again (an unset `config get` prints
+  an error object on stdout, which was taken for a value, so the channel stayed "not configured"); the token
+  reference, the group and the owner go into the config in one write (one channel reload instead of three); the
+  hand-over runs in the background and one live line says what is happening (saving, waiting for the agents to
+  finish their work, starting, on) instead of a frozen window for minutes. Test: `install/tests/telegram-async.py`.
 
 Rhythms (lifecycle v2 section 7): maintenance on a fixed calendar, tech first.
 

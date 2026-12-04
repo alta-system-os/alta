@@ -20,6 +20,7 @@ Thanks for helping. Alta System OS is young; small, focused changes land fastest
    python3 tests/test_template_commands.py
    /usr/bin/python3 tests/test_python_floor.py
    bash install/tests/flow.sh && bash install/tests/engine-pin.sh && bash install/tests/pipe-safe.sh && python3 tests/test_bootstrap_machine.py
+   python3 install/tests/telegram-async.py && bash install/tests/flow.sh && bash install/tests/engine-pin.sh && bash install/tests/pipe-safe.sh && python3 tests/test_bootstrap_machine.py
    ```
 
 4. Run a secrets scan before you push: `gitleaks dir .`

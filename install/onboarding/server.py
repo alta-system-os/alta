@@ -413,6 +413,35 @@ class Telegram:
     def reset(self):
         self.token = self.bot = self.bot_id = self.group = self.title = self.sender = None
 
+    # Progress of the hand-over to OpenClaw, read by the window (step "progress"). The config writes can wait minutes:
+    # the Gateway defers a channel reload while an agent is working (2026-12-04, the window looked frozen for 4+ min).
+    job = None   # {'phase': saving|starting|connected|failed, 'bot': str, 'since': float, 'detail': str}
+
+    def progress(self):
+        j = Telegram.job
+        if not j:
+            return 200, {'phase': None}
+        if j['phase'] == 'starting':
+            ph, detail = telegram_channel_state()
+            if ph:
+                j['phase'], j['detail'] = ph, detail
+            elif detail:
+                j['detail'] = detail
+            if j['phase'] == 'connected' and self.on_done:
+                self.on_done(j['bot'])
+        return 200, {'phase': j['phase'], 'bot': j['bot'], 'detail': j.get('detail') or '',
+                     'seconds': int(time.time() - j['since'])}
+
+    def start(self, token, group, owner_id, bot):
+        Telegram.job = {'phase': 'saving', 'bot': bot, 'since': time.time(), 'detail': ''}
+
+        def work(job=Telegram.job):
+            ok = telegram_into_openclaw(token, group, owner_id)
+            job['phase'] = 'starting' if ok else 'failed'
+            if not ok:
+                job['detail'] = 'OpenClaw did not take the bot. Check that OpenClaw is running, then try again.'
+        threading.Thread(target=work, daemon=True).start()
+
     def call(self, method, **params):
         api = os.environ.get('ALTA_TELEGRAM_API', 'https://api.telegram.org')
         req = Request(api + '/bot' + self.token + '/' + method, data=urlencode(params).encode() if params else None)
@@ -479,6 +508,8 @@ class Telegram:
         if not self.available():
             return 409, {'error': 'Telegram is set up once OpenClaw is installed on this Mac.'}
         st = body.get('step')
+        if st == 'progress':
+            return self.progress()
         with self.lock:
             if st == 'cancel':
                 self.reset()
@@ -510,10 +541,11 @@ class Telegram:
                         atomic_json(self.path, {'token': self.token, 'group': str(self.group), 'owner_id': str(self.sender['id'])})
                     except OSError:
                         return 500, {'error': 'Could not hand it to the installer. Your Daemon sets Telegram up with you later.'}
-                elif not telegram_into_openclaw(self.token, str(self.group), str(self.sender['id'])):
-                    return 500, {'error': 'OpenClaw did not take the bot. Check that OpenClaw is running, then try again.'}
-                elif self.on_done:
-                    self.on_done(self.bot)
+                else:   # straight into OpenClaw, in the background: the window follows it with step "progress"
+                    bot = self.bot
+                    self.start(self.token, str(self.group), str(self.sender['id']), bot)
+                    self.reset()
+                    return 200, {'pending': True, 'bot': bot}
                 bot = self.bot
                 self.reset()
                 return 200, {'done': True, 'bot': bot}
@@ -758,34 +790,63 @@ def memory_status():
     return {'installed': True, 'engine': eng if eng in ('postgres', 'pglite') else None}
 
 
+def telegram_channel_state():
+    """-> (phase, detail) of the Telegram channel in the Gateway: ('connected', ''), ('failed', error), or
+    (None, why it is not up yet). Read-only."""
+    oc = openclaw()
+    if not oc:
+        return 'failed', 'OpenClaw is not running.'
+    try:
+        r = subprocess.run([oc, 'channels', 'status', '--json'], capture_output=True, text=True, timeout=30)
+        ch = (json.loads(r.stdout).get('channels') or {}).get('telegram') or {}
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return None, ''
+    if ch.get('running'):
+        return 'connected', ''
+    if ch.get('lastError'):
+        return 'failed', re.sub(r'[0-9]{5,15}:[A-Za-z0-9_-]{30,64}', '***', str(ch['lastError']))[:200]
+    try:
+        t = subprocess.run([oc, 'channels', 'status'], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        t = ''
+    if 'deferred' in t:
+        return None, 'waiting for your agents to finish what they are doing'
+    return None, 'starting'
+
+
 def telegram_into_openclaw(token, group, owner_id):
     """After the install (no installer to hand it to): the same as alta-bootstrap's R11. The token goes to OpenClaw's
-    secret store on stdin, the config holds a reference to it, the channel is enabled with the token in that one child's
-    environment only, then the group and the owner are allowed. -> True once the channel is on."""
+    secret store on stdin, the channel is enabled with the token in that one child's environment only, then the token
+    reference, the group and the owner go into the config in ONE write, so the Gateway reloads the channel once.
+    -> True once the config holds them (the channel itself starts when the Gateway applies it: telegram_channel_state).
+    Existence is read from `config get`'s exit code: an unset path prints an error object on stdout, which the earlier
+    stdout test took for a value, so the token reference was never written and the channel stayed "not configured"."""
     oc = openclaw()
     if not oc:
         return False
 
-    def run(argv, stdin=None, env=None):
+    def run(argv, stdin=None, env=None, timeout=90):
         try:
-            return subprocess.run([oc] + argv, input=stdin, capture_output=True, text=True, timeout=90,
+            return subprocess.run([oc] + argv, input=stdin, capture_output=True, text=True, timeout=timeout,
                                   env=env).returncode
         except (OSError, subprocess.SubprocessError):
             return 1
-    run(['secrets', 'store', 'set', 'TELEGRAM_BOT_TOKEN', '--kind', 'secret', '--value-file', '-'], stdin=token)
-    try:
-        cur = subprocess.run([oc, 'config', 'get', 'channels.telegram.botToken', '--json'], capture_output=True, text=True,
-                             timeout=60).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        cur = ''
-    if not cur:
-        run(['config', 'set', 'channels.telegram.botToken', '--ref-provider', 'default', '--ref-source', 'store',
-             '--ref-id', 'TELEGRAM_BOT_TOKEN'])
-    ok = run(['channels', 'add', '--channel', 'telegram', '--use-env'], env=dict(os.environ, TELEGRAM_BOT_TOKEN=token)) == 0
-    if run(['config', 'get', f'channels.telegram.groups.{group}']) != 0:
-        run(['config', 'set', f'channels.telegram.groups.{group}', '{"requireMention": false}', '--strict-json'])
-    if owner_id.isdigit() and run(['config', 'get', 'channels.telegram.groupAllowFrom']) != 0:
-        run(['config', 'set', 'channels.telegram.groupAllowFrom', json.dumps([owner_id]), '--strict-json'])
+    has = lambda path: run(['config', 'get', path, '--json'], timeout=60) == 0
+    if run(['secrets', 'store', 'set', 'TELEGRAM_BOT_TOKEN', '--kind', 'secret', '--value-file', '-'], stdin=token) != 0:
+        return False
+    run(['channels', 'add', '--channel', 'telegram', '--use-env'], env=dict(os.environ, TELEGRAM_BOT_TOKEN=token))
+    ops = []
+    if not has('channels.telegram.botToken'):
+        ops.append({'path': 'channels.telegram.botToken',
+                    'ref': {'source': 'store', 'provider': 'default', 'id': 'TELEGRAM_BOT_TOKEN'}})
+    if not has(f'channels.telegram.groups.{group}'):
+        ops.append({'path': f'channels.telegram.groups.{group}', 'value': {'requireMention': False}})
+    if owner_id.isdigit() and not has('channels.telegram.groupAllowFrom'):
+        ops.append({'path': 'channels.telegram.groupAllowFrom', 'value': [owner_id]})
+    if ops:
+        # The CLI may wait (and time out) on a deferred channel reload; the write itself is what counts, read back below.
+        run(['config', 'set', '--batch-json', json.dumps(ops)], timeout=600)
+    ok = has('channels.telegram.botToken') and has(f'channels.telegram.groups.{group}')
     # Telegram skipped at install: record the group instead, so the next `alta-bootstrap apply` makes one topic per agent
     f = Path.home() / '.config' / 'alta' / 'system.toml'
     try:
