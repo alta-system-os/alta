@@ -6,6 +6,11 @@ of the Engine: they come from `alta-system/workflows`, pinned in `templates/owne
 
 ## Unreleased
 
+Fixes:
+
+- Main's operating rules (`templates/main-workspace/os-core.md`) no longer say every automation starts disabled: the
+  install turns them all on once (owner's choice, 2026-12-03); only one added later starts disabled.
+
 Rhythms (lifecycle v2 section 7): maintenance on a fixed calendar, tech first.
 
 - `lib/alta_rhythm.py` and `scripts/run/alta-rhythm` (linked at S4): the four principal lunar phases, the equinoxes
