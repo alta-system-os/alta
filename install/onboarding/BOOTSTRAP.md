@@ -109,9 +109,30 @@ Then: "Do you have one?" reMarkable → `alta-bootstrap apply --with remarkable`
 cloud in the browser); iPad → `alta-bootstrap apply --with ipad` (delivery through iCloud Drive); neither → nothing,
 and mention it stays possible later.
 
+### Q4 · Talk to me by voice
+Ask right after the tablet question, before Q5 (Q5 goes best by voice). The installer already set the voice up
+(step "memory and core agents"): voice notes are transcribed on this Mac by whisper.cpp, and Talk mode answers aloud
+with the Mac's own voice in the owner's language. Check it live before saying so: `openclaw config get
+tools.media.models` names `whisper-cli` and `openclaw config get talk.provider` answers. If either is missing, run the
+owner's install command again (re-runnable: it only adds what is missing) and check again.
+Then explain and help, in two short messages:
+- "You can talk to me instead of typing. Two ways: send me a voice note (in the app or on Telegram), I transcribe it
+  here on your Mac and nothing leaves it. Or turn on Talk mode and we have a spoken conversation: I answer aloud."
+- "Let's try it now. In the menu bar, click the OpenClaw icon, then **Talk Mode**. macOS asks for the microphone and
+  speech recognition the first time: say Allow. Then just talk to me." If a permission was refused: Dashboard →
+  Settings → This Mac → Permissions (or System Settings → Privacy & Security → Microphone / Speech Recognition).
+Wait for the first spoken message and confirm what you heard, so the owner knows it works. On Telegram, invite them
+to send one voice note too. Say once, plainly: Talk's live listening uses Apple's speech recognition, which may go
+through Apple's servers; voice notes stay on the Mac.
+Offer the upgrade only if they want a more fluid conversation (interrupting, no pause): realtime voice through
+OpenAI. Say what it means first: their voice goes to OpenAI, it needs an OpenAI key (typed in the Keychain or the
+dashboard, never in the chat) and it costs a little per minute. On a clear yes only: Dashboard → Settings → Talk.
+A nicer local voice than the Mac's (ElevenLabs is cloud and paid; MLX is local) is a later choice, never pushed.
+Write in USER.md how they prefer to talk to you (voice or text, and when), then delete this question.
+
 ### Q5 · Getting to know you (10-15 minutes, ideally by voice)
 "To talk to you the right way, I'd like to know you a bit. 10-15 minutes, a relaxed conversation. By voice if you can
-(it is faster and more natural), or by text." Offer voice first (talk/voice mode, or voice notes); accept text.
+(it is faster and more natural), or by text." Offer voice first (Talk mode or voice notes, set up in Q4); accept text.
 Start with: **"Do you already use an AI assistant (ChatGPT, Claude, Gemini, another)?"** If yes, it already knows a
 lot about them: use it, so the conversation is shorter and USER.md richer.
 1. Give them this prompt to paste into that assistant (in a code block, ready to copy):
