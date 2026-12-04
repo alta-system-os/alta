@@ -34,7 +34,20 @@ Collectors: ~/.config/alta/collectors.toml, [collectors.<id>] with globs (list),
 default info), and [routing] topic = "<agent id>" (e.g. spirituality = "spirit-guide", health = "medicine"). No file: the defaults below (Plaud summaries, Meta videos, watch voice notes, under ~/alta_system/
 data_collection). Ledger: ~/.local/state/alta/intake/seen.txt.
 """
-import glob, json, os, pwd, re, subprocess, sys, tempfile, time, tomllib
+import os, sys
+
+if sys.version_info < (3, 11):
+    # The shebang is /usr/bin/python3, which is Python 3.9 on macOS: no tomllib, so every "Daemon · intake" run failed
+    # with ModuleNotFoundError (2026-12-04). Re-run once under the Python 3.11+ the installer provides (python@3.13).
+    if not os.environ.get("ALTA_INTAKE_REEXEC"):
+        os.environ["ALTA_INTAKE_REEXEC"] = "1"
+        for py in ("/opt/homebrew/bin/python3.13", "/opt/homebrew/bin/python3", "/usr/local/bin/python3.13",
+                   "/usr/local/bin/python3", "/usr/bin/python3.13", "/usr/bin/python3.12", "/usr/bin/python3.11"):
+            if os.access(py, os.X_OK):
+                os.execv(py, [py, "-I", os.path.abspath(sys.argv[0])] + sys.argv[1:])
+    sys.exit("FAIL intake-act needs Python 3.11+ (tomllib): brew install python@3.13")
+
+import glob, json, pwd, re, subprocess, tempfile, time, tomllib
 
 HOME = pwd.getpwuid(os.getuid()).pw_dir
 CFG = os.path.join(HOME, ".config", "alta", "collectors.toml")

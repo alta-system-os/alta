@@ -6,6 +6,14 @@ of the Engine: they come from `alta-system/workflows`, pinned in `templates/owne
 
 ## Unreleased
 
+Fixes:
+
+- `intake-act` runs again on a fresh macOS install: its shebang is `/usr/bin/python3` (Python 3.9, no `tomllib`), so
+  every "Daemon · intake" run failed with `ModuleNotFoundError`. Under Python < 3.11 it now re-runs itself once under
+  the Python 3.11+ the installer provides (python@3.13), and says how to fix it when none is found.
+- `tests/test_python_floor.py`: fails when a tracked script run by `/usr/bin/python3` imports a 3.11+ module at top
+  level without a version guard.
+
 Rhythms (lifecycle v2 section 7): maintenance on a fixed calendar, tech first.
 
 - `lib/alta_rhythm.py` and `scripts/run/alta-rhythm` (linked at S4): the four principal lunar phases, the equinoxes
