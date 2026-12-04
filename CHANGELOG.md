@@ -24,6 +24,8 @@ Fixes:
   repo module, not shipped in the Engine): without its idle gate `task-dispatch.py` answered FAIL on every 5-min run.
   It says why the job stays off; the owner turns it on once alta-protocol is there (`AUTOMATION_NEEDS` in
   `lib/alta_machine.py`).
+- Main's operating rules (`templates/main-workspace/os-core.md`) no longer say every automation starts disabled: the
+  install turns them all on once (owner's choice, 2026-12-03); only one added later starts disabled.
 
 Rhythms (lifecycle v2 section 7): maintenance on a fixed calendar, tech first.
 
