@@ -154,9 +154,8 @@ your Keychain are never touched: the script lists how to remove them yourself.
 
 ## Support
 
-Questions, bugs, ideas: open an [issue](https://github.com/alta-system-os/alta/issues), or join us on Telegram and
-Discord (links on [os.altasystem.ai](https://os.altasystem.ai)). Security reports: not in a public
-issue, see [SECURITY.md](SECURITY.md).
+Questions, bugs, ideas: open an [issue](https://github.com/alta-system-os/alta/issues). Security reports: not in a
+public issue, see [SECURITY.md](SECURITY.md).
 
 ## Repository layout
 
