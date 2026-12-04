@@ -15,6 +15,11 @@ Fixes:
   `killed` counts as idle. Selftest run by `reviewer-daily.sh check`.
 - `task-dispatch.py`: a Reviewer session with no status yet (just reset) counts as idle, not busy.
 - `tests/test_template_commands.py`: every `~/.local/bin/<name>` an agent's rules call must be a linked Engine script.
+- `intake-act` runs again on a fresh macOS install: its shebang is `/usr/bin/python3` (Python 3.9, no `tomllib`), so
+  every "Daemon · intake" run failed with `ModuleNotFoundError`. Under Python < 3.11 it now re-runs itself once under
+  the Python 3.11+ the installer provides (python@3.13), and says how to fix it when none is found.
+- `tests/test_python_floor.py`: fails when a tracked script run by `/usr/bin/python3` imports a 3.11+ module at top
+  level without a version guard.
 
 Rhythms (lifecycle v2 section 7): maintenance on a fixed calendar, tech first.
 
