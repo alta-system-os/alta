@@ -1,0 +1,31 @@
+schema = 1
+id = "local-voice"               # = folder local-voice/ = MANIFEST module id
+kind = "workflow"
+version = "0.1.0"
+
+[workflows]                      # none: a leaf workflow
+
+[packages]
+local-tts = { version = ">=0.2.0", used_for = "long texts (the brief podcast) spoken with the saved voice, through the server this workflow runs" }
+
+[requires]
+bins = [
+  { name = "uv", how = "brew install uv (the Alta installer installs it)" },
+  { name = "ffmpeg", how = "brew install ffmpeg (the Alta installer installs it)" },
+  { name = "python3", how = "macOS built-in (writes voice.json)" },
+]
+devices = [
+  { name = "Apple silicon Mac", how = "MLX runs on Apple silicon only; elsewhere install.sh and check.sh WARN and do nothing" },
+]
+paths = [
+  { name = "~/.local/share/alta/models/tts/", how = "the pinned Qwen3-TTS models (about 4 GB, 7 GB with design) and their SOURCE.md" },
+  { name = "~/.local/share/alta/voice/", how = "voice.json and reference.wav: the Daemon's voice" },
+  { name = "~/.config/local-tts/config.json", how = "local-tts's voice block, written only when missing or already written by local-voice" },
+]
+accounts = []
+
+[install]
+script = "scripts/install.sh"    # idempotent, never deletes (archives); about 4 GB downloaded once
+check = "scripts/check.sh"       # read-only, offline
+check_args = ["--install-only"] # a fresh machine may still be making its first voice
+selftest = "tests/selftest.sh"   # temp HOME, fake uv, engine and launchctl, no network
